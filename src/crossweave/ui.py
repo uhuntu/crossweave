@@ -545,6 +545,30 @@ def run_cw_command(args):
         return 130
 
 
+def _init_utf8_locale():
+    """Initialize locale for curses, falling back to a UTF-8 LC_CTYPE when
+    the environment selects C/POSIX (otherwise ncursesw replaces every
+    non-ASCII character with spaces)."""
+    import locale
+
+    try:
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        pass
+    encoding = (locale.getlocale(locale.LC_CTYPE)[1] or "").upper()
+    if encoding in ("UTF-8", "UTF8"):
+        return
+    if hasattr(locale, "nl_langinfo") and hasattr(locale, "CODESET"):
+        if locale.nl_langinfo(locale.CODESET).upper() in ("UTF-8", "UTF8"):
+            return
+    for candidate in ("C.UTF-8", "C.utf8", "en_US.UTF-8", "UTF-8"):
+        try:
+            locale.setlocale(locale.LC_CTYPE, candidate)
+            return
+        except locale.Error:
+            continue
+
+
 def cmd_ui(args):
     if args and args[0] in ("-h", "--help"):
         print("Usage: cw ui\n\nPick a session from every tool's store and resume it.\n"
@@ -563,8 +587,7 @@ def cmd_ui(args):
         print("cw ui: this Python has no curses module (stock Windows Python ships none) -- "
               "`pip install windows-curses` adds it, or use `cw sessions`", file=sys.stderr)
         return 1
-    import locale
-    locale.setlocale(locale.LC_ALL, "")
+    _init_utf8_locale()
     # ESC is a key here (leave the filter); the default 1s wait for an
     # escape sequence makes it feel broken.
     os.environ.setdefault("ESCDELAY", "25")

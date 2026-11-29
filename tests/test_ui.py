@@ -271,3 +271,26 @@ def test_zcode_without_tui_enters_chat(monkeypatch):
     monkeypatch.setattr(ui, 'pause', lambda: (_ for _ in ()).throw(AssertionError('extra pause')))
     assert ui.cmd_ui([]) == 0
     assert calls[0][-3:] == ['chat', 'zcode', 'sess_saved']
+
+
+def test_init_utf8_locale_falls_back_from_c_locale(monkeypatch):
+    """When LC_ALL=C or LC_CTYPE=C, ncursesw renders every non-ASCII character
+    as spaces unless LC_CTYPE is switched to a UTF-8 locale."""
+    import locale
+
+    calls = []
+
+    def fake_setlocale(category, value=None):
+        calls.append((category, value))
+        if category == locale.LC_CTYPE and value == "C.UTF-8":
+            return "C.UTF-8"
+        return "C"
+
+    monkeypatch.setattr(locale, "setlocale", fake_setlocale)
+    monkeypatch.setattr(locale, "getlocale", lambda _cat=None: (None, None))
+    if hasattr(locale, "nl_langinfo") and hasattr(locale, "CODESET"):
+        monkeypatch.setattr(locale, "nl_langinfo", lambda _item: "ANSI_X3.4-1968")
+
+    ui._init_utf8_locale()
+    assert (locale.LC_ALL, "") in calls
+    assert (locale.LC_CTYPE, "C.UTF-8") in calls
