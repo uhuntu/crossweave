@@ -288,6 +288,12 @@ def test_delete_agy(store, tmp_path):
     assert manifest["db_row"]["title"] == "Delete me"
     assert len(manifest["files"]) == 3
 
+    # If agy's runtime re-syncs the summary row from its proto cache while the
+    # local session files remain gone, cw must keep hiding the deleted session.
+    store.session(SID, title="Delete me")
+    assert agy.agy_light_records() == []
+    assert agy.agy_resolve(SID[:8]) == []
+
 
 def test_agy_cli_brain_transcript_fallback(store, monkeypatch, tmp_path):
     store.session(SID, title="CLI session", step_count=4)

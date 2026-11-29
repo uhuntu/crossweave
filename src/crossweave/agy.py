@@ -321,10 +321,53 @@ def _row_title(sid, stored, preview=None, custom_titles=None, cwd=None):
     return common._title_or_placeholder(genuine, fallback)
 
 
+def _deleted_agy_ids():
+    """Session IDs previously removed by `cw delete` (with backups in deleted/)."""
+    from . import sessions
+
+    root = os.path.join(os.path.dirname(sessions.LIST_CACHE_FILE), "deleted")
+    if not os.path.isdir(root):
+        return set()
+    ids = set()
+    try:
+        entries = os.listdir(root)
+    except OSError:
+        return set()
+    for name in entries:
+        if not name.startswith("agy-"):
+            continue
+        manifest = common.read_json(os.path.join(root, name, "manifest.json"))
+        if isinstance(manifest, dict) and manifest.get("tool") == "agy":
+            sid = manifest.get("id")
+            if isinstance(sid, str) and sid:
+                ids.add(sid)
+    return ids
+
+
+def _has_local_files(sid, extra_home=None):
+    """True if any local session artifact exists on disk for `sid`."""
+    if extra_home:
+        bases = (
+            os.path.join(extra_home, ".gemini", "antigravity"),
+            os.path.join(extra_home, ".gemini", "antigravity-cli"),
+        )
+    else:
+        bases = (AGY_DIR, AGY_CLI_DIR)
+    for base in bases:
+        if (
+            os.path.exists(os.path.join(base, "brain", sid))
+            or os.path.exists(os.path.join(base, "conversations", f"{sid}.db"))
+            or os.path.exists(os.path.join(base, "annotations", f"{sid}.pbtxt"))
+        ):
+            return True
+    return False
+
+
 def agy_light_records(show_all=False):
     """One record per Antigravity conversation. Subagent conversations
     (parent_conversation_id or nesting_depth > 0) are omitted unless --all."""
     custom_titles = _read_custom_titles()
+    deleted_ids = _deleted_agy_ids()
     by_id = {}
     sql = (
         "SELECT conversation_id, title, preview, last_modified_time, workspace_uris, "
@@ -336,6 +379,8 @@ def agy_light_records(show_all=False):
             if not isinstance(sid, str) or not sid:
                 continue
             if not show_all and (parent_id or (depth or 0) > 0):
+                continue
+            if sid in deleted_ids and not _has_local_files(sid, extra_home):
                 continue
             ts = _ts(modified)
             prev = by_id.get(sid)
@@ -362,9 +407,16 @@ def agy_light_records(show_all=False):
 
 
 def agy_resolve(prefix):
-    ids = [r[0] for r in _query("SELECT conversation_id FROM conversation_summaries")
-           if isinstance(r[0], str)]
-    return sorted({i for i in ids if i.startswith(prefix)})
+    deleted_ids = _deleted_agy_ids()
+    ids = []
+    for db, extra_home in _all_dbs():
+        for (sid,) in _query_db(db, "SELECT conversation_id FROM conversation_summaries"):
+            if not isinstance(sid, str) or not sid.startswith(prefix):
+                continue
+            if sid in deleted_ids and not _has_local_files(sid, extra_home):
+                continue
+            ids.append(sid)
+    return sorted(set(ids))
 
 
 def agy_session_cwd(sid):
