@@ -8,6 +8,7 @@ an npm package the user updates through their package manager -- and
 import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -462,6 +463,50 @@ def mise_upgrade_command(tool, executable):
     return None
 
 
+_NPM_SHIM_TARGET_RE = re.compile(r'(?:"%_prog%"\s+)?"%dp0%\\([^"]+)"\s+%\*')
+
+
+def npm_upgrade_command(tool, executable):
+    """If `opencode` is an npm-installed shim or symlink, return its `npm install -g`
+    command.  On Windows, npm's @opencode/cli shim invokes a Bun binary inside
+    node_modules and `opencode upgrade` fails with "Could not detect the
+    installation method"."""
+    if tool != "opencode" or not executable:
+        return None
+
+    target = None
+    if executable.lower().endswith((".cmd", ".bat")):
+        try:
+            with open(executable, encoding="utf-8", errors="replace") as fh:
+                match = _NPM_SHIM_TARGET_RE.search(fh.read())
+        except OSError:
+            match = None
+        if match:
+            target = os.path.join(
+                os.path.dirname(executable), *match.group(1).split("\\")
+            )
+    if target is None:
+        target = os.path.realpath(executable)
+
+    parts = Path(target).parts
+    nm_indices = [i for i, part in enumerate(parts) if part == "node_modules"]
+    if not nm_indices:
+        return None
+    tail = parts[nm_indices[-1] + 1 :]
+    if not tail:
+        return None
+    if tail[0].startswith("@"):
+        if len(tail) < 2:
+            return None
+        pkg = f"{tail[0]}/{tail[1]}"
+    else:
+        pkg = tail[0]
+
+    if shutil.which("npm") is None:
+        return None
+    return ["npm", "install", "-g", f"{pkg}@latest"]
+
+
 def update_tools():
     """Update the underlying CLIs through mise or their own updater, skipping any
     that aren't installed. Returns 0 unless one that IS installed fails.
@@ -489,6 +534,16 @@ def update_tools():
             print(f"Updating {tool} via mise ...", flush=True)
             retries = TOOL_UPDATE_RETRIES.get(tool, int(bool(proxy)))
             code, _, _ = run_with_retries(mise_argv, retries, proxy)
+            worst = max(worst, code)
+            continue
+
+        npm_argv = npm_upgrade_command(tool, executable)
+        if npm_argv:
+            print(f"Updating {tool} via npm ...", flush=True)
+            retries = TOOL_UPDATE_RETRIES.get(tool, int(bool(proxy)))
+            code, _, _ = run_with_retries(
+                npm_argv, retries, proxy, env=_release_host_env(tool),
+            )
             worst = max(worst, code)
             continue
 

@@ -1108,3 +1108,85 @@ def test_mise_upgrade_command_ignores_inactive_mise_install(monkeypatch, tmp_pat
     monkeypatch.setattr(update.subprocess, "check_output", fake_check_output)
 
     assert update.mise_upgrade_command("codex", str(old_exe)) is None
+
+
+# ---------- npm_upgrade_command ----------
+
+def test_npm_upgrade_command_detects_opencode_windows_cmd_shim(monkeypatch, tmp_path):
+    prefix = tmp_path / "node22"
+    prefix.mkdir()
+    shim = prefix / "opencode.cmd"
+    shim.write_text(
+        '@ECHO off\r\n'
+        '"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe"   %*\r\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(update.shutil, "which", lambda name: str(prefix / "npm.cmd") if name == "npm" else None)
+
+    assert update.npm_upgrade_command("opencode", str(shim)) == [
+        "npm", "install", "-g", "@opencode/cli@latest"
+    ]
+
+
+def test_npm_upgrade_command_detects_unscoped_node_modules_target(monkeypatch, tmp_path):
+    target = tmp_path / "lib" / "node_modules" / "opencode-ai" / "bin" / "opencode"
+    target.parent.mkdir(parents=True)
+    target.write_text("", encoding="utf-8")
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/npm" if name == "npm" else None)
+
+    assert update.npm_upgrade_command("opencode", str(target)) == [
+        "npm", "install", "-g", "opencode-ai@latest"
+    ]
+
+
+def test_npm_upgrade_command_ignores_other_tools_and_missing_npm(monkeypatch, tmp_path):
+    prefix = tmp_path / "node22"
+    prefix.mkdir()
+    shim = prefix / "pi.cmd"
+    shim.write_text('"%dp0%\\node_modules\\@mariozechner\\pi-coding-agent\\cli.js" %*\r\n')
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/npm" if name == "npm" else None)
+    assert update.npm_upgrade_command("pi", str(shim)) is None
+
+    monkeypatch.setattr(update.shutil, "which", lambda _name: None)
+    oc_shim = prefix / "opencode.cmd"
+    oc_shim.write_text('"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe" %*\r\n')
+    assert update.npm_upgrade_command("opencode", str(oc_shim)) is None
+
+
+def test_update_tools_updates_npm_installed_opencode_via_npm(monkeypatch, tmp_path, capsys):
+    prefix = tmp_path / "node22"
+    prefix.mkdir()
+    shim = prefix / "opencode.cmd"
+    shim.write_text('"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe" %*\r\n')
+    npm_cmd = prefix / "npm.cmd"
+    npm_cmd.write_text("")
+
+    def fake_which(name):
+        if name == "opencode":
+            return str(shim)
+        if name == "npm":
+            return str(npm_cmd)
+        return None
+
+    monkeypatch.setattr(update.shutil, "which", fake_which)
+    monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
+    monkeypatch.setenv("no_proxy", "localhost,registry.npmjs.org")
+
+    calls = []
+
+    class FakeResult:
+        returncode = 0
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv, kwargs.get("env")))
+        return FakeResult()
+
+    monkeypatch.setattr(update.subprocess, "run", fake_run)
+
+    assert update.update_tools() == 0
+    assert len(calls) == 1
+    argv, env = calls[0]
+    assert argv[-4:] == ["npm", "install", "-g", "@opencode/cli@latest"]
+    no_proxy = (env or {}).get("no_proxy") or (env or {}).get("NO_PROXY") or ""
+    assert env is not None and "registry.npmjs.org" not in no_proxy and "localhost" in no_proxy
+    assert "Updating opencode via npm" in capsys.readouterr().out
