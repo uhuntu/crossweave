@@ -408,7 +408,7 @@ def literal_matches(candidates, topic):
         # pi writes step's format, so step's line reader reads it
         scan_as = "step" if record["tool"] == "pi" else record["tool"]
         if any(_file_contains(path, pattern,
-                              scan_as if path.endswith(".jsonl") else None,
+                              scan_as if path.endswith((".jsonl", ".jsonl.zst")) else None,
                               needle=needle)
                for path in session_literal_scan_files(record)):
             hits.append(record)

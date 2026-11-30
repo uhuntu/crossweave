@@ -24,6 +24,8 @@ import json
 import re
 
 from . import common
+
+from . import common
 from .codebuddy import codebuddy_record_texts
 from .codex import CODEX_BOILERPLATE_PREFIXES, _codex_tool_call_text
 from .step import _step_tool_call_text
@@ -182,7 +184,7 @@ def _scan_lines(fh, chunk_size=1 << 20):
 
 def _file_contains(path, pattern, tool=None, needle=None, limit=LITERAL_SCAN_LIMIT):
     try:
-        with open(path, "rb") as fh:
+        with common.open_binary(path) as fh:
             for i, (raw, safe) in enumerate(_scan_lines(fh)):
                 if i > limit:
                     break

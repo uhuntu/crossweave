@@ -13,6 +13,7 @@ Tool modules reach these names as `common.<name>` at call time rather than
 importing them into their own namespace -- every reader goes through one
 attribute on this module, so retargeting it retargets them all.
 """
+import io
 import json
 import ntpath
 import os
@@ -186,6 +187,145 @@ def read_json(path):
         return None
 
 
+class _ZstdErrorStream:
+    """Wrap a zstd binary stream so decompression errors surface as OSError."""
+
+    def __init__(self, stream, exc_type):
+        self._stream = stream
+        self._exc_type = exc_type
+
+    def read(self, size=-1):
+        try:
+            return self._stream.read(size)
+        except self._exc_type as exc:
+            raise OSError(str(exc)) from exc
+
+    def read1(self, size=-1):
+        read1 = getattr(self._stream, "read1", self._stream.read)
+        try:
+            return read1(size)
+        except self._exc_type as exc:
+            raise OSError(str(exc)) from exc
+
+    def readline(self, size=-1):
+        try:
+            return self._stream.readline(size)
+        except self._exc_type as exc:
+            raise OSError(str(exc)) from exc
+
+    def readable(self):
+        return True
+
+    def writable(self):
+        return False
+
+    def seekable(self):
+        return False
+
+    @property
+    def closed(self):
+        return getattr(self._stream, "closed", False)
+
+    def flush(self):
+        pass
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        line = self.readline()
+        if not line:
+            raise StopIteration
+        return line
+
+    def close(self):
+        self._stream.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+class _ZstdSubprocessStream:
+    """Decompress a .zst file via `zstd -dc` when no Python zstd module exists."""
+
+    def __init__(self, path):
+        try:
+            self._proc = subprocess.Popen(
+                ["zstd", "-dc", "--", path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                **no_window_kwargs(),
+            )
+        except FileNotFoundError as exc:
+            raise OSError(str(exc)) from exc
+
+    def read(self, size=-1):
+        return self._proc.stdout.read(size)
+
+    def read1(self, size=-1):
+        return self._proc.stdout.read1(size)
+
+    def readline(self, size=-1):
+        return self._proc.stdout.readline(size)
+
+    def readable(self):
+        return True
+
+    def writable(self):
+        return False
+
+    def seekable(self):
+        return False
+
+    @property
+    def closed(self):
+        return self._proc.stdout.closed
+
+    def flush(self):
+        pass
+
+    def __iter__(self):
+        return self._proc.stdout
+
+    def close(self):
+        if self._proc.stdout is not None:
+            self._proc.stdout.close()
+        if self._proc.poll() is None:
+            self._proc.terminate()
+        self._proc.wait()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+def _open_zst_binary(path):
+    """Open a .zst file for binary reading using stdlib, zstandard, or zstd CLI."""
+    try:
+        from compression import zstd as stdlib_zstd
+        return _ZstdErrorStream(stdlib_zstd.open(path, "rb"), stdlib_zstd.ZstdError)
+    except ImportError:
+        pass
+    try:
+        import zstandard
+        return _ZstdErrorStream(zstandard.open(path, "rb"), zstandard.ZstdError)
+    except ImportError:
+        pass
+    return _ZstdSubprocessStream(path)
+
+
+def open_binary(path):
+    """Open a transcript in binary mode, transparently decompressing .zst files."""
+    if str(path).endswith(".zst"):
+        return _open_zst_binary(path)
+    return open(path, "rb")
+
+
 def open_text(path):
     """Open a transcript for reading, tolerating the non-UTF-8 bytes the CLIs
     leave behind: a partially flushed multi-byte character (they write these
@@ -195,6 +335,8 @@ def open_text(path):
     `cw sessions`, `cw search`, `cw resume` and every handoff at once, with
     no way to find the file (you cannot list to look for it).  Substituting
     U+FFFD keeps the row readable instead."""
+    if str(path).endswith(".zst"):
+        return io.TextIOWrapper(_open_zst_binary(path), encoding="utf-8", errors="replace")
     return open(path, encoding="utf-8", errors="replace")
 
 

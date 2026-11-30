@@ -76,7 +76,7 @@ def codex_rollout_files(codex_home=None):
     found = []
     for root, _dirs, files in os.walk(os.path.join(base, "sessions"), followlinks=False):
         for name in files:
-            if name.endswith(".jsonl"):
+            if name.endswith((".jsonl", ".jsonl.zst")):
                 found.append(os.path.join(root, name))
     return found
 

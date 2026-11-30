@@ -344,3 +344,58 @@ def test_literal_matches_ignores_codex_injected_context(monkeypatch, tmp_path):
     assert sessions.literal_matches([record], "cra") == [record]
 
 
+def _write_zst(path, text):
+    zstd = pytest.importorskip("zstandard")
+    path.write_bytes(zstd.ZstdCompressor().compress(text.encode("utf-8")))
+
+
+def test_codex_zst_rollout_discovery_reading_and_search(monkeypatch, tmp_path):
+    from crossweave import codex, common
+
+    codex_home = tmp_path / ".codex"
+    sdir = codex_home / "sessions" / "2026" / "01" / "04"
+    sdir.mkdir(parents=True)
+    sid = "019b8689-4c93-76d2-a8a3-cd88fc0ce6a3"
+    rollout = sdir / f"rollout-2026-01-04T09-05-03-{sid}.jsonl.zst"
+    _write_zst(rollout, "".join(json.dumps(event) + "\n" for event in [
+        {"type": "session_meta", "payload": {"id": sid, "cwd": "/tmp/proj"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": "Fix the zstd rollout reader"}]}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": "Added zstd support."}]}},
+    ]))
+
+    monkeypatch.setattr(common, "CODEX_HOME", str(codex_home))
+    monkeypatch.setattr(common, "extra_homes", lambda: [])
+    monkeypatch.setattr(codex, "_codex_path_index", None)
+    monkeypatch.setattr(codex, "_codex_extra_homes", {})
+    monkeypatch.setattr(codex, "_codex_scan_cache", {})
+    monkeypatch.setattr(codex, "_codex_meta_cache", {})
+
+    assert codex.codex_rollout_files() == [str(rollout)]
+    records = codex.codex_light_records()
+    assert len(records) == 1
+    assert records[0]["id"] == sid
+    assert records[0]["cwd"] == "/tmp/proj"
+    assert codex.codex_rollout_title(sid) == "Fix the zstd rollout reader"
+    assert codex.codex_cwd(sid) == "/tmp/proj"
+    assert codex.codex_handoff_messages(str(rollout)) == [
+        ("user", "Fix the zstd rollout reader"),
+        ("assistant", "Added zstd support."),
+    ]
+    assert sessions.literal_matches(records, "zstd") == records
+
+
+def test_zstd_subprocess_stream_reads_lines(tmp_path):
+    import shutil
+    from crossweave import common
+
+    if not shutil.which("zstd"):
+        pytest.skip("zstd CLI not installed")
+    zst_path = tmp_path / "sample.jsonl.zst"
+    _write_zst(zst_path, '{"a": 1}\n{"b": 2}\n')
+    with common._ZstdSubprocessStream(str(zst_path)) as fh:
+        assert fh.read() == b'{"a": 1}\n{"b": 2}\n'
+
+
+
