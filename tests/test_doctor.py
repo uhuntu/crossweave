@@ -112,3 +112,36 @@ def test_unknown_option_and_bad_tool_are_refused(capsys):
     with pytest.raises(SystemExit):
         doctor.cmd_doctor(["--tool", "not-a-tool"])
     assert "--tool must be one of" in capsys.readouterr().err
+
+
+def test_codex_unrecognized_extensions_are_reported(tmp_path, monkeypatch, capsys):
+    sessions_dir = tmp_path / "codex" / "sessions" / "2026" / "10"
+    sessions_dir.mkdir(parents=True)
+    (sessions_dir / "rollout-2026-10-01T00-00-00-019b8689-4c93-76d2-a8a3-cd88fc0ce6a3.jsonl.gz").write_bytes(b"gz")
+    monkeypatch.setattr(common, "CODEX_HOME", str(tmp_path / "codex"))
+
+    assert doctor.cmd_doctor(["--tool", "codex"]) == 1
+    out = capsys.readouterr().out
+    assert "broken" in out and "1 transcript file(s)" in out
+
+
+def test_claude_warns_about_cleanup_and_history_mismatch(tmp_path, monkeypatch, capsys):
+    claude_dir = tmp_path / ".claude"
+    proj_dir = claude_dir / "projects" / "proj"
+    proj_dir.mkdir(parents=True)
+    (proj_dir / "s1.jsonl").write_text(
+        json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": "hi"}]}}) + "\n",
+        encoding="utf-8",
+    )
+    (claude_dir / "history.jsonl").write_text(
+        json.dumps({"sessionId": "s1"}) + "\n" + json.dumps({"sessionId": "s2"}) + "\n",
+        encoding="utf-8",
+    )
+    (claude_dir / "settings.json").write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+    monkeypatch.setattr(common, "CLAUDE_PROJECTS", str(claude_dir / "projects"))
+
+    assert doctor.cmd_doctor(["--tool", "claude"]) == 0
+    out = capsys.readouterr().out
+    assert "2 in history.jsonl vs 1 on disk" in out
+    assert "cleanupPeriodDays" in out
+

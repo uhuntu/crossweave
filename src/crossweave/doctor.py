@@ -44,13 +44,41 @@ def _file_count(pattern):
     return len(glob.glob(pattern))
 
 
+def _claude_notes(claude_dir, records):
+    notes = []
+    history_path = os.path.join(claude_dir, "history.jsonl")
+    if os.path.isfile(history_path):
+        sids = {d.get("sessionId") for d in common.read_jsonl(history_path)
+                if isinstance(d, dict) and isinstance(d.get("sessionId"), str) and d.get("sessionId")}
+        if len(sids) > records:
+            notes.append(f"{len(sids)} in history.jsonl vs {records} on disk")
+    settings_path = os.path.join(claude_dir, "settings.json")
+    if os.path.isfile(settings_path):
+        settings = common.read_json(settings_path)
+        if isinstance(settings, dict):
+            days = settings.get("cleanupPeriodDays")
+            if days is None or (isinstance(days, (int, float)) and not isinstance(days, bool) and days <= 30):
+                notes.append("cleanupPeriodDays unset/<=30 (auto-deletes >30d)")
+    return notes
+
+
 def _check_claude():
     root = common.CLAUDE_PROJECTS
     if not os.path.isdir(root):
         return MISSING, 0, None
     files = _file_count(os.path.join(root, "*", "*.jsonl"))
     records = len(claude_light_records())
-    return _verdict(files, records)
+    state, count, note = _verdict(files, records)
+    notes = [note] if note else []
+    notes.extend(_claude_notes(os.path.dirname(root), records))
+    return state, count, "; ".join(notes) if notes else None
+
+
+def _codex_total_files(root):
+    total = 0
+    for _dir, _dirs, filenames in os.walk(root, followlinks=False):
+        total += len(filenames)
+    return total
 
 
 def _check_codex():
@@ -58,8 +86,16 @@ def _check_codex():
     if not os.path.isdir(root):
         return MISSING, 0, None
     files = len(codex_rollout_files())
+    total_files = _codex_total_files(root)
     records = len(codex_light_records())
-    return _verdict(files, records)
+    if total_files and not records:
+        return BROKEN, 0, (f"{total_files} transcript file(s) resolved to no sessions "
+                           "-- the records may not be the shape this reader knows")
+    state, count, note = _verdict(files, records)
+    notes = [note] if note else []
+    if total_files > files:
+        notes.append(f"{total_files - files} unrecognized file(s) skipped")
+    return state, count, "; ".join(notes) if notes else None
 
 
 def _check_kimi():
