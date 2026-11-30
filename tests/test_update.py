@@ -228,7 +228,7 @@ def test_update_tools_runs_each_installed_tools_update_command(monkeypatch):
     assert calls == [["claude", "update"], ["codex", "update"],
                      ["kimi", "update", "--yes"], ["step", "update"],
                      ["pi", "update"], ["opencode", "upgrade"],
-                     ["agy", "update"]]
+                     ["agy", "update"], ["kiro-cli", "update"]]
 
 
 def test_update_tools_prints_hint_when_claude_fails(monkeypatch, capsys):

@@ -289,3 +289,10 @@ def test_rename_sets_the_title_and_keeps_recency_and_other_fields(store, tmp_pat
 def test_rename_refuses_a_missing_session(store, tmp_path):
     from crossweave import rename
     assert rename._rename_kiro(str(tmp_path / "nope"), "x") is False
+
+
+def test_update_table_uses_the_cli_name_for_kiro():
+    from crossweave import update
+    assert update.TOOL_UPDATE_CMD["kiro-cli"] == ["kiro-cli", "update"]
+    # plain `kiro` on PATH is the IDE launcher and must not be updated as a CLI
+    assert "kiro" not in update.TOOL_UPDATE_CMD

@@ -33,6 +33,9 @@ TOOL_UPDATE_CMD = {
     # install method.
     "opencode": ["opencode", "upgrade"],
     "agy": ["agy", "update"],
+    # keyed by the CLI name: a plain "kiro" on PATH is the Kiro IDE launcher.
+    # `kiro-cli update --check` reports the version without prompting.
+    "kiro-cli": ["kiro-cli", "update"],
 }
 
 # If this is set, failed updates retry through this proxy. Confirmed live
