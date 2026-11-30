@@ -427,14 +427,14 @@ def agy_session_cwd(sid):
 
 
 def agy_is_cli_session(sid):
-    """True when `sid` exists in the Antigravity CLI store (`AGY_CLI_DB`)."""
+    """True when `sid` has a trajectory store in `AGY_CLI_DIR/conversations`."""
     if not sid:
         return False
-    return bool(_query_db(
-        AGY_CLI_DB,
-        "SELECT 1 FROM conversation_summaries WHERE conversation_id = ? LIMIT 1",
-        (sid,),
-    ))
+    conv_dir = os.path.join(AGY_CLI_DIR, "conversations")
+    return any(
+        os.path.isfile(os.path.join(conv_dir, f"{sid}{ext}"))
+        for ext in (".db", ".pb")
+    )
 
 
 def agy_session_turns(sid):

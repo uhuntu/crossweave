@@ -152,6 +152,12 @@ def test_cli_flags_and_resume_and_update(store, monkeypatch, capsys):
 
 def test_resume_desktop_only_agy_session_falls_back_to_handoff(store, monkeypatch, capsys):
     store.session(SID, title="Desktop IDE session", workspace_uris="[]")
+    # Even if AGY_CLI_DB has a summary row (e.g. from a failed resume),
+    # missing AGY_CLI_DIR/conversations/<sid>.db means CLI cannot resume it.
+    cli_dir = store.root.parent / "agy-cli"
+    monkeypatch.setattr(agy, "AGY_CLI_DIR", str(cli_dir))
+    assert agy.agy_is_cli_session(SID) is False
+
     handoffs = []
     monkeypatch.setattr(
         sessions,
@@ -163,6 +169,11 @@ def test_resume_desktop_only_agy_session_falls_back_to_handoff(store, monkeypatc
     sessions.cmd_resume(["agy", "3719"])
     assert handoffs == [("agy", SID, "agy", [], None)]
     assert "desktop/IDE store" in capsys.readouterr().err
+
+    conv_dir = cli_dir / "conversations"
+    conv_dir.mkdir(parents=True, exist_ok=True)
+    (conv_dir / f"{SID}.db").write_bytes(b"")
+    assert agy.agy_is_cli_session(SID) is True
 
 
 def test_a_handoff_into_agy_goes_through_prompt_interactive(monkeypatch):
