@@ -24,8 +24,6 @@ import json
 import re
 
 from . import common
-
-from . import common
 from .codebuddy import codebuddy_record_texts
 from .codex import CODEX_BOILERPLATE_PREFIXES, _codex_tool_call_text
 from .step import _step_tool_call_text
