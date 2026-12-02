@@ -9,8 +9,10 @@ visible while the new pane runs. Outside herdr it refuses and changes nothing.
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
+import time
 
 HERDR_ENV = "HERDR_ENV"
 
@@ -63,17 +65,79 @@ def open_in_new_pane(argv, cwd=None, runner=subprocess.run):
     return pane_id
 
 
-def cmd_herdr(args, environ=None, cwd=None, runner=subprocess.run):
-    """`cw herdr [cw-args...]`: run `cw cw-args` in a new herdr pane, beside
-    this one. With no arguments it opens the plain session list."""
-    if not inside_herdr(environ):
-        print("cw herdr: not inside a herdr pane (HERDR_ENV is not 1) -- run it "
-              "from a herdr pane", file=sys.stderr)
-        return 1
+def server_running(runner=subprocess.run):
+    """True when `herdr status server` reports a running server."""
     try:
-        pane_id = open_in_new_pane(list(args) or [], cwd=cwd, runner=runner)
+        status = runner(["herdr", "status", "server"], capture_output=True, text=True,
+                        check=False)
+    except FileNotFoundError:
+        return False
+    return status.returncode == 0 and "status: running" in (status.stdout or "")
+
+
+def start_server(runner=subprocess.run, popen=subprocess.Popen, wait=None, timeout=10.0):
+    """Start the headless herdr server detached, then wait until it answers."""
+    popen(["herdr", "server"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+          stderr=subprocess.DEVNULL, start_new_session=True)
+    sleep = wait or time.sleep
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if server_running(runner):
+            return True
+        sleep(0.2)
+    raise HerdrError("herdr server did not start within %.0fs" % timeout)
+
+
+def open_workspace(argv, cwd, runner=subprocess.run):
+    """New herdr workspace on cwd, with `cw <argv>` in its root pane. Returns
+    the pane id. Used outside herdr, before attaching to it."""
+    create = runner(["herdr", "workspace", "create", "--cwd", cwd,
+                     "--label", "crossweave", "--focus"],
+                    capture_output=True, text=True, check=False)
+    if create.returncode != 0:
+        raise HerdrError(f"herdr workspace create failed ({create.returncode}): "
+                         f"{(create.stderr or create.stdout).strip()[:200]}")
+    try:
+        reply = json.loads(create.stdout)
+        pane_id = reply["result"]["root_pane"]["pane_id"]
+    except (TypeError, ValueError, KeyError):
+        raise HerdrError(f"herdr workspace create reply had no root pane: {create.stdout!r:.200}")
+    command = shlex.join(["cw", *argv])
+    run = runner(["herdr", "pane", "run", pane_id, command],
+                 capture_output=True, text=True, check=False)
+    if run.returncode != 0:
+        raise HerdrError(f"herdr pane run failed ({run.returncode}): "
+                         f"{(run.stderr or run.stdout).strip()[:200]}")
+    return pane_id
+
+
+def cmd_herdr(args, environ=None, cwd=None, runner=subprocess.run,
+              popen=subprocess.Popen, attach=None):
+    """`cw herdr [cw-args...]`.
+
+    Inside a herdr pane: run `cw cw-args` in a new pane beside this one.
+    Outside herdr: make sure the herdr server runs, open a workspace on the
+    current directory with `cw cw-args` (default `cw ui`) in it, and attach
+    the herdr client to that workspace."""
+    if inside_herdr(environ):
+        try:
+            pane_id = open_in_new_pane(list(args), cwd=cwd, runner=runner)
+        except HerdrError as exc:
+            print(f"cw herdr: {exc}", file=sys.stderr)
+            return 1
+        print(f"cw herdr: opened in pane {pane_id}")
+        return 0
+    if not shutil.which("herdr"):
+        print("cw herdr: herdr is not on PATH", file=sys.stderr)
+        return 1
+    argv = list(args) or ["ui"]
+    try:
+        if not server_running(runner):
+            start_server(runner=runner, popen=popen)
+        open_workspace(argv, cwd or os.getcwd(), runner=runner)
     except HerdrError as exc:
         print(f"cw herdr: {exc}", file=sys.stderr)
         return 1
-    print(f"cw herdr: opened in pane {pane_id}")
+    print("cw herdr: opened a workspace; attaching herdr", file=sys.stderr)
+    (attach or (lambda: os.execvp("herdr", ["herdr"])))()
     return 0
