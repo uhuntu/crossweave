@@ -35,13 +35,26 @@ def test_splits_the_current_pane_and_runs_cw_in_the_new_one():
     assert pane == "w1-2"
     assert fake.calls[0] == ["herdr", "pane", "split", "--current", "--direction", "right",
                              "--cwd", "/home/hunt/work/crossweave"]
-    assert fake.calls[1] == ["herdr", "pane", "run", "w1-2", "cw ui"]
+    assert fake.calls[1] == ["herdr", "pane", "rename", "w1-2", "cw ui"]
+    assert fake.calls[2] == ["herdr", "pane", "run", "w1-2", "cw ui"]
+
+
+def test_a_failed_rename_does_not_stop_the_command():
+    class RenameFails(FakeRunner):
+        def __call__(self, argv, **kwargs):
+            if argv[2:3] == ["rename"]:
+                self.calls.append(argv)
+                return subprocess.CompletedProcess(argv, 1, "", "no such pane")
+            return super().__call__(argv, **kwargs)
+    fake = RenameFails()
+    assert herdr.open_in_new_pane(["ui"], runner=fake) == "w1-2"
+    assert fake.calls[-1] == ["herdr", "pane", "run", "w1-2", "cw ui"]
 
 
 def test_arguments_are_quoted_for_the_shell():
     fake = FakeRunner()
     herdr.open_in_new_pane(["show", "kiro", "a b;rm"], runner=fake)
-    assert fake.calls[1][-1] == "cw show kiro 'a b;rm'"
+    assert fake.calls[2][-1] == "cw show kiro 'a b;rm'"
 
 
 def test_no_arguments_runs_plain_cw(monkeypatch):

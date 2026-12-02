@@ -49,6 +49,11 @@ def open_in_new_pane(argv, cwd=None, runner=subprocess.run):
         raise HerdrError(f"herdr pane split failed ({split.returncode}): "
                          f"{(split.stderr or split.stdout).strip()[:200]}")
     pane_id = _pane_id_from(split.stdout)
+    # Name the pane after its command so the herdr title bar says what it runs.
+    # Best effort: a failed rename leaves the pane unnamed, nothing more.
+    label = ("cw " + " ".join(argv)).strip()[:60]
+    runner(["herdr", "pane", "rename", pane_id, label],
+           capture_output=True, text=True, check=False)
     command = shlex.join(["cw", *argv])
     run = runner(["herdr", "pane", "run", pane_id, command],
                  capture_output=True, text=True, check=False)
