@@ -27,6 +27,7 @@ USAGE = f"""Usage: cw <{'|'.join(TOOLS)}> [common-options] [prompt] [-- extra na
        cw chat <tool> <session-id-or-prefix>
        cw kiro [-p "prompt"] [-c] [-m M] [-y]   # Kiro CLI; -y approves tool calls (needed for -p tool use)
        cw kiro --ide            # open the Kiro IDE on this directory
+       cw herdr [cw-args...]    # run cw in a new herdr pane beside this one (inside herdr only)
        cw web [--port 8765] [--no-open]   # local browser workspace
        cw tray [--port 8765] [--open]     # system tray host for the local workspace
        cw <N> <{'|'.join(TOOLS)}> [native-options]
@@ -152,7 +153,7 @@ Examples:
 # this list, and the test asserts it matches what main() actually dispatches,
 # so adding a subcommand cannot leave the message stale the way it was when
 # `stats` and `step` were both missing from it.
-SUBCOMMANDS = ("sessions", "full", "search", "resume", "show", "export", "chat", "web", "gui", "tray", "update", "stats", "doctor", "alias", "machines", "rename", "delete", "note", "context", "wiki", "ask", "ui")
+SUBCOMMANDS = ("herdr", "sessions", "full", "search", "resume", "show", "export", "chat", "web", "gui", "tray", "update", "stats", "doctor", "alias", "machines", "rename", "delete", "note", "context", "wiki", "ask", "ui")
 
 
 def usage(name="cw"):
@@ -578,6 +579,9 @@ def main():
 
     tool, rest = argv[0], argv[1:]
 
+    if tool == "herdr":
+        from . import herdr
+        sys.exit(herdr.cmd_herdr(rest))
     if tool == "sessions":
         sessions.cmd_list(rest)
         autoexport.maybe_start()
