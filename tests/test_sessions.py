@@ -2231,8 +2231,11 @@ def test_cmd_list_writes_numbered_cache(monkeypatch, tmp_path, capsys):
     cached = json.loads(cache_file.read_text())
     # The row's display facts ride along (cwd, title, when): the steer hint
     # reads them back to name a topic this directory keeps reopening.
+    # "when" drifts with the wall clock, so compute it through the same
+    # helper the listing uses instead of pinning a literal like "36mo ago".
     assert cached == [{"tool": "kimi", "id": "session_abc123", "cwd": "/home/hunt",
-                      "title": "(no title)", "when": "36mo ago"}]
+                      "title": "(no title)",
+                      "when": common.relative_time(1700000000000 / 1000)}]
 
 
 def test_resume_by_number_dispatches_correct_session(monkeypatch, tmp_path):
