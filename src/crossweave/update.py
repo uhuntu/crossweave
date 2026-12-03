@@ -189,6 +189,7 @@ TOOL_UPDATE_FALLBACK_CMD = {
         "posix": ["bash", "-c",
                   "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash"],
         "nt": ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+               "$ErrorActionPreference = 'Stop'; "
                "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex"],
     },
     # opencode ships one install script per major version; the v2 one detects
@@ -581,6 +582,12 @@ def update_tools():
         ):
             print(f"  {tool}'s own updater cannot install this release; "
                   f"trying its install script instead ...", flush=True)
+            if tool == "step" and fallback_cmd[0] == "powershell.exe":
+                # A PowerShell 7 parent can pass module paths that Windows
+                # PowerShell cannot use to load the installer's cmdlets.
+                pwsh = shutil.which("pwsh.exe")
+                if pwsh:
+                    fallback_cmd = [pwsh, *fallback_cmd[1:]]
             fb_retries = 1 if proxy else 0
             last_code, _gave_up, _output = run_with_retries(
                 fallback_cmd, fb_retries, proxy,

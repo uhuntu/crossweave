@@ -798,12 +798,16 @@ def test_update_tools_falls_back_to_install_script_when_step_binary_is_busy(
     assert "install script" in out
 
 
+@pytest.mark.parametrize("pwsh", ["C:/Program Files/PowerShell/7/pwsh.exe", None])
 def test_update_tools_falls_back_to_powershell_installer_for_windows_archive(
-    monkeypatch, capsys
+    monkeypatch, capsys, pwsh
 ):
     """Step 0.1.3 cannot recognize the current Windows release archive, but
     the official PowerShell installer can, so cw should use it as a fallback."""
-    monkeypatch.setattr(update.shutil, "which", lambda tool: f"C:/bin/{tool}.exe")
+    monkeypatch.setattr(
+        update.shutil, "which",
+        lambda tool: pwsh if tool == "pwsh.exe" else f"C:/bin/{tool}.exe",
+    )
     monkeypatch.setattr(update, "_platform_name", lambda: "nt")
     monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
 
@@ -823,7 +827,7 @@ def test_update_tools_falls_back_to_powershell_installer_for_windows_archive(
     monkeypatch.setattr(update.subprocess, "run", fake_run)
 
     assert update.update_tools() == 0
-    ps_calls = [c for c in calls if c[0] == "powershell.exe"]
+    ps_calls = [c for c in calls if c[0] == (pwsh or "powershell.exe")]
     assert len(ps_calls) == 1
     assert "install.ps1" in ps_calls[0][-1]
     assert "install script" in capsys.readouterr().out
