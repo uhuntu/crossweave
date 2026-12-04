@@ -30,6 +30,7 @@ USAGE = f"""Usage: cw <{'|'.join(TOOLS)}> [common-options] [prompt] [-- extra na
        cw herdr [cw-args...]    # run cw in a new herdr pane beside this one (inside herdr only)
        cw web [--port 8765] [--no-open]   # local browser workspace
        cw tray [--port 8765] [--open]     # system tray host for the local workspace
+       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW]  # read-only MCP server (crossweave[mcp])
        cw <N> <{'|'.join(TOOLS)}> [native-options]
        cw <N> delete [-y]      # remove session files, keeping a backup
        cw delete <N> [-y]
@@ -610,6 +611,9 @@ def main():
         sys.exit(web.cmd_web(["--app", *rest]))
     if tool == "tray":
         sys.exit(tray.cmd_tray(rest))
+    if tool == "mcp":
+        from . import mcp_server
+        sys.exit(mcp_server.cmd_mcp(rest))
     if sessions.ROW_NUMBER_RE.match(tool):
         # `cw <N>` is shorthand for `cw resume <N>`.
         if rest and rest[0] == "delete":

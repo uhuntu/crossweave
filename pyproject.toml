@@ -21,6 +21,7 @@ classifiers = [
 [project.optional-dependencies]
 test = ["pytest"]
 tray = ["pystray>=0.19", "Pillow>=9.0"]
+mcp = ["mcp>=2.0", "uvicorn", "starlette"]
 
 [project.urls]
 Homepage = "https://github.com/uhuntu/crossweave"
