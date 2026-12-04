@@ -268,3 +268,30 @@ def test_oauth_state_persistence(tmp_path):
     loaded = asyncio.run(p2.load_access_token(tok.access_token))
     assert loaded is not None
     assert loaded.client_id == "cid-1"
+
+
+def test_edit_file_and_guards(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "code.py").write_text("alpha = 1\nbeta = 2\n", encoding="utf-8")
+    (root / "dup.txt").write_text("same\nsame\n", encoding="utf-8")
+    (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (root / "bin.dat").write_bytes(b"\x00\x01\x02")
+    (root / ".git").mkdir()
+    (root / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+
+    res = mcp_tools.edit_file(root, "code.py", "beta = 2", "beta = 42")
+    assert "replaced 1 occurrence" in res
+    assert (root / "code.py").read_text(encoding="utf-8") == "alpha = 1\nbeta = 42\n"
+
+    for bad_call in (
+        lambda: mcp_tools.edit_file(root, "code.py", "", "x"),
+        lambda: mcp_tools.edit_file(root, "code.py", "missing", "x"),
+        lambda: mcp_tools.edit_file(root, "dup.txt", "same", "x"),
+        lambda: mcp_tools.edit_file(root, ".git/config", "[core]", "[x]"),
+        lambda: mcp_tools.edit_file(root, ".env", "SECRET=1", "SECRET=2"),
+        lambda: mcp_tools.edit_file(root, "bin.dat", "a", "b"),
+        lambda: mcp_tools.edit_file(root, "../escape.txt", "a", "b"),
+    ):
+        with pytest.raises(ValueError):
+            bad_call()

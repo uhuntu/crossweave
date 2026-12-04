@@ -253,3 +253,32 @@ def read_session(
 
     _, transcript = details
     return _slice_lines(transcript, f"{t}:{sid}", start_line, end_line)
+def edit_file(root: Path, path: str, old_text: str, new_text: str) -> str:
+    """Replace an exact, unique text snippet in a UTF-8 file under root."""
+    if not old_text:
+        raise ValueError("old_text must not be empty")
+    target = resolve_safe_path(root, path)
+    if ".git" in target.parts:
+        raise ValueError("Access denied: modifying .git internals is forbidden")
+    if not target.is_file():
+        raise ValueError(f"Not a file: {path}")
+    size = target.stat().st_size
+    if size > MAX_FILE_BYTES:
+        raise ValueError(f"File too large ({size} bytes; max {MAX_FILE_BYTES} bytes)")
+
+    raw = target.read_bytes()
+    if b"\x00" in raw[:4096]:
+        raise ValueError("Binary file cannot be edited as text")
+
+    content = raw.decode("utf-8")
+    count = content.count(old_text)
+    if count == 0:
+        raise ValueError(f"old_text not found in {path}")
+    if count > 1:
+        raise ValueError(
+            f"Ambiguous edit: old_text matched {count} times in {path}; provide more context"
+        )
+
+    updated = content.replace(old_text, new_text, 1)
+    target.write_text(updated, encoding="utf-8")
+    return f"Updated {path} (replaced 1 occurrence)"

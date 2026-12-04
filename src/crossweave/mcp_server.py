@@ -37,6 +37,7 @@ def create_mcp_app(
     static_bearer: str | None = None,
     enable_auth: bool = True,
     enable_sessions: bool = True,
+    allow_write: bool = False,
     state_path: Path | None = None,
 ):
     """Build the Starlette ASGI app for Streamable HTTP MCP + OAuth 2.1."""
@@ -135,10 +136,26 @@ def create_mcp_app(
                 tool=tool, session_id=session_id, start_line=start_line, end_line=end_line
             )
 
+    if allow_write:
+
+        @mcp.tool(
+            name="edit_file",
+            description="Replace an exact unique text block in a UTF-8 file inside the allowed root.",
+        )
+        def tool_edit_file(path: str, old_text: str, new_text: str) -> str:
+            return mcp_tools.edit_file(
+                root_real, path=path, old_text=old_text, new_text=new_text
+            )
+
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_request: Request) -> Response:
         return JSONResponse(
-            {"status": "ok", "auth": enable_auth, "sessions": enable_sessions}
+            {
+                "status": "ok",
+                "auth": enable_auth,
+                "sessions": enable_sessions,
+                "allow_write": allow_write,
+            }
         )
 
     if provider is not None:
@@ -202,6 +219,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Disable crossweave session history tools (expose only --root files)",
     )
+    parser.add_argument(
+        "--allow-write",
+        action="store_true",
+        default=os.environ.get("CW_MCP_ALLOW_WRITE", "").strip().lower() in ("1", "true", "yes"),
+        help="Enable controlled edit_file tool inside --root (default: disabled)",
+    )
     return parser.parse_args(argv)
 
 
@@ -240,12 +263,14 @@ def cmd_mcp(argv: list[str]) -> int:
         static_bearer=args.bearer.strip() or None,
         enable_auth=not args.no_auth,
         enable_sessions=not args.no_sessions,
+        allow_write=args.allow_write,
         state_path=default_oauth_state_path(),
     )
 
     print(f"Crossweave MCP starting on http://{args.host}:{args.port}/mcp")
     print(f"Root directory (read-only): {root_path}")
     print(f"Session history tools: {'enabled' if not args.no_sessions else 'disabled'}")
+    print(f"Write tool (edit_file): {'ENABLED' if args.allow_write else 'disabled'}")
     print(f"Public issuer URL: {public_url}")
     if args.no_auth:
         print("WARNING: OAuth is DISABLED (--no-auth)")
