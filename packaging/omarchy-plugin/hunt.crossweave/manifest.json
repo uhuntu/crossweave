@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "hunt.crossweave",
+  "name": "Crossweave",
+  "version": "1.0.0",
+  "author": "hunt",
+  "description": "View recent Crossweave AI sessions and resume them in a terminal",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Crossweave",
+    "description": "Recent Crossweave AI sessions",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "tooltip": "Crossweave 会话",
+  "title": "Crossweave",
+  "sessions.count": {
+    "one": "%1 个会话",
+    "other": "%1 个会话"
+  },
+  "sessions.empty": "暂无最近会话。",
+  "sessions.loading": "正在加载会话…",
+  "sessions.error": "无法加载 Crossweave 会话。",
+  "action.refresh": "刷新会话",
+  "action.openAll": "在终端中打开",
+  "action.resumeHint": "点击任意会话即可在终端恢复"
+}

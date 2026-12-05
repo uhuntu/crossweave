@@ -1,0 +1,14 @@
+{
+  "tooltip": "Crossweave sessions",
+  "title": "Crossweave",
+  "sessions.count": {
+    "one": "%1 session",
+    "other": "%1 sessions"
+  },
+  "sessions.empty": "No recent sessions found.",
+  "sessions.loading": "Loading sessions…",
+  "sessions.error": "Could not load Crossweave sessions.",
+  "action.refresh": "Refresh sessions",
+  "action.openAll": "Open in terminal",
+  "action.resumeHint": "Click a session to resume"
+}
