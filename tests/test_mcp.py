@@ -116,7 +116,8 @@ def test_build_allowed_hosts():
 
 
 def test_oauth_pkce_and_mcp_end_to_end(tmp_path, monkeypatch):
-    httpx = pytest.importorskip("httpx2")
+    pytest.importorskip("mcp")
+    httpx = pytest.importorskip("httpx")
     uvicorn = pytest.importorskip("uvicorn")
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
@@ -249,6 +250,7 @@ def test_oauth_pkce_and_mcp_end_to_end(tmp_path, monkeypatch):
 
 
 def test_oauth_state_persistence(tmp_path):
+    pytest.importorskip("mcp")
     from mcp.shared.auth import OAuthClientInformationFull
     from pydantic import AnyUrl
 

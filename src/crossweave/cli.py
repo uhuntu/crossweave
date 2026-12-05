@@ -30,7 +30,7 @@ USAGE = f"""Usage: cw <{'|'.join(TOOLS)}> [common-options] [prompt] [-- extra na
        cw herdr [cw-args...]    # run cw in a new herdr pane beside this one (inside herdr only)
        cw web [--port 8765] [--no-open]   # local browser workspace
        cw tray [--port 8765] [--open]     # system tray host for the local workspace
-       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW]  # read-only MCP server (crossweave[mcp])
+       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write]  # MCP server (crossweave[mcp])
        cw <N> <{'|'.join(TOOLS)}> [native-options]
        cw <N> delete [-y]      # remove session files, keeping a backup
        cw delete <N> [-y]
@@ -154,7 +154,7 @@ Examples:
 # this list, and the test asserts it matches what main() actually dispatches,
 # so adding a subcommand cannot leave the message stale the way it was when
 # `stats` and `step` were both missing from it.
-SUBCOMMANDS = ("herdr", "sessions", "full", "search", "resume", "show", "export", "chat", "web", "gui", "tray", "update", "stats", "doctor", "alias", "machines", "rename", "delete", "note", "context", "wiki", "ask", "ui")
+SUBCOMMANDS = ("herdr", "sessions", "full", "search", "resume", "show", "export", "chat", "web", "gui", "tray", "mcp", "update", "stats", "doctor", "alias", "machines", "rename", "delete", "note", "context", "wiki", "ask", "ui")
 
 
 def usage(name="cw"):

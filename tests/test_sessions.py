@@ -2739,7 +2739,7 @@ def test_cmd_list_omits_sessions_a_tool_started_for_itself(monkeypatch, tmp_path
     # numbering must stay resumable: the dropped rows get no number
     assert json.loads(cache_file.read_text()) == [
         {"tool": "codex", "id": real, "cwd": "/x",
-         "title": "fix the login crash", "when": "692mo ago"}]
+         "title": "fix the login crash", "when": common.relative_time(1000)}]
 
 
 @pytest.mark.parametrize("stored_title", [None, "Guardian review"])
