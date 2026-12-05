@@ -48,6 +48,7 @@ def create_mcp_app(
         RevocationOptions,
     )
     from mcp.server.transport_security import TransportSecuritySettings
+    from mcp.types import ToolAnnotations
     from pydantic import AnyHttpUrl
     from starlette.requests import Request
     from starlette.responses import JSONResponse, Response
@@ -82,27 +83,64 @@ def create_mcp_app(
             validate_token_resource=False,
         )
 
+    server_title = "Crossweave Workspace MCP" if allow_write else "Crossweave Read-Only MCP"
+    if allow_write:
+        server_instructions = (
+            "Workspace and crossweave session history server. "
+            "Use list_dir/search_text/read_file to inspect files, "
+            "edit_file for controlled in-place edits inside the root directory, "
+            "and list_sessions/read_session for past agent conversations."
+        )
+    else:
+        server_instructions = (
+            "Read-only workspace and crossweave session history server. "
+            "Use list_dir/search_text/read_file for files, "
+            "and list_sessions/read_session for past agent conversations."
+        )
+
     mcp = MCPServer(
         name="crossweave-mcp",
-        title="Crossweave Read-Only MCP",
-        instructions=(
-            "Read-only workspace and crossweave session history server. "
-            "Use list_dir/search_text/read_file for files, and list_sessions/read_session for past agent conversations."
-        ),
+        title=server_title,
+        instructions=server_instructions,
         version="0.4.0",
         auth_server_provider=provider,
         auth=auth_settings,
     )
 
-    @mcp.tool(name="list_dir", description="List files and subdirectories inside the allowed root.")
+    read_only_annotations = ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+    write_annotations = ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=False,
+    )
+
+    @mcp.tool(
+        name="list_dir",
+        description="List files and subdirectories inside the allowed root.",
+        annotations=read_only_annotations,
+    )
     def tool_list_dir(path: str = ".", max_depth: int = 2) -> str:
         return mcp_tools.list_dir(root_real, path=path, max_depth=max_depth)
 
-    @mcp.tool(name="read_file", description="Read a UTF-8 text file by 1-based line range.")
+    @mcp.tool(
+        name="read_file",
+        description="Read a UTF-8 text file by 1-based line range.",
+        annotations=read_only_annotations,
+    )
     def tool_read_file(path: str, start_line: int = 1, end_line: int = 200) -> str:
         return mcp_tools.read_file(root_real, path=path, start_line=start_line, end_line=end_line)
 
-    @mcp.tool(name="search_text", description="Search for a regex pattern across text files.")
+    @mcp.tool(
+        name="search_text",
+        description="Search for a regex pattern across text files.",
+        annotations=read_only_annotations,
+    )
     def tool_search_text(pattern: str, path: str = ".", max_results: int = 50) -> str:
         return mcp_tools.search_text(root_real, pattern=pattern, path=path, max_results=max_results)
 
@@ -111,6 +149,7 @@ def create_mcp_app(
         @mcp.tool(
             name="list_sessions",
             description="List or filter local AI coding-agent sessions (claude, codex, kimi, kiro, agy, etc.).",
+            annotations=read_only_annotations,
         )
         def tool_list_sessions(
             tool: str | None = None,
@@ -125,6 +164,7 @@ def create_mcp_app(
         @mcp.tool(
             name="read_session",
             description="Read a local session transcript by tool name and session ID (or unique prefix).",
+            annotations=read_only_annotations,
         )
         def tool_read_session(
             tool: str,
@@ -141,6 +181,7 @@ def create_mcp_app(
         @mcp.tool(
             name="edit_file",
             description="Replace an exact unique text block in a UTF-8 file inside the allowed root.",
+            annotations=write_annotations,
         )
         def tool_edit_file(path: str, old_text: str, new_text: str) -> str:
             return mcp_tools.edit_file(
@@ -169,7 +210,7 @@ def create_mcp_app(
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=build_allowed_hosts(base_url),
-        )
+        ),
     )
 
 
@@ -268,7 +309,7 @@ def cmd_mcp(argv: list[str]) -> int:
     )
 
     print(f"Crossweave MCP starting on http://{args.host}:{args.port}/mcp")
-    print(f"Root directory (read-only): {root_path}")
+    print(f"Root directory ({'read-write' if args.allow_write else 'read-only'}): {root_path}")
     print(f"Session history tools: {'enabled' if not args.no_sessions else 'disabled'}")
     print(f"Write tool (edit_file): {'ENABLED' if args.allow_write else 'disabled'}")
     print(f"Public issuer URL: {public_url}")

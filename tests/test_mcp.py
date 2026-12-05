@@ -295,3 +295,88 @@ def test_edit_file_and_guards(tmp_path):
     ):
         with pytest.raises(ValueError):
             bad_call()
+
+
+@pytest.mark.parametrize(
+    ("allow_write", "expected_title"),
+    [
+        (False, "Crossweave Read-Only MCP"),
+        (True, "Crossweave Workspace MCP"),
+    ],
+)
+def test_mcp_tool_annotations_and_server_title(tmp_path, allow_write, expected_title):
+    pytest.importorskip("mcp")
+    httpx = pytest.importorskip("httpx")
+    uvicorn = pytest.importorskip("uvicorn")
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    port = 18801 if allow_write else 18800
+    base_url = f"http://127.0.0.1:{port}"
+    app = mcp_server.create_mcp_app(
+        root_dir=tmp_path,
+        public_url=base_url,
+        enable_auth=False,
+        enable_sessions=True,
+        allow_write=allow_write,
+    )
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    client = httpx.Client(trust_env=False)
+    try:
+        for _ in range(40):
+            try:
+                if client.get(f"{base_url}/health", timeout=0.5).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                time.sleep(0.1)
+        else:
+            pytest.fail("Server did not start in time")
+
+        async def inspect_server():
+            async with httpx.AsyncClient(trust_env=False) as hc:
+                async with streamable_http_client(f"{base_url}/mcp", http_client=hc) as (
+                    read,
+                    write,
+                ):
+                    async with ClientSession(read, write) as session:
+                        init = await session.initialize()
+                        assert init.server_info.title == expected_title
+                        tools_res = await session.list_tools()
+                        by_name = {t.name: t for t in tools_res.tools}
+
+                        read_names = (
+                            "list_dir",
+                            "read_file",
+                            "search_text",
+                            "list_sessions",
+                            "read_session",
+                        )
+                        for name in read_names:
+                            ann = by_name[name].annotations
+                            assert ann is not None
+                            assert ann.read_only_hint is True
+                            assert ann.destructive_hint is False
+                            assert ann.idempotent_hint is True
+                            assert ann.open_world_hint is False
+                            dumped = ann.model_dump(by_alias=True)
+                            assert dumped["readOnlyHint"] is True
+
+                        if allow_write:
+                            ann = by_name["edit_file"].annotations
+                            assert ann is not None
+                            assert ann.read_only_hint is False
+                            assert ann.destructive_hint is True
+                            assert ann.idempotent_hint is False
+                            assert ann.open_world_hint is False
+                        else:
+                            assert "edit_file" not in by_name
+
+        asyncio.run(inspect_server())
+    finally:
+        client.close()
+        server.should_exit = True
+        thread.join(timeout=3)
