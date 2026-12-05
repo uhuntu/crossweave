@@ -158,4 +158,21 @@ case ":$PATH:" in
   *) add_to_path_rc "$BIN_DIR" ;;
 esac
 
+install_omarchy_plugin() {
+  local src="$SCRIPT_DIR/packaging/omarchy-plugin/hunt.crossweave"
+  local dst="$HOME/.config/omarchy/plugins/hunt.crossweave"
+  command -v omarchy >/dev/null 2>&1 || return 0
+  [[ -d "$src" ]] || return 0
+
+  mkdir -p "$HOME/.config/omarchy/plugins"
+  # Omarchy's plugin validator rejects symlinks, so copy the plugin folder.
+  rm -rf "$dst"
+  cp -a "$src" "$dst"
+  echo "installed $dst"
+  omarchy plugin enable hunt.crossweave >/dev/null 2>&1 || true
+  omarchy bar put hunt.crossweave --section right >/dev/null 2>&1 || true
+}
+
+install_omarchy_plugin
+
 echo "Done. Try: cw --help"
