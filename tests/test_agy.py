@@ -75,6 +75,10 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(agy, "AGY_DIR", str(tmp_path))
     monkeypatch.setattr(agy, "AGY_DB", str(s.db_path))
     monkeypatch.setattr(agy, "AGY_BRAIN", str(s.brain))
+    acp_dir = tmp_path / "antigravity-acp"
+    monkeypatch.setattr(agy, "AGY_ACP_DIR", str(acp_dir))
+    monkeypatch.setattr(agy, "AGY_ACP_DB", str(acp_dir / "conversation_summaries.db"))
+    monkeypatch.setattr(agy, "AGY_ACP_BRAIN", str(acp_dir / "brain"))
     yield s
     s.con.close()
 
@@ -355,3 +359,61 @@ def test_ts_parses_nanosecond_and_variable_fractional_timestamps(store):
     records = agy.agy_light_records()
     assert len(records) == 1
     assert records[0]["ts"] == ts_0047
+
+
+def test_agy_acp_discovery_resolve_rename_and_delete(store, monkeypatch, tmp_path):
+    acp_dir = tmp_path / "antigravity-acp"
+    acp_brain = acp_dir / "brain"
+    acp_conv = acp_dir / "conversations"
+    acp_conv.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(agy, "AGY_ACP_DIR", str(acp_dir))
+    monkeypatch.setattr(agy, "AGY_ACP_DB", str(acp_dir / "conversation_summaries.db"))
+    monkeypatch.setattr(agy, "AGY_ACP_BRAIN", str(acp_brain))
+    monkeypatch.setattr(agy, "AGY_CLI_DIR", str(tmp_path / "antigravity-cli"))
+    monkeypatch.setattr(agy, "AGY_CLI_DB", str(tmp_path / "antigravity-cli" / "conversation_summaries.db"))
+    monkeypatch.setattr(agy, "AGY_CLI_BRAIN", str(tmp_path / "antigravity-cli" / "brain"))
+    monkeypatch.setattr(agy, "AGY_TITLES_FILE", str(tmp_path / "agy_titles.json"))
+    monkeypatch.setattr(sessions, "LIST_CACHE_FILE", str(tmp_path / "list_cache.json"))
+
+    acp_sid = "1a74a1ec-fac9-466e-8267-3ca47089c485"
+    (acp_conv / f"{acp_sid}.meta").write_text(
+        json.dumps({"cwd": "/home/hunt/work/crossweave", "model_id": "gemini-4-hydrogen-high"}),
+        encoding="utf-8",
+    )
+    (acp_conv / f"{acp_sid}.db").write_bytes(b"")
+    logs = acp_brain / acp_sid / ".system_generated" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "transcript.jsonl").write_text(
+        "\n".join([
+            json.dumps({
+                "step_index": 0,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-05T13:51:07Z",
+                "content": "<USER_REQUEST>\nFix ACP discovery\n</USER_REQUEST>",
+            }),
+            json.dumps({
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-05T13:51:10Z",
+                "content": "Done.",
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    records = agy.agy_light_records()
+    assert len(records) == 1
+    assert records[0]["id"] == acp_sid
+    assert records[0]["cwd"] == "/home/hunt/work/crossweave"
+    assert records[0]["title"] == "Fix ACP discovery"
+    assert records[0]["ts"] == int(datetime(2026, 12, 5, 13, 51, 10, tzinfo=timezone.utc).timestamp())
+    assert agy.agy_resolve("1a74a1ec") == [acp_sid]
+    assert agy.agy_session_cwd(acp_sid) == "/home/hunt/work/crossweave"
+
+    assert rename._rename_agy(acp_sid, "Zed ACP Thread") is True
+    assert agy.agy_light_records()[0]["title"] == "Zed ACP Thread"
+
+    sessions.write_list_cache([{"tool": "agy", "id": acp_sid}])
+    assert delete.cmd_delete(["1", "-y"]) == 0
+    assert agy.agy_light_records() == []
+    assert agy.agy_resolve("1a74a1ec") == []

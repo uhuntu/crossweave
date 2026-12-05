@@ -15,8 +15,9 @@ def _agy_dirs(extra_home=None):
         return (
             os.path.join(extra_home, '.gemini', 'antigravity'),
             os.path.join(extra_home, '.gemini', 'antigravity-cli'),
+            os.path.join(extra_home, '.gemini', 'antigravity-acp'),
         )
-    return (agy.AGY_DIR, agy.AGY_CLI_DIR)
+    return (agy.AGY_DIR, agy.AGY_CLI_DIR, agy.AGY_ACP_DIR)
 
 
 def _agy_dbs(extra_home=None):
@@ -57,27 +58,14 @@ def _paths(record):
     if tool == 'agy':
         sid = record['id']
         candidates = []
-        if extra_home:
-            for base in _agy_dirs(extra_home):
-                candidates.extend([
-                    os.path.join(base, 'brain', sid),
-                    os.path.join(base, 'annotations', f'{sid}.pbtxt'),
-                    os.path.join(base, 'conversations', f'{sid}.db'),
-                    os.path.join(base, 'conversations', f'{sid}.db-wal'),
-                    os.path.join(base, 'conversations', f'{sid}.db-shm'),
-                ])
-        else:
+        for base in _agy_dirs(extra_home):
             candidates.extend([
-                os.path.join(agy.AGY_BRAIN, sid),
-                os.path.join(agy.AGY_DIR, 'annotations', f'{sid}.pbtxt'),
-                os.path.join(agy.AGY_DIR, 'conversations', f'{sid}.db'),
-                os.path.join(agy.AGY_DIR, 'conversations', f'{sid}.db-wal'),
-                os.path.join(agy.AGY_DIR, 'conversations', f'{sid}.db-shm'),
-                os.path.join(agy.AGY_CLI_BRAIN, sid),
-                os.path.join(agy.AGY_CLI_DIR, 'annotations', f'{sid}.pbtxt'),
-                os.path.join(agy.AGY_CLI_DIR, 'conversations', f'{sid}.db'),
-                os.path.join(agy.AGY_CLI_DIR, 'conversations', f'{sid}.db-wal'),
-                os.path.join(agy.AGY_CLI_DIR, 'conversations', f'{sid}.db-shm'),
+                os.path.join(base, 'brain', sid),
+                os.path.join(base, 'annotations', f'{sid}.pbtxt'),
+                os.path.join(base, 'conversations', f'{sid}.meta'),
+                os.path.join(base, 'conversations', f'{sid}.db'),
+                os.path.join(base, 'conversations', f'{sid}.db-wal'),
+                os.path.join(base, 'conversations', f'{sid}.db-shm'),
             ])
         return [p for p in candidates if os.path.exists(p)]
     return []

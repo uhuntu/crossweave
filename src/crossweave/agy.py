@@ -31,6 +31,9 @@ AGY_BRAIN = os.path.join(AGY_DIR, "brain")
 AGY_CLI_DIR = os.path.join(common.HOME, ".gemini", "antigravity-cli")
 AGY_CLI_DB = os.path.join(AGY_CLI_DIR, "conversation_summaries.db")
 AGY_CLI_BRAIN = os.path.join(AGY_CLI_DIR, "brain")
+AGY_ACP_DIR = os.path.join(common.HOME, ".gemini", "antigravity-acp")
+AGY_ACP_DB = os.path.join(AGY_ACP_DIR, "conversation_summaries.db")
+AGY_ACP_BRAIN = os.path.join(AGY_ACP_DIR, "brain")
 AGY_TITLES_FILE = os.path.join(common.HOME, ".config", "crossweave", "agy_titles.json")
 
 _USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
@@ -47,12 +50,18 @@ _ISO_TS_RE = re.compile(
 _local = threading.local()
 
 
-def _all_dbs():
-    dbs = [(AGY_DB, None), (AGY_CLI_DB, None)]
+def _all_bases():
+    """Yield (base_dir, extra_home) across desktop, CLI, and ACP stores."""
+    yield AGY_DIR, None
+    yield AGY_CLI_DIR, None
+    yield AGY_ACP_DIR, None
     for home in common.extra_homes():
-        dbs.append((os.path.join(home, ".gemini", "antigravity", "conversation_summaries.db"), home))
-        dbs.append((os.path.join(home, ".gemini", "antigravity-cli", "conversation_summaries.db"), home))
-    return dbs
+        for subdir in ("antigravity", "antigravity-cli", "antigravity-acp"):
+            yield os.path.join(home, ".gemini", subdir), home
+
+
+def _all_dbs():
+    return [(os.path.join(base, "conversation_summaries.db"), extra) for base, extra in _all_bases()]
 
 
 def _drop_connection(db=None):
@@ -199,10 +208,11 @@ def agy_transcript_path(sid):
     """Path to a session's transcript.jsonl, or None if not on disk."""
     if not sid:
         return None
-    brain_dirs = [AGY_BRAIN, AGY_CLI_BRAIN]
-    for home in common.extra_homes():
-        brain_dirs.append(os.path.join(home, ".gemini", "antigravity", "brain"))
-        brain_dirs.append(os.path.join(home, ".gemini", "antigravity-cli", "brain"))
+    brain_dirs = [AGY_BRAIN, AGY_CLI_BRAIN, AGY_ACP_BRAIN]
+    for base, _ in _all_bases():
+        bdir = os.path.join(base, "brain")
+        if bdir not in brain_dirs:
+            brain_dirs.append(bdir)
     for brain_dir in brain_dirs:
         path = os.path.join(brain_dir, sid, ".system_generated", "logs", "transcript.jsonl")
         if os.path.isfile(path):
@@ -347,20 +357,109 @@ def _deleted_agy_ids():
 def _has_local_files(sid, extra_home=None):
     """True if any local session artifact exists on disk for `sid`."""
     if extra_home:
-        bases = (
-            os.path.join(extra_home, ".gemini", "antigravity"),
-            os.path.join(extra_home, ".gemini", "antigravity-cli"),
+        bases = tuple(
+            os.path.join(extra_home, ".gemini", subdir)
+            for subdir in ("antigravity", "antigravity-cli", "antigravity-acp")
         )
     else:
-        bases = (AGY_DIR, AGY_CLI_DIR)
+        bases = (AGY_DIR, AGY_CLI_DIR, AGY_ACP_DIR)
     for base in bases:
         if (
             os.path.exists(os.path.join(base, "brain", sid))
             or os.path.exists(os.path.join(base, "conversations", f"{sid}.db"))
+            or os.path.exists(os.path.join(base, "conversations", f"{sid}.meta"))
             or os.path.exists(os.path.join(base, "annotations", f"{sid}.pbtxt"))
         ):
             return True
     return False
+
+
+def _acp_bases():
+    yield AGY_ACP_DIR, None
+    for home in common.extra_homes():
+        yield os.path.join(home, ".gemini", "antigravity-acp"), home
+
+
+def _acp_session_ids(acp_dir):
+    """Discover candidate session IDs in an antigravity-acp directory."""
+    ids = set()
+    brain_dir = os.path.join(acp_dir, "brain")
+    if os.path.isdir(brain_dir):
+        try:
+            for name in os.listdir(brain_dir):
+                if name and not name.startswith(".") and os.path.isdir(os.path.join(brain_dir, name)):
+                    ids.add(name)
+        except OSError:
+            pass
+    conv_dir = os.path.join(acp_dir, "conversations")
+    if os.path.isdir(conv_dir):
+        try:
+            for name in os.listdir(conv_dir):
+                for ext in (".meta", ".db"):
+                    if name.endswith(ext):
+                        sid = name[: -len(ext)]
+                        if sid:
+                            ids.add(sid)
+        except OSError:
+            pass
+    return ids
+
+
+def _acp_meta_cwd(acp_dir, sid):
+    meta = common.read_json(os.path.join(acp_dir, "conversations", f"{sid}.meta"))
+    if not isinstance(meta, dict):
+        return None
+    for key in ("cwd", "allowed_tools_workspace"):
+        val = meta.get(key)
+        decoded = _decode_uri(val) if isinstance(val, str) else None
+        if decoded:
+            return decoded
+    return None
+
+
+def _acp_transcript_ts(path):
+    """Latest timestamp in transcript.jsonl, falling back to file mtime."""
+    last_ts = 0
+    for d in common.read_jsonl(path):
+        ts = _ts(d.get("created_at"))
+        if ts > last_ts:
+            last_ts = ts
+    if last_ts > 0:
+        return last_ts
+    try:
+        return int(os.path.getmtime(path))
+    except OSError:
+        return 0
+
+
+def _merge_acp_records(by_id, deleted_ids, custom_titles):
+    """Discover sessions in antigravity-acp (which has no conversation_summaries.db)."""
+    for acp_dir, extra_home in _acp_bases():
+        for sid in _acp_session_ids(acp_dir):
+            if sid in deleted_ids and not _has_local_files(sid, extra_home):
+                continue
+            tpath = os.path.join(acp_dir, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+            if not os.path.isfile(tpath):
+                continue
+            ts = _acp_transcript_ts(tpath)
+            prev = by_id.get(sid)
+            if prev is not None:
+                if extra_home is not None and not prev.get("extra_home"):
+                    continue
+                if prev["ts"] >= ts:
+                    continue
+            cwd = _acp_meta_cwd(acp_dir, sid)
+            rec = {
+                "tool": "agy",
+                "id": sid,
+                "ts": ts,
+                "path": tpath,
+                "cwd": cwd,
+                "title": _row_title(sid, None, custom_titles=custom_titles, cwd=cwd),
+            }
+            if extra_home is not None:
+                rec["extra_home"] = extra_home
+            by_id[sid] = rec
 
 
 def agy_light_records(show_all=False):
@@ -403,6 +502,7 @@ def agy_light_records(show_all=False):
             if extra_home is not None:
                 rec["extra_home"] = extra_home
             by_id[sid] = rec
+    _merge_acp_records(by_id, deleted_ids, custom_titles)
     return list(by_id.values())
 
 
@@ -416,6 +516,15 @@ def agy_resolve(prefix):
             if sid in deleted_ids and not _has_local_files(sid, extra_home):
                 continue
             ids.append(sid)
+    for acp_dir, extra_home in _acp_bases():
+        for sid in _acp_session_ids(acp_dir):
+            if not sid.startswith(prefix):
+                continue
+            if sid in deleted_ids and not _has_local_files(sid, extra_home):
+                continue
+            tpath = os.path.join(acp_dir, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+            if os.path.isfile(tpath):
+                ids.append(sid)
     return sorted(set(ids))
 
 
@@ -423,6 +532,10 @@ def agy_session_cwd(sid):
     for (workspace_uris,) in _query(
             "SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?", (sid,)):
         return _workspace_cwd(workspace_uris)
+    for acp_dir, _ in _acp_bases():
+        cwd = _acp_meta_cwd(acp_dir, sid)
+        if cwd:
+            return cwd
     return None
 
 

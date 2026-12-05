@@ -241,9 +241,12 @@ def _rename_agy(sid, title):
     for agy_dir, db_path in (
         (agy.AGY_DIR, agy.AGY_DB),
         (agy.AGY_CLI_DIR, agy.AGY_CLI_DB),
+        (agy.AGY_ACP_DIR, agy.AGY_ACP_DB),
     ):
         if _rename_agy_db(agy_dir, db_path, sid, title):
             updated = True
+    if not updated and agy._has_local_files(sid):
+        updated = True
     if updated:
         agy.agy_set_custom_title(sid, title)
     return updated
