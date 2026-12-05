@@ -576,6 +576,48 @@ def _unwrap_path_dispatcher(tool, executable):
     return shutil.which(tool, path=os.pathsep.join(filtered)) or executable
 
 
+_PACMAN_UPDATE_RE = re.compile(r"^(\S+)\s+(\S+)\s+->\s+(\S+)")
+
+
+def _check_pacman_updates(packages):
+    """Return `{pkg: (old_ver, new_ver)}` for `packages` with available
+    pacman updates, or `None` if the check could not be performed."""
+    wanted = set(packages)
+    if not wanted:
+        return {}
+
+    checkupdates = shutil.which("checkupdates")
+    if checkupdates:
+        argv = [checkupdates, "--nocolor"]
+        ok_codes = (0, 2)
+    else:
+        pacman = shutil.which("pacman")
+        if not pacman:
+            return None
+        argv = [pacman, "-Qu"]
+        ok_codes = (0, 1)
+
+    try:
+        proc = subprocess.run(
+            argv,
+            text=True,
+            capture_output=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+    if proc.returncode not in ok_codes:
+        return None
+
+    updates = {}
+    for line in proc.stdout.splitlines():
+        match = _PACMAN_UPDATE_RE.match(line.strip())
+        if match and match.group(1) in wanted:
+            updates[match.group(1)] = (match.group(2), match.group(3))
+    return updates
+
+
 def update_tools():
     """Update the underlying CLIs through mise or their own updater, skipping any
     that aren't installed. Returns 0 unless one that IS installed fails.
@@ -591,6 +633,7 @@ def update_tools():
     (TOOL_UPDATE_FALLBACK_CMD), codex gets a direct GitHub Releases install
     (TOOL_UPDATE_PY_FALLBACK -- OpenAI's install script itself 404s)."""
     worst = 0
+    system_managed = []
     for tool, argv in TOOL_UPDATE_CMD.items():
         executable = shutil.which(tool)
         if executable is None:
@@ -620,8 +663,8 @@ def update_tools():
         sys_pkg = system_package_manager(executable)
         if sys_pkg:
             manager, package = sys_pkg
-            print(f"{tool}: managed by {manager} ({package}), skipping "
-                  f"(update via your system package manager)")
+            system_managed.append((tool, manager, package))
+            print(f"{tool}: managed by {manager} ({package}), skipping")
             continue
 
         retries = TOOL_UPDATE_RETRIES.get(tool, 0)
@@ -685,6 +728,20 @@ def update_tools():
             hint = TOOL_UPDATE_HINTS.get(tool)
             if hint:
                 print(f"  hint: {hint}", file=sys.stderr)
+
+    pacman_tools = [(tool, pkg) for tool, mgr, pkg in system_managed if mgr == "pacman"]
+    if pacman_tools:
+        updates = _check_pacman_updates([pkg for _, pkg in pacman_tools])
+        if updates:
+            print("Updates available via pacman:")
+            for tool, pkg in pacman_tools:
+                if pkg in updates:
+                    old_ver, new_ver = updates[pkg]
+                    print(f"  {tool} ({pkg}): {old_ver} -> {new_ver}")
+            print("Run 'sudo pacman -Syu' (or 'omarchy-update') to update system-managed tools.")
+        elif updates == {}:
+            print("All pacman-managed tools are up to date.")
+
     return worst
 
 

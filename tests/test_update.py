@@ -1252,6 +1252,7 @@ def test_update_tools_skips_system_package_managed_tools(monkeypatch, capsys):
         update, "system_package_manager",
         lambda exe: ("pacman", "claude-code") if exe.endswith("/claude") else None,
     )
+    monkeypatch.setattr(update, "_check_pacman_updates", lambda _pkgs: {})
     calls = []
 
     class FakeResult:
@@ -1292,6 +1293,7 @@ def test_update_tools_unwraps_omarchy_dispatcher_before_system_package_check(mon
         return None
 
     monkeypatch.setattr(update, "system_package_manager", fake_sys_pkg)
+    monkeypatch.setattr(update, "_check_pacman_updates", lambda _pkgs: {})
     calls = []
     monkeypatch.setattr(update.subprocess, "run", lambda argv, **kw: calls.append(argv))
 
@@ -1299,3 +1301,34 @@ def test_update_tools_unwraps_omarchy_dispatcher_before_system_package_check(mon
     assert seen == [str(real_claude)]
     assert calls == []
     assert "claude: managed by pacman (claude-code), skipping" in capsys.readouterr().out
+
+
+def test_check_pacman_updates_parses_checkupdates_and_filters_packages(monkeypatch):
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/checkupdates" if name == "checkupdates" else None)
+
+    class FakeProc:
+        returncode = 0
+        stdout = (
+            "mise-bin 2026.12.2-1 -> 2026.12.3-1\n"
+            "claude-code 2.1.337-1 -> 2.1.338-1\n"
+        )
+
+    monkeypatch.setattr(update.subprocess, "run", lambda argv, **kw: FakeProc())
+    assert update._check_pacman_updates(["claude-code", "opencode"]) == {
+        "claude-code": ("2.1.337-1", "2.1.338-1"),
+    }
+
+
+def test_update_tools_reports_available_pacman_updates(monkeypatch, capsys):
+    monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}" if tool == "claude" else None)
+    monkeypatch.setattr(update, "system_package_manager", lambda _exe: ("pacman", "claude-code"))
+    monkeypatch.setattr(
+        update, "_check_pacman_updates",
+        lambda _pkgs: {"claude-code": ("2.1.337-1", "2.1.338-1")},
+    )
+
+    assert update.update_tools() == 0
+    out = capsys.readouterr().out
+    assert "Updates available via pacman:" in out
+    assert "claude (claude-code): 2.1.337-1 -> 2.1.338-1" in out
+    assert "sudo pacman -Syu" in out
