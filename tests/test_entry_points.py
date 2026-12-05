@@ -49,6 +49,7 @@ def test_run_update_command_reports_an_unspawnable_tool_cleanly(monkeypatch, cap
 
 def test_update_tools_continues_past_a_tool_that_cannot_be_spawned(monkeypatch, capsys):
     monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.setattr(update, "system_package_manager", lambda _exe: None)
 
     def cannot_spawn_claude(argv, **kwargs):
         if argv[0] == "claude":

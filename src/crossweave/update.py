@@ -511,6 +511,40 @@ def npm_upgrade_command(tool, executable):
     return ["npm", "install", "-g", f"{pkg}@latest"]
 
 
+_SYSTEM_PACKAGE_MANAGERS = (
+    ("pacman", ("-Qo",), re.compile(r"is owned by (\S+)")),
+    ("dpkg-query", ("-S",), re.compile(r"^([^:\s]+):")),
+    ("rpm", ("-qf", "--qf", "%{NAME}\n"), re.compile(r"^(\S+)")),
+)
+
+
+def system_package_manager(executable):
+    """Return `(manager, package)` if `executable` is owned by a system
+    package manager (`pacman`, `dpkg-query`, or `rpm`), else `None`."""
+    if os.name != "posix" or not executable or not os.path.exists(executable):
+        return None
+
+    real_path = os.path.realpath(executable)
+    for binary, args, pattern in _SYSTEM_PACKAGE_MANAGERS:
+        mgr = shutil.which(binary)
+        if mgr is None:
+            continue
+        target = executable if binary == "pacman" else real_path
+        try:
+            out = subprocess.check_output(
+                [mgr, *args, target],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            continue
+        match = pattern.search(out)
+        if match:
+            manager_name = "dpkg" if binary == "dpkg-query" else binary
+            return manager_name, match.group(1)
+    return None
+
+
 def update_tools():
     """Update the underlying CLIs through mise or their own updater, skipping any
     that aren't installed. Returns 0 unless one that IS installed fails.
@@ -549,6 +583,13 @@ def update_tools():
                 npm_argv, retries, proxy, env=_release_host_env(tool),
             )
             worst = max(worst, code)
+            continue
+
+        sys_pkg = system_package_manager(executable)
+        if sys_pkg:
+            manager, package = sys_pkg
+            print(f"{tool}: managed by {manager} ({package}), skipping "
+                  f"(update via your system package manager)")
             continue
 
         retries = TOOL_UPDATE_RETRIES.get(tool, 0)

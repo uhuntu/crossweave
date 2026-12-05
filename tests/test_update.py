@@ -5,6 +5,13 @@ import pytest
 from crossweave import update
 
 
+@pytest.fixture(autouse=True)
+def _no_real_system_package_manager(monkeypatch, request):
+    if "system_package_manager" in request.node.name:
+        return
+    monkeypatch.setattr(update, "system_package_manager", lambda _exe: None)
+
+
 def test_detect_repo_dir_finds_git_root(tmp_path):
     repo = tmp_path / "crossweave"
     (repo / ".git").mkdir(parents=True)
@@ -1194,3 +1201,69 @@ def test_update_tools_updates_npm_installed_opencode_via_npm(monkeypatch, tmp_pa
     no_proxy = (env or {}).get("no_proxy") or (env or {}).get("NO_PROXY") or ""
     assert env is not None and "registry.npmjs.org" not in no_proxy and "localhost" in no_proxy
     assert "Updating opencode via npm" in capsys.readouterr().out
+
+
+# ---------- system_package_manager ----------
+
+def test_system_package_manager_detects_pacman_dpkg_and_rpm(monkeypatch, tmp_path):
+    exe = tmp_path / "claude"
+    exe.write_text("")
+    monkeypatch.setattr(update.os, "name", "posix")
+
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/pacman" if name == "pacman" else None)
+    monkeypatch.setattr(
+        update.subprocess, "check_output",
+        lambda argv, **kw: f"{exe} is owned by claude-code 2.1.337-1\n",
+    )
+    assert update.system_package_manager(str(exe)) == ("pacman", "claude-code")
+
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/dpkg-query" if name == "dpkg-query" else None)
+    monkeypatch.setattr(
+        update.subprocess, "check_output",
+        lambda argv, **kw: f"opencode: {exe}\n",
+    )
+    assert update.system_package_manager(str(exe)) == ("dpkg", "opencode")
+
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/rpm" if name == "rpm" else None)
+    monkeypatch.setattr(
+        update.subprocess, "check_output",
+        lambda argv, **kw: "openai-codex\n",
+    )
+    assert update.system_package_manager(str(exe)) == ("rpm", "openai-codex")
+
+
+def test_system_package_manager_returns_none_for_unowned_or_missing(monkeypatch, tmp_path):
+    exe = tmp_path / "custom"
+    exe.write_text("")
+    monkeypatch.setattr(update.os, "name", "posix")
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/pacman" if name == "pacman" else None)
+
+    def fail(*args, **kwargs):
+        raise update.subprocess.CalledProcessError(1, args[0])
+
+    monkeypatch.setattr(update.subprocess, "check_output", fail)
+    assert update.system_package_manager(str(exe)) is None
+    assert update.system_package_manager(str(tmp_path / "nonexistent")) is None
+
+
+def test_update_tools_skips_system_package_managed_tools(monkeypatch, capsys):
+    monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}" if tool in ("claude", "kimi") else None)
+    monkeypatch.setattr(
+        update, "system_package_manager",
+        lambda exe: ("pacman", "claude-code") if exe.endswith("/claude") else None,
+    )
+    calls = []
+
+    class FakeResult:
+        returncode = 0
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return FakeResult()
+
+    monkeypatch.setattr(update.subprocess, "run", fake_run)
+
+    assert update.update_tools() == 0
+    assert calls == [["kimi", "update", "--yes"]]
+    out = capsys.readouterr().out
+    assert "claude: managed by pacman (claude-code), skipping" in out
