@@ -1267,3 +1267,35 @@ def test_update_tools_skips_system_package_managed_tools(monkeypatch, capsys):
     assert calls == [["kimi", "update", "--yes"]]
     out = capsys.readouterr().out
     assert "claude: managed by pacman (claude-code), skipping" in out
+
+
+def test_update_tools_unwraps_omarchy_dispatcher_before_system_package_check(monkeypatch, tmp_path, capsys):
+    wrapper_dir = tmp_path / "dispatchers"
+    real_dir = tmp_path / "usr_bin"
+    wrapper_dir.mkdir()
+    real_dir.mkdir()
+
+    wrapper = wrapper_dir / "claude"
+    wrapper.write_text("#!/bin/bash\nexec omarchy-agent-account-exec claude \"$@\"\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    real_claude = real_dir / "claude"
+    real_claude.write_text("#!/bin/bash\n", encoding="utf-8")
+    real_claude.chmod(0o755)
+
+    monkeypatch.setenv("PATH", f"{wrapper_dir}{os.pathsep}{real_dir}")
+    seen = []
+
+    def fake_sys_pkg(exe):
+        seen.append(exe)
+        if exe == str(real_claude):
+            return ("pacman", "claude-code")
+        return None
+
+    monkeypatch.setattr(update, "system_package_manager", fake_sys_pkg)
+    calls = []
+    monkeypatch.setattr(update.subprocess, "run", lambda argv, **kw: calls.append(argv))
+
+    assert update.update_tools() == 0
+    assert seen == [str(real_claude)]
+    assert calls == []
+    assert "claude: managed by pacman (claude-code), skipping" in capsys.readouterr().out

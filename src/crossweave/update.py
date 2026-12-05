@@ -545,6 +545,37 @@ def system_package_manager(executable):
     return None
 
 
+def _unwrap_path_dispatcher(tool, executable):
+    """If `executable` is a thin PATH dispatcher (such as Omarchy's
+    `omarchy-agent-account-exec` wrapper) that delegates to the next `tool` on
+    `PATH`, resolve past its directory so `mise`, `npm`, and system-package
+    checks inspect the underlying binary."""
+    if not executable or not os.path.isfile(executable):
+        return executable
+    try:
+        if os.path.getsize(executable) > 1024:
+            return executable
+        with open(executable, encoding="utf-8", errors="replace") as fh:
+            content = fh.read()
+    except OSError:
+        return executable
+    if "omarchy-agent-account-exec" not in content:
+        return executable
+
+    wrapper_dirs = {
+        os.path.normcase(os.path.abspath(os.path.dirname(executable))),
+        os.path.normcase(os.path.realpath(os.path.dirname(executable))),
+    }
+    filtered = [
+        entry for entry in os.environ.get("PATH", "").split(os.pathsep)
+        if entry and os.path.normcase(os.path.abspath(entry)) not in wrapper_dirs
+        and os.path.normcase(os.path.realpath(entry)) not in wrapper_dirs
+    ]
+    if not filtered:
+        return executable
+    return shutil.which(tool, path=os.pathsep.join(filtered)) or executable
+
+
 def update_tools():
     """Update the underlying CLIs through mise or their own updater, skipping any
     that aren't installed. Returns 0 unless one that IS installed fails.
@@ -565,6 +596,7 @@ def update_tools():
         if executable is None:
             print(f"{tool}: not installed, skipping")
             continue
+        executable = _unwrap_path_dispatcher(tool, executable)
 
         proxy = os.environ.get(UPDATE_PROXY_ENV)
         mise_argv = mise_upgrade_command(tool, executable)
