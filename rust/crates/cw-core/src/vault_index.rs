@@ -39,7 +39,7 @@ fn read_head(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-fn parse_local_hm(raw: &str) -> Option<f64> {
+pub fn parse_local_hm(raw: &str) -> Option<f64> {
     let trimmed = raw.trim();
     let b = trimmed.as_bytes();
     if b.len() != 16 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' {
@@ -75,7 +75,7 @@ fn parse_local_hm(raw: &str) -> Option<f64> {
     parse_iso_ts(&format!("{trimmed}:00Z"))
 }
 
-fn file_mtime_secs(path: &Path) -> f64 {
+pub fn file_mtime_secs(path: &Path) -> f64 {
     fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()

@@ -1,12 +1,17 @@
 pub mod alias;
+pub mod ask;
 pub mod cache;
 pub mod cli;
 pub mod color;
 pub mod common;
 pub mod delete;
 pub mod doctor;
+pub mod exporter;
+pub mod lint;
 pub mod list;
+pub mod llmwiki;
 pub mod model;
+pub mod note;
 pub mod rename;
 pub mod render;
 pub mod resume;
@@ -17,6 +22,7 @@ pub mod show;
 pub mod stats;
 pub mod stores;
 pub mod vault_index;
+pub mod wiki;
 pub mod zcode;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -47,7 +47,7 @@ fn is_ascii_digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn short_id(sid: &str) -> String {
+pub fn short_id(sid: &str) -> String {
     sid.chars().take(ID_SHOW).collect()
 }
 
@@ -649,7 +649,7 @@ fn transcript_path_for_live(paths: &StorePaths, r: &LightRecord) -> Option<PathB
     }
 }
 
-fn is_live(paths: &StorePaths, r: &LightRecord) -> bool {
+pub fn is_live(paths: &StorePaths, r: &LightRecord) -> bool {
     let now = now_epoch_secs();
     if r.ts > 0.0 {
         return (now - r.ts) < LIVE_SECONDS;
@@ -679,7 +679,7 @@ fn not_renamable(r: &LightRecord) {
     );
 }
 
-fn resolve_cache_row(
+pub fn resolve_cache_row(
     paths: &StorePaths,
     n: usize,
     cache: &[ListCacheEntry],

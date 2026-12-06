@@ -4,17 +4,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use cw_core::alias::cmd_alias;
+use cw_core::ask::cmd_ask;
 use cw_core::color::ColorConfig;
 use cw_core::common::{now_epoch_secs, read_json, StorePaths};
 use cw_core::delete::cmd_delete;
 use cw_core::doctor::cmd_doctor;
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
+use cw_core::note::{cmd_context, cmd_note};
 use cw_core::rename::cmd_rename;
 use cw_core::resume::{cmd_resume, ResumeAction};
 use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
 use cw_core::stats::cmd_stats;
 use cw_core::stores::resolve_any_id;
+use cw_core::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
 
 fn is_ascii_digits(s: &str) -> bool {
@@ -75,6 +78,10 @@ fn main() -> ExitCode {
         "delete" => return ExitCode::from(cmd_delete(&paths, rest) as u8),
         "rename" => return ExitCode::from(cmd_rename(&paths, rest) as u8),
         "alias" => return ExitCode::from(cmd_alias(&paths, rest) as u8),
+        "note" => return ExitCode::from(cmd_note(&paths, rest) as u8),
+        "context" => return ExitCode::from(cmd_context(&paths, rest) as u8),
+        "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
+        "ask" => return ExitCode::from(cmd_ask(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
             ResumeAction::Exec(cmd) => return exec_or_die(&cmd),
@@ -96,7 +103,9 @@ fn main() -> ExitCode {
                 return ExitCode::from(cmd_rename(&paths, &rargs) as u8);
             }
             if sub == "note" {
-                return delegate_to_python(argv);
+                let mut nargs = vec![first.clone()];
+                nargs.extend(rest[1..].iter().cloned());
+                return ExitCode::from(cmd_note(&paths, &nargs) as u8);
             }
         }
         match cmd_resume(&paths, argv) {

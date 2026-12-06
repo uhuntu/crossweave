@@ -533,6 +533,22 @@ fn failure_detail(res: &JudgeOutput) -> String {
     }
 }
 
+pub fn call_judge_with_fallback(
+    prompt: &str,
+    judge: &str,
+    judge_explicit: bool,
+    label: &str,
+) -> Result<(JudgeOutput, String), JudgeError> {
+    call_judge_with_fallback_config(
+        prompt,
+        judge,
+        judge_explicit,
+        label,
+        RATE_LIMIT_RETRY_DELAYS,
+        JUDGE_TIMEOUT_SECONDS,
+    )
+}
+
 pub fn call_judge_with_fallback_config(
     prompt: &str,
     judge: &str,
@@ -697,6 +713,8 @@ pub fn run_judge_with_fallback(
 }
 
 pub struct Found {
+    pub records: HashMap<(String, String), LightRecord>,
+    pub judged: Vec<ResolvedRow>,
     pub exact_rows: Vec<ResolvedRow>,
     pub semantic: Vec<ResolvedRow>,
     pub reasons: HashMap<(String, String), String>,
@@ -991,6 +1009,7 @@ pub fn find(
         .collect();
     numbered.sort_by_key(|(n, _)| *rank.get(n).unwrap_or(&0));
 
+    let judged: Vec<ResolvedRow> = numbered.iter().map(|(_, row)| (*row).clone()).collect();
     let semantic: Vec<ResolvedRow> = numbered
         .iter()
         .filter(|(_, row)| !exact_ids.contains(&(row.tool.clone(), row.full_id.clone())))
@@ -1005,7 +1024,14 @@ pub fn find(
         }
     }
 
+    let records = candidates
+        .into_iter()
+        .map(|r| ((r.tool.clone(), r.id.clone()), r))
+        .collect();
+
     Ok(Some(Found {
+        records,
+        judged,
         exact_rows,
         semantic,
         reasons,

@@ -554,6 +554,24 @@ pub fn resolve_row_at(paths: &StorePaths, r: &LightRecord, now: f64) -> Resolved
     }
 }
 
+pub fn is_tool_started(paths: &StorePaths, r: &LightRecord, title: &str) -> bool {
+    if r.tool == "codex" {
+        let is_sub = r
+            .path
+            .as_deref()
+            .map(codex::is_subagent)
+            .unwrap_or_else(|| {
+                codex::rollout_path(paths, &r.id)
+                    .map(|p| codex::is_subagent(&p))
+                    .unwrap_or(false)
+            });
+        if is_sub {
+            return true;
+        }
+    }
+    TOOL_STARTED_TITLES.contains(&title)
+}
+
 pub fn is_tool_started_row(
     paths: &StorePaths,
     row: &ResolvedRow,
