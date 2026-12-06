@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::common::{
-    dict_field, flatten_whitespace, parse_iso_ts, read_json, read_jsonl, truncate_chars, StorePaths,
+    dict_field, flatten_whitespace, join_with_fair_budget, parse_iso_ts, read_json, read_jsonl,
+    sample_stride, truncate_chars, StorePaths,
 };
 use crate::model::LightRecord;
 
@@ -205,4 +206,10 @@ pub fn last_message(sdir: &Path) -> Option<String> {
 
 pub fn handoff_messages(sdir: &Path) -> Vec<(String, String)> {
     turns(sdir)
+}
+
+pub fn snippet(sdir: &Path, max_messages: usize, max_chars: usize) -> String {
+    let texts: Vec<String> = turns(sdir).into_iter().map(|(_, text)| text).collect();
+    let sampled = sample_stride(&texts, max_messages);
+    join_with_fair_budget(&sampled, max_chars)
 }

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::env;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
@@ -465,6 +465,99 @@ pub fn now_epoch_secs() -> f64 {
         .unwrap_or(0.0)
 }
 
+pub fn spawnable(argv: &[String]) -> Vec<String> {
+    #[cfg(not(windows))]
+    {
+        argv.to_vec()
+    }
+    #[cfg(windows)]
+    {
+        if argv.is_empty() {
+            return Vec::new();
+        }
+        let Some(found) = find_on_path_win(&argv[0]) else {
+            return argv.to_vec();
+        };
+        let lower = found.to_string_lossy().to_ascii_lowercase();
+        if !lower.ends_with(".cmd") && !lower.ends_with(".bat") {
+            return argv.to_vec();
+        }
+        if let Ok(text) = fs::read_to_string(&found) {
+            if let Some(rel) = extract_npm_shim_target(&text) {
+                if let Some(here) = found.parent() {
+                    let mut target = here.to_path_buf();
+                    for seg in rel.split('\\') {
+                        target.push(seg);
+                    }
+                    if target.is_file() {
+                        let target_str = target.to_string_lossy().into_owned();
+                        if target_str.to_ascii_lowercase().ends_with(".exe") {
+                            let mut out = vec![target_str];
+                            out.extend(argv[1..].iter().cloned());
+                            return out;
+                        }
+                        let local_node = here.join("node.exe");
+                        let node = if local_node.is_file() {
+                            local_node.to_string_lossy().into_owned()
+                        } else {
+                            "node".to_string()
+                        };
+                        let mut out = vec![node, target_str];
+                        out.extend(argv[1..].iter().cloned());
+                        return out;
+                    }
+                }
+            }
+        }
+        let comspec = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+        let mut out = vec![
+            comspec,
+            "/c".to_string(),
+            found.to_string_lossy().into_owned(),
+        ];
+        out.extend(argv[1..].iter().cloned());
+        out
+    }
+}
+
+#[cfg(windows)]
+fn find_on_path_win(cmd: &str) -> Option<PathBuf> {
+    let p = Path::new(cmd);
+    if p.components().count() > 1 {
+        return p.is_file().then(|| p.to_path_buf());
+    }
+    let path_env = env::var_os("PATH")?;
+    let pathext = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+    let exts: Vec<String> = pathext.split(';').map(|s| s.to_string()).collect();
+    for dir in env::split_paths(&path_env) {
+        let direct = dir.join(cmd);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        for ext in &exts {
+            let cand = dir.join(format!("{cmd}{ext}"));
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn extract_npm_shim_target(content: &str) -> Option<String> {
+    let marker = "\"%dp0%\\";
+    let start = content.find(marker)? + marker.len();
+    let end_quote = content[start..].find('"')?;
+    let rel = &content[start..start + end_quote];
+    let after = content[start + end_quote + 1..].trim_start();
+    if after.starts_with("%*") {
+        Some(rel.to_string())
+    } else {
+        None
+    }
+}
+
 /// Read lines from a plain file or `.zst` compressed file, tolerating invalid UTF-8
 /// (replaced with U+FFFD) and truncated/missing files.
 pub fn for_each_line_lossy<F>(path: &Path, mut cb: F)
@@ -557,6 +650,36 @@ pub fn block_text(block: &Value) -> &str {
 
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
+}
+
+pub fn sample_stride<T: Clone>(texts: &[T], limit: usize) -> Vec<T> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    if texts.len() <= limit || limit <= 2 {
+        return texts[..texts.len().min(limit)].to_vec();
+    }
+    let step = (texts.len() as f64) / (limit as f64);
+    let mut indices = BTreeSet::new();
+    for i in 0..limit {
+        let idx = ((i as f64) * step) as usize;
+        indices.insert(idx.min(texts.len() - 1));
+    }
+    indices.insert(texts.len() - 1);
+    indices.into_iter().map(|i| texts[i].clone()).collect()
+}
+
+pub fn join_with_fair_budget(texts: &[String], max_chars: usize) -> String {
+    if texts.is_empty() {
+        return String::new();
+    }
+    let per_message = (max_chars / texts.len()).max(40);
+    let joined = texts
+        .iter()
+        .map(|t| truncate_chars(t, per_message))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    truncate_chars(&joined, max_chars)
 }
 
 pub fn flatten_whitespace(s: &str) -> String {
@@ -1015,14 +1138,6 @@ pub fn windows_path_key(path: &str) -> String {
         let mut parts = after_unc.split('\\').filter(|p| !p.is_empty());
         if let (Some(srv), Some(share)) = (parts.next(), parts.next()) {
             prefix = format!("\\\\{srv}\\{share}");
-            let rem: Vec<&str> = parts.collect();
-            rest = if rem.is_empty() {
-                ""
-            } else {
-                // rebuild below
-                ""
-            };
-            let _ = rest;
             let mut stack: Vec<String> = Vec::new();
             for p in after_unc.split('\\').skip(2) {
                 match p {
@@ -1257,6 +1372,24 @@ mod tests {
 
         let wb = "<system-reminder data-role=\"user-context\">ctx</system-reminder>\n<user_query>排查报错</user_query>";
         assert_eq!(unwrap_user_query(wb), "排查报错");
+    }
+
+    #[test]
+    fn sampling_and_fair_budget() {
+        let items: Vec<usize> = (0..10).collect();
+        assert_eq!(sample_stride(&items, 12), items);
+        assert_eq!(sample_stride(&items, 2), vec![0, 1]);
+        assert_eq!(sample_stride(&items, 4), vec![0, 2, 5, 7, 9]);
+
+        let texts = vec!["a".repeat(100), "b".repeat(100)];
+        let joined = join_with_fair_budget(&texts, 100);
+        assert!(joined.starts_with(&"a".repeat(50)));
+        assert!(joined.contains(" | b"));
+        assert_eq!(joined.chars().count(), 100);
+
+        let cjk = vec!["你好世界测试文本".repeat(10), "结尾内容".into()];
+        let joined_cjk = join_with_fair_budget(&cjk, 90);
+        assert!(joined_cjk.contains("结尾内容"));
     }
 
     #[test]

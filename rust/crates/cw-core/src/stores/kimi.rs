@@ -1,13 +1,14 @@
 use std::collections::HashSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use crate::common::{
     all_text_blocks, block_text, dict_field, flatten_whitespace, for_each_line_lossy,
-    is_image_only, is_injected_or_pasted, is_trivial_title, list_field, parse_iso_ts, read_json,
-    read_jsonl, title_or_placeholder, truncate_chars, unwrap_openclaw_ctx, StorePaths,
-    TITLE_SCAN_LINES,
+    is_image_only, is_injected_or_pasted, is_trivial_title, join_with_fair_budget, list_field,
+    parse_iso_ts, read_json, read_jsonl, sample_stride, title_or_placeholder, truncate_chars,
+    unwrap_openclaw_ctx, StorePaths, TITLE_SCAN_LINES,
 };
 use crate::model::LightRecord;
 
@@ -199,6 +200,93 @@ pub fn has_custom_title(sdir: &Path) -> bool {
 
 pub fn wire_path(sdir: &Path) -> PathBuf {
     sdir.join("agents").join("main").join("wire.jsonl")
+}
+
+pub fn literal_scan_files(sdir: &Path) -> Vec<PathBuf> {
+    let mut files = vec![wire_path(sdir)];
+    let tasks_dir = sdir.join("agents").join("main").join("tasks");
+    if let Ok(entries) = fs::read_dir(&tasks_dir) {
+        let mut logs = Vec::new();
+        for entry in entries.flatten() {
+            let log = entry.path().join("output.log");
+            if log.is_file() {
+                logs.push(log);
+            }
+        }
+        logs.sort();
+        files.extend(logs);
+    }
+    files
+}
+
+pub fn snippet(sdir: &Path, max_messages: usize, max_chars: usize) -> String {
+    let wire = wire_path(sdir);
+    let mut texts = Vec::new();
+    for_each_line_lossy(&wire, |i, line| {
+        if i > 20000 {
+            return false;
+        }
+        let Ok(d) = serde_json::from_str::<Value>(line) else {
+            return true;
+        };
+        let kind = d.get("type").and_then(|v| v.as_str());
+        if kind == Some("turn.prompt") {
+            for block in list_field(&d, "input") {
+                if block.get("type").and_then(|v| v.as_str()) == Some("text") {
+                    let t = unwrap_openclaw_ctx(block_text(block))
+                        .trim()
+                        .replace('\n', " ");
+                    if !t.is_empty() {
+                        texts.push(t);
+                    }
+                    break;
+                }
+            }
+        } else if kind == Some("context.append_loop_event") {
+            let Some(event) = dict_field(&d, "event") else {
+                return true;
+            };
+            match event.get("type").and_then(|v| v.as_str()) {
+                Some("content.part") => {
+                    if let Some(part) = dict_field_val(event, "part") {
+                        let ptype = part.get("type").and_then(|v| v.as_str());
+                        if matches!(ptype, Some("text" | "think")) {
+                            let val = part
+                                .get("text")
+                                .and_then(|v| v.as_str())
+                                .or_else(|| part.get("think").and_then(|v| v.as_str()))
+                                .unwrap_or("");
+                            let trimmed = val.trim();
+                            if !trimmed.is_empty() {
+                                texts.push(trimmed.replace('\n', " "));
+                            }
+                        }
+                    }
+                }
+                Some("tool.result") => {
+                    if let Some(result) = dict_field_val(event, "result") {
+                        if let Some(output) = result.get("output").and_then(|v| v.as_str()) {
+                            let trimmed = output.trim();
+                            if !trimmed.is_empty() {
+                                texts.push(truncate_chars(&trimmed.replace('\n', " "), 400));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
+    });
+    let sampled = sample_stride(&texts, max_messages);
+    join_with_fair_budget(&sampled, max_chars)
+}
+
+fn dict_field_val<'a>(
+    obj: &'a serde_json::Map<String, Value>,
+    key: &str,
+) -> Option<&'a serde_json::Map<String, Value>> {
+    obj.get(key).and_then(|v| v.as_object())
 }
 
 pub fn title(sdir: &Path) -> String {

@@ -7,8 +7,9 @@ use serde_json::Value;
 
 use crate::common::{
     all_text_blocks, block_text, decode_project_dir_name, dict_field, flatten_whitespace,
-    for_each_line_lossy, is_injected_or_pasted, is_trivial_title, parse_iso_ts, read_jsonl,
-    title_or_placeholder, truncate_chars, unwrap_openclaw_ctx, StorePaths, TITLE_SCAN_LINES,
+    for_each_line_lossy, is_injected_or_pasted, is_trivial_title, join_with_fair_budget,
+    parse_iso_ts, read_jsonl, sample_stride, title_or_placeholder, truncate_chars,
+    unwrap_openclaw_ctx, StorePaths, TITLE_SCAN_LINES,
 };
 use crate::model::LightRecord;
 
@@ -345,4 +346,127 @@ pub fn step_handoff_messages(path: &Path) -> Vec<(String, String)> {
         }
     }
     messages
+}
+
+fn value_as_command(v: &Value) -> Option<String> {
+    if let Some(s) = v.as_str() {
+        let t = s.trim();
+        return (!t.is_empty()).then(|| t.to_string());
+    }
+    if let Some(arr) = v.as_array() {
+        let joined = arr.iter().map(json_str_part).collect::<Vec<_>>().join(" ");
+        let t = joined.trim();
+        return (!t.is_empty()).then(|| t.to_string());
+    }
+    None
+}
+
+fn json_str_part(v: &Value) -> String {
+    match v {
+        Value::Null => "None".to_string(),
+        Value::Bool(b) => {
+            if *b {
+                "True".to_string()
+            } else {
+                "False".to_string()
+            }
+        }
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.clone(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+pub fn step_tool_call_text(block: &Value) -> String {
+    let name = block.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let mut arguments = block.get("arguments").cloned().unwrap_or(Value::Null);
+    if let Value::String(ref s) = arguments {
+        if let Ok(parsed) = serde_json::from_str::<Value>(s) {
+            arguments = parsed;
+        }
+    }
+    if let Some(map) = arguments.as_object() {
+        let cmd_val = map
+            .get("command")
+            .filter(|v| match v {
+                Value::Null => false,
+                Value::Bool(b) => *b,
+                Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
+                Value::String(s) => !s.is_empty(),
+                Value::Array(a) => !a.is_empty(),
+                Value::Object(m) => !m.is_empty(),
+            })
+            .or_else(|| map.get("cmd"));
+        if let Some(cmd) = cmd_val.and_then(value_as_command) {
+            return cmd;
+        }
+    }
+    let body = match &arguments {
+        Value::String(s) => s.clone(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    };
+    let joined = [name, body.as_str()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    truncate_chars(&joined, 400)
+}
+
+pub fn step_snippet(path: &Path, max_messages: usize, max_chars: usize) -> String {
+    let mut texts = Vec::new();
+    for_each_line_lossy(path, |i, line| {
+        if i > 20000 {
+            return false;
+        }
+        let Ok(d) = serde_json::from_str::<Value>(line) else {
+            return true;
+        };
+        if d.get("type").and_then(|v| v.as_str()) != Some("message") {
+            return true;
+        }
+        let Some(message) = dict_field(&d, "message") else {
+            return true;
+        };
+        let Some(role) = message.get("role").and_then(|v| v.as_str()) else {
+            return true;
+        };
+        if !matches!(role, "user" | "assistant" | "toolResult") {
+            return true;
+        }
+        let Some(blocks) = message.get("content").and_then(|v| v.as_array()) else {
+            return true;
+        };
+        for block in blocks {
+            if !block.is_object() {
+                continue;
+            }
+            match block.get("type").and_then(|v| v.as_str()) {
+                Some("text") => {
+                    let t = block_text(block).trim().replace('\n', " ");
+                    if !t.is_empty() && !t.starts_with(STEP_IMAGE_PREFIX) {
+                        texts.push(t);
+                    }
+                }
+                Some("toolCall") => {
+                    let t = step_tool_call_text(block).trim().replace('\n', " ");
+                    if !t.is_empty() {
+                        texts.push(t);
+                    }
+                }
+                Some("thinking") => {
+                    if let Some(t) = block.get("thinking").and_then(|v| v.as_str()) {
+                        let trimmed = t.trim();
+                        if !trimmed.is_empty() {
+                            texts.push(truncate_chars(&trimmed.replace('\n', " "), 400));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
+    });
+    let sampled = sample_stride(&texts, max_messages);
+    join_with_fair_budget(&sampled, max_chars)
 }

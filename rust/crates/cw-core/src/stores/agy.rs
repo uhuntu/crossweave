@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use crate::common::{
     as_title_str, flatten_whitespace, is_image_only, is_injected_or_pasted, is_trivial_title,
-    parse_iso_ts, read_json, read_jsonl, title_or_placeholder, truncate_chars, StorePaths,
-    JUDGE_SESSION_TITLE,
+    join_with_fair_budget, list_field, parse_iso_ts, read_json, read_jsonl, sample_stride,
+    title_or_placeholder, truncate_chars, StorePaths, JUDGE_SESSION_TITLE,
 };
 use crate::model::LightRecord;
 
@@ -65,7 +65,6 @@ fn parse_ts_str(raw: &str) -> f64 {
     if let Some(ts) = parse_iso_ts(text) {
         return ts.trunc();
     }
-    // Try numeric
     if let Ok(num) = text.parse::<f64>() {
         if num > 1e12 {
             return (num / 1000.0).trunc();
@@ -134,7 +133,6 @@ fn decode_uri(uri: &str) -> Option<String> {
         return None;
     }
     let mut path = if let Some(rest) = trimmed.strip_prefix("file://") {
-        // file:///path or file://host/path
         let raw_path = if rest.starts_with('/') {
             rest
         } else {
@@ -158,7 +156,6 @@ fn decode_uri(uri: &str) -> Option<String> {
     }
     let b = path.as_bytes();
     if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        // Normalize Windows path using ntpath-style separators
         path = path.replace('/', "\\");
         while path.len() > 3 && path.ends_with('\\') {
             path.pop();
@@ -248,7 +245,7 @@ fn clean_user_text(raw: &str) -> String {
     cleaned.trim().to_string()
 }
 
-fn iter_transcript(paths: &StorePaths, sid: &str) -> Vec<(String, String)> {
+fn iter_transcript_steps(paths: &StorePaths, sid: &str) -> Vec<(String, String, Value)> {
     let Some(path) = transcript_path(paths, sid) else {
         return Vec::new();
     };
@@ -257,16 +254,71 @@ fn iter_transcript(paths: &StorePaths, sid: &str) -> Vec<(String, String)> {
         match d.get("type").and_then(|v| v.as_str()) {
             Some("USER_INPUT") => {
                 let raw = d.get("content").and_then(|v| v.as_str()).unwrap_or("");
-                out.push(("user".to_string(), clean_user_text(raw)));
+                out.push(("user".to_string(), clean_user_text(raw), d));
             }
             Some("PLANNER_RESPONSE") => {
                 let text = d.get("content").and_then(|v| v.as_str()).unwrap_or("");
-                out.push(("assistant".to_string(), text.to_string()));
+                out.push(("assistant".to_string(), text.to_string(), d));
             }
             _ => {}
         }
     }
     out
+}
+
+fn iter_transcript(paths: &StorePaths, sid: &str) -> Vec<(String, String)> {
+    iter_transcript_steps(paths, sid)
+        .into_iter()
+        .map(|(role, text, _)| (role, text))
+        .collect()
+}
+
+fn is_python_falsy(v: &Value) -> bool {
+    match v {
+        Value::Null => true,
+        Value::Bool(b) => !*b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x == 0.0),
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(m) => m.is_empty(),
+    }
+}
+
+fn tool_call_text(call: &Value) -> String {
+    if !call.is_object() {
+        return String::new();
+    }
+    let name = call.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let args = call
+        .get("arguments")
+        .filter(|v| !is_python_falsy(v))
+        .or_else(|| call.get("args"));
+    if let Some(map) = args.and_then(|v| v.as_object()) {
+        let cmd_val = map
+            .get("CommandLine")
+            .filter(|v| !is_python_falsy(v))
+            .or_else(|| map.get("command").filter(|v| !is_python_falsy(v)))
+            .or_else(|| map.get("cmd"));
+        if let Some(cmd) = cmd_val.and_then(|v| v.as_str()) {
+            if !cmd.trim().is_empty() {
+                return cmd.trim().to_string();
+            }
+        }
+    }
+    if args.is_none_or(is_python_falsy) {
+        return name.to_string();
+    }
+    let body = match args {
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => serde_json::to_string(other).unwrap_or_default(),
+        None => String::new(),
+    };
+    let joined = [name, body.as_str()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    truncate_chars(&joined, 400)
 }
 
 fn first_prompt(
@@ -697,6 +749,69 @@ pub fn handoff_messages(paths: &StorePaths, sid: &str) -> Vec<(String, String)> 
         .into_iter()
         .filter(|(_, text)| !text.trim().is_empty())
         .collect()
+}
+
+pub fn all_texts(paths: &StorePaths, sid: &str, with_tool_output: bool) -> Vec<String> {
+    let mut texts = Vec::new();
+    for (role, text, d) in iter_transcript_steps(paths, sid) {
+        if role == "user" {
+            if !text.trim().is_empty() {
+                texts.push(text);
+            }
+            continue;
+        }
+        if !text.trim().is_empty() {
+            texts.push(text);
+        }
+        if let Some(thinking) = d.get("thinking").and_then(|v| v.as_str()) {
+            if !thinking.trim().is_empty() {
+                texts.push(truncate_chars(thinking, 400));
+            }
+        }
+        for call in list_field(&d, "tool_calls") {
+            let call_text = tool_call_text(call);
+            if !call_text.is_empty() {
+                texts.push(call_text);
+            }
+        }
+    }
+    if texts.is_empty() && with_tool_output {
+        for (db, _) in all_dbs(paths) {
+            let Some(con) = open_ro(&db) else {
+                continue;
+            };
+            let Ok(mut stmt) = con.prepare(
+                "SELECT title, preview FROM conversation_summaries WHERE conversation_id = ?",
+            ) else {
+                continue;
+            };
+            let Ok(rows) = stmt.query_map(params![sid], |row| {
+                let title: Option<String> = row.get(0).ok().flatten();
+                let preview: Option<String> = row.get(1).ok().flatten();
+                Ok((title, preview))
+            }) else {
+                continue;
+            };
+            for (title, preview) in rows.flatten() {
+                for val in [title, preview].into_iter().flatten() {
+                    if !val.trim().is_empty() {
+                        texts.push(val);
+                    }
+                }
+            }
+        }
+    }
+    texts
+}
+
+pub fn snippet(paths: &StorePaths, sid: &str, max_messages: usize, max_chars: usize) -> String {
+    let texts: Vec<String> = all_texts(paths, sid, false)
+        .into_iter()
+        .map(|t| flatten_whitespace(&t))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let sampled = sample_stride(&texts, max_messages);
+    join_with_fair_budget(&sampled, max_chars)
 }
 
 pub fn last_message(paths: &StorePaths, sid: &str) -> Option<String> {

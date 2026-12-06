@@ -5,9 +5,9 @@ use rusqlite::{params, types::ValueRef, Connection, OpenFlags};
 use serde_json::Value;
 
 use crate::common::{
-    as_title_str, block_text, flatten_whitespace, is_image_only, is_injected_or_pasted,
-    is_trivial_title, list_field, title_or_placeholder, truncate_chars, unwrap_openclaw_ctx,
-    StorePaths,
+    as_title_str, block_text, dict_field, flatten_whitespace, is_image_only, is_injected_or_pasted,
+    is_trivial_title, join_with_fair_budget, list_field, sample_stride, title_or_placeholder,
+    truncate_chars, unwrap_openclaw_ctx, StorePaths,
 };
 use crate::model::LightRecord;
 
@@ -107,6 +107,94 @@ fn assistant_text(data: &Value) -> String {
         }
     }
     parts.join("\n\n")
+}
+
+fn is_empty_arg(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s.is_empty(),
+        Some(Value::Object(m)) => m.is_empty(),
+        _ => false,
+    }
+}
+
+fn is_python_falsy(v: &Value) -> bool {
+    match v {
+        Value::Null => true,
+        Value::Bool(b) => !*b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x == 0.0),
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(m) => m.is_empty(),
+    }
+}
+
+fn tool_call_text(block: &Value) -> String {
+    let name = block.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let state = dict_field(block, "state");
+    let arguments = state.and_then(|s| s.get("input"));
+    if let Some(map) = arguments.and_then(|v| v.as_object()) {
+        let cmd_val = map
+            .get("command")
+            .filter(|v| !is_python_falsy(v))
+            .or_else(|| map.get("cmd"));
+        if let Some(cmd) = cmd_val {
+            if let Some(s) = cmd.as_str() {
+                if !s.trim().is_empty() {
+                    return s.trim().to_string();
+                }
+            } else if let Some(arr) = cmd.as_array() {
+                let joined = arr
+                    .iter()
+                    .map(|p| match p {
+                        Value::String(s) => s.clone(),
+                        other => serde_json::to_string(other).unwrap_or_default(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !joined.trim().is_empty() {
+                    return joined.trim().to_string();
+                }
+            }
+        }
+    }
+    if is_empty_arg(arguments) {
+        return name.to_string();
+    }
+    let body = match arguments {
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => serde_json::to_string(other).unwrap_or_default(),
+        None => String::new(),
+    };
+    let joined = [name, body.as_str()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    truncate_chars(&joined, 400)
+}
+
+fn tool_output(block: &Value) -> String {
+    let Some(state) = dict_field(block, "state") else {
+        return String::new();
+    };
+    let mut texts = Vec::new();
+    if let Some(arr) = state.get("content").and_then(|v| v.as_array()) {
+        for b in arr {
+            if b.get("type").and_then(|v| v.as_str()) == Some("text") {
+                let t = block_text(b);
+                if !t.trim().is_empty() {
+                    texts.push(t.to_string());
+                }
+            }
+        }
+    }
+    if let Some(out) = state.get("output").and_then(|v| v.as_str()) {
+        if !out.trim().is_empty() {
+            texts.push(out.to_string());
+        }
+    }
+    texts.join("\n")
 }
 
 fn iter_messages_in_con(con: &Connection, sid: &str) -> Vec<(String, Value)> {
@@ -311,6 +399,66 @@ pub fn handoff_messages(paths: &StorePaths, sid: &str) -> Vec<(String, String)> 
         }
     }
     messages
+}
+
+pub fn all_texts(paths: &StorePaths, sid: &str, with_tool_output: bool) -> Vec<String> {
+    let mut texts = Vec::new();
+    for (kind, data) in iter_messages(paths, sid) {
+        if kind == "user" {
+            let text = user_text(&data);
+            if !text.trim().is_empty() {
+                texts.push(text.to_string());
+            }
+            continue;
+        }
+        if kind != "assistant" {
+            continue;
+        }
+        for block in list_field(&data, "content") {
+            if !block.is_object() {
+                continue;
+            }
+            let btype = block.get("type").and_then(|v| v.as_str());
+            match btype {
+                Some("text") => {
+                    let t = block_text(block);
+                    if !t.trim().is_empty() {
+                        texts.push(t.to_string());
+                    }
+                }
+                Some("reasoning") => {
+                    let t = block_text(block);
+                    if !t.trim().is_empty() {
+                        texts.push(truncate_chars(t, 400));
+                    }
+                }
+                Some("tool") => {
+                    let call = tool_call_text(block);
+                    if !call.is_empty() {
+                        texts.push(call);
+                    }
+                    if with_tool_output {
+                        let output = tool_output(block);
+                        if !output.is_empty() {
+                            texts.push(output);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    texts
+}
+
+pub fn snippet(paths: &StorePaths, sid: &str, max_messages: usize, max_chars: usize) -> String {
+    let texts: Vec<String> = all_texts(paths, sid, false)
+        .into_iter()
+        .map(|t| flatten_whitespace(&t))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let sampled = sample_stride(&texts, max_messages);
+    join_with_fair_budget(&sampled, max_chars)
 }
 
 pub fn last_message(paths: &StorePaths, sid: &str) -> Option<String> {

@@ -9,9 +9,9 @@ use serde_json::Value;
 use crate::common::{
     all_text_blocks, as_title, as_title_str, decode_project_dir_name, dict_field,
     extract_text_from_content, flatten_whitespace, for_each_line_lossy, is_image_only,
-    is_injected_or_pasted, is_seed_restatement, is_trivial_title, parse_iso_ts, read_jsonl,
-    title_or_placeholder, title_says_nothing, truncate_chars, unwrap_openclaw_ctx, StorePaths,
-    TITLE_SCAN_LINES,
+    is_injected_or_pasted, is_seed_restatement, is_trivial_title, join_with_fair_budget,
+    parse_iso_ts, read_jsonl, sample_stride, title_or_placeholder, title_says_nothing,
+    truncate_chars, unwrap_openclaw_ctx, StorePaths, TITLE_SCAN_LINES,
 };
 use crate::model::LightRecord;
 
@@ -95,6 +95,34 @@ pub fn light_records(paths: &StorePaths) -> Vec<LightRecord> {
         );
     }
     by_id.into_values().collect()
+}
+
+pub fn snippet(path: &Path, max_messages: usize, max_chars: usize) -> String {
+    let mut texts = Vec::new();
+    for_each_line_lossy(path, |i, line| {
+        if i > 20000 {
+            return false;
+        }
+        let Ok(d) = serde_json::from_str::<Value>(line) else {
+            return true;
+        };
+        if !matches!(
+            d.get("type").and_then(|v| v.as_str()),
+            Some("user" | "assistant")
+        ) {
+            return true;
+        }
+        let content = dict_field(&d, "message").and_then(|m| m.get("content"));
+        let raw = extract_text_from_content(content, &["text"]).unwrap_or_default();
+        let text = unwrap_openclaw_ctx(&raw);
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            texts.push(trimmed.replace('\n', " "));
+        }
+        true
+    });
+    let sampled = sample_stride(&texts, max_messages);
+    join_with_fair_budget(&sampled, max_chars)
 }
 
 pub fn resolve(paths: &StorePaths, prefix: &str) -> Vec<String> {

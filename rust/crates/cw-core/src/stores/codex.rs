@@ -7,10 +7,10 @@ use serde_json::Value;
 
 use crate::common::{
     all_text_blocks, dict_field, extract_text_from_content, find_uuid, flatten_whitespace,
-    for_each_line_lossy, is_injected_or_pasted, is_trivial_title, parse_iso_ts, read_jsonl,
-    title_or_placeholder, truncate_chars, unwrap_openclaw_ctx, StorePaths,
-    CODEX_APPROVAL_PROMPT_PREFIX, CONTINUATION_PROMPT_PREFIX, HANDOFF_PROMPT_PREFIX,
-    JUDGE_PROMPT_PREFIX, SEED_PREFIXES,
+    for_each_line_lossy, is_injected_or_pasted, is_trivial_title, join_with_fair_budget,
+    parse_iso_ts, read_jsonl, sample_stride, title_or_placeholder, truncate_chars,
+    unwrap_openclaw_ctx, StorePaths, CODEX_APPROVAL_PROMPT_PREFIX, CONTINUATION_PROMPT_PREFIX,
+    HANDOFF_PROMPT_PREFIX, JUDGE_PROMPT_PREFIX, SEED_PREFIXES,
 };
 use crate::model::LightRecord;
 
@@ -233,15 +233,128 @@ pub fn is_boilerplate(text: &str) -> bool {
         .any(|p| text.starts_with(p))
 }
 
+fn is_python_falsy(v: &Value) -> bool {
+    match v {
+        Value::Null => true,
+        Value::Bool(b) => !*b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x == 0.0),
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(m) => m.is_empty(),
+    }
+}
+
+/// Extract `cmd\s*:\s*"((?:[^"\\]|\\.)*)"` matching Python's `re.search`.
+fn extract_js_cmd_prop(raw: &str) -> Option<String> {
+    let mut pos = 0usize;
+    while let Some(rel) = raw[pos..].find("cmd") {
+        let idx = pos + rel;
+        let mut cursor = idx + 3;
+        while let Some(ch) = raw[cursor..].chars().next() {
+            if ch.is_whitespace() {
+                cursor += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if !raw[cursor..].starts_with(':') {
+            pos = idx + 1;
+            continue;
+        }
+        cursor += 1;
+        while let Some(ch) = raw[cursor..].chars().next() {
+            if ch.is_whitespace() {
+                cursor += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if !raw[cursor..].starts_with('"') {
+            pos = idx + 1;
+            continue;
+        }
+        cursor += 1;
+        let content_start = cursor;
+        let mut closed = false;
+        let mut broken = false;
+        while cursor < raw.len() {
+            let ch = raw[cursor..].chars().next().unwrap();
+            if ch == '"' {
+                closed = true;
+                break;
+            }
+            if ch == '\n' {
+                broken = true;
+                break;
+            }
+            if ch == '\\' {
+                cursor += 1;
+                if let Some(next_ch) = raw[cursor..].chars().next() {
+                    if next_ch == '\n' {
+                        broken = true;
+                        break;
+                    }
+                    cursor += next_ch.len_utf8();
+                } else {
+                    broken = true;
+                    break;
+                }
+            } else {
+                cursor += ch.len_utf8();
+            }
+        }
+        if closed && !broken {
+            let inner = &raw[content_start..cursor];
+            return Some(
+                inner
+                    .replace("\\\"", "\"")
+                    .replace("\\n", "\n")
+                    .replace("\\t", "\t")
+                    .replace("\\\\", "\\"),
+            );
+        }
+        pos = idx + 1;
+    }
+    None
+}
+
+pub fn codex_tool_call_text(payload: &serde_json::Map<String, Value>) -> String {
+    for key in ["arguments", "input"] {
+        let Some(raw) = payload.get(key).and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if raw.trim().is_empty() {
+            continue;
+        }
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) {
+            let cmd_val = map
+                .get("command")
+                .filter(|v| !is_python_falsy(v))
+                .or_else(|| map.get("cmd"));
+            if let Some(cmd) = cmd_val.and_then(|v| v.as_str()) {
+                if !cmd.trim().is_empty() {
+                    return cmd.trim().to_string();
+                }
+            }
+        }
+        if let Some(js_cmd) = extract_js_cmd_prop(raw) {
+            return js_cmd;
+        }
+        return raw.trim().to_string();
+    }
+    String::new()
+}
+
 enum ScanEntry {
     Message {
         role: String,
         text: String,
         is_boilerplate: bool,
     },
+    Tool(String),
 }
 
-fn codex_scan_messages(path: &Path, limit: usize) -> Vec<ScanEntry> {
+fn codex_scan(path: &Path, limit: usize) -> Vec<ScanEntry> {
     let mut entries = Vec::new();
     for_each_line_lossy(path, |i, line| {
         if i > limit {
@@ -256,7 +369,15 @@ fn codex_scan_messages(path: &Path, limit: usize) -> Vec<ScanEntry> {
         let Some(payload) = dict_field(&d, "payload") else {
             return true;
         };
-        if payload.get("type").and_then(|v| v.as_str()) != Some("message") {
+        let ptype = payload.get("type").and_then(|v| v.as_str());
+        if matches!(ptype, Some("function_call" | "custom_tool_call")) {
+            let text = codex_tool_call_text(payload).replace('\n', " ");
+            if !text.is_empty() {
+                entries.push(ScanEntry::Tool(text));
+            }
+            return true;
+        }
+        if ptype != Some("message") {
             return true;
         }
         let Some(role) = payload.get("role").and_then(|v| v.as_str()) else {
@@ -290,45 +411,104 @@ fn codex_scan_messages(path: &Path, limit: usize) -> Vec<ScanEntry> {
     entries
 }
 
-pub fn rollout_title(path: &Path) -> String {
-    let entries = codex_scan_messages(path, LITERAL_SCAN_LIMIT_CODEX);
-    let genuine: Vec<&str> = entries
-        .iter()
-        .filter_map(|e| match e {
+fn codex_genuine_messages(
+    path: &Path,
+    max_messages: usize,
+    roles: &[&str],
+    scan_limit: usize,
+    include_tool_calls: bool,
+    skip_boilerplate: bool,
+    sample: bool,
+) -> Vec<String> {
+    let mut texts = Vec::new();
+    for entry in codex_scan(path, scan_limit) {
+        match entry {
+            ScanEntry::Tool(cmd) => {
+                if include_tool_calls {
+                    texts.push(cmd);
+                }
+            }
             ScanEntry::Message {
                 role,
                 text,
-                is_boilerplate,
-            } if role == "user" && !*is_boilerplate => Some(text.as_str()),
-            _ => None,
-        })
-        .take(5)
-        .collect();
+                is_boilerplate: bp,
+            } => {
+                if roles.contains(&role.as_str()) {
+                    if skip_boilerplate && bp {
+                        continue;
+                    }
+                    texts.push(text);
+                }
+            }
+        }
+    }
+    if sample {
+        sample_stride(&texts, max_messages)
+    } else {
+        texts.into_iter().take(max_messages).collect()
+    }
+}
 
+pub fn rollout_title(path: &Path) -> String {
+    let genuine = codex_genuine_messages(
+        path,
+        5,
+        &["user"],
+        LITERAL_SCAN_LIMIT_CODEX,
+        false,
+        true,
+        false,
+    );
     if !genuine.is_empty() {
-        for &text in &genuine {
+        for text in &genuine {
             if !is_trivial_title(text) && !is_injected_or_pasted(text) {
                 let flat = flatten_whitespace(text);
                 return title_or_placeholder(Some(truncate_chars(&flat, 70)), None);
             }
         }
-        let flat = flatten_whitespace(genuine[0]);
+        let flat = flatten_whitespace(&genuine[0]);
         return title_or_placeholder(Some(truncate_chars(&flat, 70)), None);
     }
 
-    for seed in entries
-        .iter()
-        .filter_map(|e| match e {
-            ScanEntry::Message { role, text, .. } if role == "user" => Some(text.as_str()),
-            _ => None,
-        })
-        .take(200)
-    {
+    for seed in codex_genuine_messages(
+        path,
+        200,
+        &["user"],
+        LITERAL_SCAN_LIMIT_CODEX,
+        false,
+        false,
+        false,
+    ) {
         if SEED_PREFIXES.iter().any(|p| seed.starts_with(p)) {
-            return title_or_placeholder(None, Some(truncate_chars(seed, 70)));
+            return title_or_placeholder(None, Some(truncate_chars(&seed, 70)));
         }
     }
     "(no title)".to_string()
+}
+
+pub fn rollout_snippet(
+    paths: &StorePaths,
+    sid: &str,
+    path_opt: Option<&Path>,
+    max_messages: usize,
+    max_chars: usize,
+) -> String {
+    let resolved = path_opt
+        .map(PathBuf::from)
+        .or_else(|| rollout_path(paths, sid));
+    let Some(path) = resolved else {
+        return String::new();
+    };
+    let texts = codex_genuine_messages(
+        &path,
+        max_messages,
+        &["user", "assistant"],
+        LITERAL_SCAN_LIMIT_CODEX,
+        true,
+        true,
+        true,
+    );
+    join_with_fair_budget(&texts, max_chars)
 }
 
 pub fn cwd_from_path(path: &Path) -> Option<String> {

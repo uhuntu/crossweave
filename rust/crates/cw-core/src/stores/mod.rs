@@ -59,6 +59,36 @@ pub fn gather_light_records(
     batches.into_iter().flatten().collect()
 }
 
+pub fn snippet_for(paths: &StorePaths, r: &LightRecord) -> String {
+    match r.tool.as_str() {
+        "claude" => r
+            .path
+            .as_deref()
+            .map(|p| claude::snippet(p, 12, 800))
+            .unwrap_or_default(),
+        "codex" => codex::rollout_snippet(paths, &r.id, r.path.as_deref(), 12, 800),
+        "step" | "pi" => r
+            .path
+            .as_deref()
+            .map(|p| step::step_snippet(p, 12, 800))
+            .unwrap_or_default(),
+        "opencode" => opencode::snippet(paths, &r.id, 12, 800),
+        "zcode" => zcode::snippet(paths, &r.id, 12, 800),
+        "agy" => agy::snippet(paths, &r.id, 12, 800),
+        "kiro" => r
+            .path
+            .as_deref()
+            .map(|p| kiro::snippet(p, 12, 800))
+            .unwrap_or_default(),
+        "kimi" => r
+            .dir
+            .as_deref()
+            .map(|d| kimi::snippet(d, 12, 800))
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
 pub fn resolve_tool(paths: &StorePaths, tool: &str, prefix: &str) -> Vec<String> {
     match tool {
         "claude" => claude::resolve(paths, prefix),
@@ -721,7 +751,6 @@ fn is_md_table_rule(line: &str) -> bool {
     if parts.len() < 2 {
         return false;
     }
-    // The trailing part after the last pipe can be empty or a cell rule
     let last = parts.pop().unwrap_or("");
     let is_rule_cell = |c: &str, allow_empty: bool| -> bool {
         let s = c.trim();

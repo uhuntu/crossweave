@@ -7,6 +7,7 @@ use cw_core::color::ColorConfig;
 use cw_core::common::{now_epoch_secs, read_json, StorePaths};
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
 use cw_core::resume::{cmd_resume, ResumeAction};
+use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
 use cw_core::stores::resolve_any_id;
 use cw_core::{cli, VERSION};
@@ -56,6 +57,7 @@ fn main() -> ExitCode {
             full.extend(rest.iter().cloned());
             return handle_list(&paths, &full, argv);
         }
+        "search" => return ExitCode::from(cmd_search(&paths, rest) as u8),
         "show" => return ExitCode::from(cmd_show(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
@@ -232,9 +234,9 @@ fn should_trigger_autoexport(paths: &StorePaths, now: f64) -> bool {
     now - started >= wait
 }
 
-fn maybe_trigger_autoexport(paths: &StorePaths, now: f64) {
+fn maybe_trigger_autoexport(paths: &StorePaths, now: f64) -> bool {
     if !should_trigger_autoexport(paths, now) {
-        return;
+        return false;
     }
     let py = python_bin();
     configure_pythonpath();
@@ -244,6 +246,7 @@ fn maybe_trigger_autoexport(paths: &StorePaths, now: f64) {
             "from crossweave import autoexport; autoexport.maybe_start()",
         ])
         .status();
+    true
 }
 
 fn exec_or_die(cmd: &[String]) -> ExitCode {
