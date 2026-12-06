@@ -8,3 +8,6 @@ dist/
 # file it generates (which mirrors this very .gitignore), not project source.
 .zcode/
 .zcodeignore
+
+# Rust Stage 0+ workspace build artifacts
+rust/target/

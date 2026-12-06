@@ -1,0 +1,12 @@
+[package]
+name = "cw-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cw"
+path = "src/main.rs"
+
+[dependencies]
+cw-core = { path = "../cw-core" }
