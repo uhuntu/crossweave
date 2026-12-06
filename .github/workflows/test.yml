@@ -61,3 +61,16 @@ jobs:
           assert "Requires-Dist: crossweave>=0.4.0" in meta, meta
           print("wheel METADATA carries the forwarding dependency")
           EOF
+
+  rust-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo test --manifest-path rust/Cargo.toml --locked

@@ -16,3 +16,15 @@ jobs:
       # Rules selected / ignored live in pyproject.toml under [tool.ruff.lint].
       # Keep this command in sync with that block.
       - run: ruff check src/ tests/
+
+  rust-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
