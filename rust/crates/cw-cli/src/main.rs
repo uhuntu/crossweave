@@ -7,11 +7,13 @@ use cw_core::alias::cmd_alias;
 use cw_core::ask::cmd_ask;
 use cw_core::autoexport;
 use cw_core::cache::read_list_cache;
+use cw_core::chat::cmd_chat;
 use cw_core::color::ColorConfig;
 use cw_core::common::{now_epoch_secs, same_path, StorePaths};
 use cw_core::delete::cmd_delete;
 use cw_core::doctor::cmd_doctor;
 use cw_core::exporter::cmd_export;
+use cw_core::herdr::cmd_herdr;
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
 use cw_core::llmwiki;
 use cw_core::machines::cmd_machines;
@@ -24,6 +26,7 @@ use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
 use cw_core::stats::cmd_stats;
 use cw_core::stores::{resolve_any_id, without_inherited_mark};
+use cw_core::update::cmd_update;
 use cw_core::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
 
@@ -75,6 +78,9 @@ fn main() -> ExitCode {
     let (first, rest) = (&argv[0], &argv[1..]);
 
     match first.as_str() {
+        "herdr" => return ExitCode::from(cmd_herdr(rest) as u8),
+        "chat" => return ExitCode::from(cmd_chat(&paths, rest) as u8),
+        "update" => return ExitCode::from(cmd_update(rest) as u8),
         "sessions" => return handle_list(&paths, rest),
         "--home" => {
             let mut full = vec!["--limit".to_string(), default_list_limit()];
