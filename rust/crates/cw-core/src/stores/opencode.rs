@@ -514,3 +514,24 @@ pub fn first_user_text(paths: &StorePaths, sid: &str) -> String {
 pub fn record_by_id(paths: &StorePaths, sid: &str) -> Option<LightRecord> {
     light_records(paths, true).into_iter().find(|r| r.id == sid)
 }
+
+pub fn opencode_schema(paths: &StorePaths) -> Option<&'static str> {
+    let con = open_ro(&paths.opencode_db)?;
+    let mut stmt = con
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .ok()?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .ok()?;
+    let mut names = std::collections::HashSet::new();
+    for name in rows.flatten() {
+        names.insert(name);
+    }
+    if names.contains("session_v2") && names.contains("session_message") {
+        Some("v2")
+    } else if names.contains("session") && names.contains("message") && names.contains("part") {
+        Some("legacy")
+    } else {
+        Some("")
+    }
+}

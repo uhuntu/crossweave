@@ -438,7 +438,7 @@ fn deleted_agy_ids(paths: &StorePaths) -> HashSet<String> {
     ids
 }
 
-fn has_local_files(paths: &StorePaths, sid: &str, extra_home: Option<&str>) -> bool {
+pub fn has_local_files(paths: &StorePaths, sid: &str, extra_home: Option<&str>) -> bool {
     let bases: Vec<PathBuf> = if let Some(eh) = extra_home {
         ["antigravity", "antigravity-cli", "antigravity-acp"]
             .into_iter()
@@ -839,4 +839,54 @@ pub fn first_user_text(paths: &StorePaths, sid: &str) -> String {
 
 pub fn record_by_id(paths: &StorePaths, sid: &str) -> Option<LightRecord> {
     light_records(paths, true).into_iter().find(|r| r.id == sid)
+}
+
+fn write_custom_titles(paths: &StorePaths, mapping: &HashMap<String, String>) {
+    let Some(parent) = paths.agy_titles_file.parent() else {
+        return;
+    };
+    if fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let tmp = paths
+        .agy_titles_file
+        .with_file_name(format!("titles.{}.tmp", std::process::id()));
+    let Ok(bytes) = serde_json::to_vec_pretty(mapping) else {
+        return;
+    };
+    if fs::write(&tmp, bytes).is_ok() {
+        let _ = fs::rename(&tmp, &paths.agy_titles_file);
+    } else {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+pub fn set_custom_title(paths: &StorePaths, sid: &str, title: &str) {
+    let mut mapping = read_custom_titles(paths);
+    mapping.insert(sid.to_string(), title.to_string());
+    write_custom_titles(paths, &mapping);
+}
+
+pub fn clear_custom_title(paths: &StorePaths, sid: &str) {
+    let mut mapping = read_custom_titles(paths);
+    if mapping.remove(sid).is_some() {
+        write_custom_titles(paths, &mapping);
+    }
+}
+
+pub fn agy_schema(paths: &StorePaths) -> Option<&'static str> {
+    let db = paths.agy_dir.join("conversation_summaries.db");
+    let con = open_ro(&db)?;
+    let mut stmt = con
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .ok()?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .ok()?;
+    for name in rows.flatten() {
+        if name == "conversation_summaries" {
+            return Some("v1");
+        }
+    }
+    Some("")
 }

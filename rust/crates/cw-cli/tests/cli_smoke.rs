@@ -21,23 +21,30 @@ fn repo_root() -> PathBuf {
 fn version_is_handled_natively() {
     let out = Command::new(cw_bin()).arg("--version").output().unwrap();
     assert!(out.status.success());
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "crossweave 0.4.0");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "crossweave 0.4.0"
+    );
 }
 
 #[test]
-fn help_falls_back_to_python_cleanly() {
+fn help_is_handled_natively_without_python() {
     let out = Command::new(cw_bin())
         .arg("--help")
-        .env("CW_PY_REPO", repo_root())
+        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.starts_with("Usage: cw <"), "unexpected stdout: {stdout}");
+    assert!(
+        stdout.starts_with("Usage: cw <"),
+        "unexpected stdout: {stdout}"
+    );
+    assert!(stdout.contains("cw stats [--tool T]"));
 }
 
 #[test]
-fn unknown_command_falls_back_to_python() {
+fn unknown_command_is_reported_natively() {
     let out = Command::new(cw_bin())
         .arg("bogus")
         .env("CW_PY_REPO", repo_root())
@@ -45,7 +52,10 @@ fn unknown_command_falls_back_to_python() {
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("unknown tool 'bogus'"), "unexpected stderr: {stderr}");
+    assert!(
+        stderr.contains("unknown tool 'bogus'"),
+        "unexpected stderr: {stderr}"
+    );
 }
 
 #[cfg(unix)]
@@ -73,7 +83,11 @@ fn print_mode_executes_tool_natively_without_python() {
 
     let _ = fs::remove_dir_all(&tmp);
 
-    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
         "FAKE_CLAUDE:-p --dangerously-skip-permissions hello"

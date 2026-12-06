@@ -3,12 +3,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use cw_core::alias::cmd_alias;
 use cw_core::color::ColorConfig;
 use cw_core::common::{now_epoch_secs, read_json, StorePaths};
+use cw_core::delete::cmd_delete;
+use cw_core::doctor::cmd_doctor;
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
+use cw_core::rename::cmd_rename;
 use cw_core::resume::{cmd_resume, ResumeAction};
 use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
+use cw_core::stats::cmd_stats;
 use cw_core::stores::resolve_any_id;
 use cw_core::{cli, VERSION};
 
@@ -31,7 +36,13 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         if first == "-h" || first == "--help" {
-            return delegate_to_python(argv);
+            let prog = args
+                .first()
+                .and_then(|p| Path::new(p).file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            println!("{}", cli::usage(prog));
+            return ExitCode::SUCCESS;
         }
     }
 
@@ -59,6 +70,11 @@ fn main() -> ExitCode {
         }
         "search" => return ExitCode::from(cmd_search(&paths, rest) as u8),
         "show" => return ExitCode::from(cmd_show(&paths, rest) as u8),
+        "stats" => return ExitCode::from(cmd_stats(&paths, rest) as u8),
+        "doctor" => return ExitCode::from(cmd_doctor(&paths, rest) as u8),
+        "delete" => return ExitCode::from(cmd_delete(&paths, rest) as u8),
+        "rename" => return ExitCode::from(cmd_rename(&paths, rest) as u8),
+        "alias" => return ExitCode::from(cmd_alias(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
             ResumeAction::Exec(cmd) => return exec_or_die(&cmd),
@@ -69,7 +85,17 @@ fn main() -> ExitCode {
 
     if is_ascii_digits(first) {
         if let Some(sub) = rest.first().map(String::as_str) {
-            if matches!(sub, "delete" | "rename" | "note") {
+            if sub == "delete" {
+                let mut dargs = vec![first.clone()];
+                dargs.extend(rest[1..].iter().cloned());
+                return ExitCode::from(cmd_delete(&paths, &dargs) as u8);
+            }
+            if sub == "rename" {
+                let mut rargs = vec![first.clone()];
+                rargs.extend(rest[1..].iter().cloned());
+                return ExitCode::from(cmd_rename(&paths, &rargs) as u8);
+            }
+            if sub == "note" {
                 return delegate_to_python(argv);
             }
         }

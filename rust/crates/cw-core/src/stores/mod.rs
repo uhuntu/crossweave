@@ -890,6 +890,42 @@ pub fn session_last_message(paths: &StorePaths, r: &LightRecord) -> Option<Strin
     None
 }
 
+pub fn session_messages(paths: &StorePaths, r: &LightRecord) -> Vec<(String, String)> {
+    match r.tool.as_str() {
+        "claude" => r
+            .path
+            .as_deref()
+            .map(claude::handoff_messages)
+            .unwrap_or_default(),
+        "codex" => r
+            .path
+            .clone()
+            .or_else(|| codex::rollout_path(paths, &r.id))
+            .as_deref()
+            .map(codex::handoff_messages)
+            .unwrap_or_default(),
+        "step" | "pi" => r
+            .path
+            .as_deref()
+            .map(step::step_handoff_messages)
+            .unwrap_or_default(),
+        "opencode" => opencode::handoff_messages(paths, &r.id),
+        "kimi" => r
+            .dir
+            .as_deref()
+            .map(kimi::handoff_messages)
+            .unwrap_or_default(),
+        "zcode" => zcode::handoff_messages(paths, &r.id),
+        "agy" => agy::handoff_messages(paths, &r.id),
+        "kiro" => r
+            .path
+            .as_deref()
+            .map(kiro::handoff_messages)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 pub fn session_handoff_details(
     paths: &StorePaths,
     tool: &str,

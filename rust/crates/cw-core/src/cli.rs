@@ -33,6 +33,171 @@ impl fmt::Display for UsageError {
 
 impl std::error::Error for UsageError {}
 
+pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|agy|kiro> [common-options] [prompt] [-- extra native args]
+       cw sessions [--tool T] [--limit N|all] [--cwd] [--all]
+       cw full [--tool T] [--cwd] [--all]
+       cw search <topic> [--tool claude|codex|kimi|step|pi|opencode|zcode|agy|kiro] [--judge claude|step|pi|agy] [--why] [--all]
+       cw resume <claude|codex|kimi|step|pi|opencode|zcode|agy|kiro|N> [session-id-or-prefix] [--cwd <dir>]
+       cw show <N> | cw show <tool> <session-id-or-prefix>
+       cw export <N|tool session-id> --llm-wiki DIR [--rescan]
+       cw export --all [--since 7d] [--older-than 1d] [--cwd [DIR]] [--dry-run] [-y] --llm-wiki DIR [--rescan]
+                  [--content notes|transcript] [--judge TOOL]
+       cw chat <tool> <session-id-or-prefix>
+       cw kiro [-p "prompt"] [-c] [-m M] [-y]   # Kiro CLI; -y approves tool calls (needed for -p tool use)
+       cw kiro --ide            # open the Kiro IDE on this directory
+       cw herdr [cw-args...]    # run cw in a new herdr pane beside this one (inside herdr only)
+       cw web [--port 8765] [--no-open]   # local browser workspace
+       cw tray [--port 8765] [--open]     # system tray host for the local workspace
+       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write]  # MCP server (crossweave[mcp])
+       cw <N> <claude|codex|kimi|step|pi|opencode|zcode|agy|kiro> [native-options]
+       cw <N> delete [-y]      # remove session files, keeping a backup
+       cw delete <N> [-y]
+       cw <N> rename <title>    # row first, the shape `cw <N> <tool>` reads in
+       cw <N> rename             # no title: the judge proposes one, and it is applied
+       cw update [tools|all]
+       cw stats [--tool T]
+       cw doctor [--tool T]
+       cw alias add <name>... | list | remove <name>...
+       cw machines [ssh-destination...]   # overview of this and other machines (--json: the index)
+       cw machines --forget <ssh-destination>...   # stop pulling a remembered target
+       cw machines update [tools|all]   # cw update here and on every known machine, at once
+       cw rename <N> <title> [--judge T]
+       cw rename --auto [<N>... | --trivial] [-y] [--judge T]
+       cw rename --trivial              # the sweep -- --auto implied
+       cw note <N|session-id>... [--vault DIR] [--judge T]
+       cw <N> note              # summarize a session into an Obsidian vault (CW_VAULT)
+       cw note --all [--since 7d] [-y]   # every session with no note, or a stale one
+       cw note --index          # rebuild each project's _index.md from its notes
+       cw context [DIR] [--limit N]   # print that project's newest notes, for a new session
+       cw wiki <topic>          # one page per topic in the vault's _wiki/, from every session about it
+       cw wiki --project [NAME] # the project's overview page, kept up to date from its notes
+       cw wiki --lint [-y]      # check the vault: pages behind, broken links, contradictions -> _lint.md
+       cw ask "<question>"      # answer from the vault, citing its pages; --save files the answer back
+       cw ui                  # pick a session: type to filter, Enter resumes, v views, h/n/r/d hand off/note/rename/delete
+
+Common options (translated per-tool, all optional):
+  -p, --print              Non-interactive: print response and exit
+  -c, --continue           Continue the most recent session in this directory
+  -m, --model <model>      Model to use
+  --add-dir <dir>          Additional workspace directory (repeatable)
+  -y, --yolo               Auto-approve tool calls (per-tool semantics differ,
+                            see notes below)
+  --no-context             Don't attach this project's vault notes (see below)
+
+Anything after a literal `--`, or any flag this wrapper doesn't recognize,
+is passed through unchanged to the underlying CLI.
+
+The listing (`cw`, `cw sessions`) marks the rows belonging to the current
+directory and shows each session's turn count. Color is used only when the
+output is a terminal: NO_COLOR, TERM=dumb and CROSSWEAVE_COLOR=never disable
+it, CROSSWEAVE_COLOR=always forces it. A bare `cw` lists the 15 newest
+sessions across every directory; `cw sessions` is the same view with the
+full option set (pass `--cwd` there to scope the listing to the current
+directory). Set CW_LIMIT (a number or `all`) to change the row count.
+
+With a vault (CW_VAULT, else ~/.local/share/crossweave/notes once a note
+is written there), a fresh interactive `cw claude|codex|step|pi`
+starts with this project's newest notes (what `cw context` prints) appended
+to the tool's system prompt -- background, no message sent. Not with -p or
+-c, nor before a subcommand; --no-context skips it once, CW_CONTEXT=off
+for good. kimi and opencode have no way to take it. With CW_LLM_WIKI
+set to an LLM Wiki project folder, its pages about the project follow.
+
+Once a day a listing or a launch starts the vault's upkeep in the
+background: notes for quiet sessions, the project pages they put behind,
+and with CW_LLM_WIKI the export into it (CW_AUTO=off stops the upkeep,
+=12h changes the interval; CW_LLM_WIKI_EXPORT=off skips the LLM Wiki step).
+
+Per-tool --yolo mapping:
+  claude    -> --dangerously-skip-permissions
+  codex     -> --approve-for-me   (auto-approve, still sandboxed)
+  kimi      -> -y/--yolo
+  step      -> --approval-mode auto + --non-interactive-approval allow
+  pi        -> (nothing to add: pi never asks before a tool call)
+  opencode  -> --auto   (approves what isn't explicitly denied)
+  zcode     -> (desktop app; no flags apply)
+  agy       -> --dangerously-skip-permissions
+
+Examples:
+  cw claude -p "summarize this repo"
+  cw codex -p -m o3 "fix the failing test"
+  cw kimi -c
+  cw step -p "summarize this repo"
+  cw pi -p "summarize this repo"
+  cw opencode -p "summarize this repo"   # `opencode run`
+  cw zcode            # open the ZCode app on this directory (its sessions
+                      #   show in `cw sessions` too)
+  cw claude -- --agent reviewer "look at this diff"
+  cw sessions --limit 10
+  cw sessions --limit all   # same as `cw full`
+  cw full                   # everything, no default 15-row cutoff
+  CW_LIMIT=30 cw            # bare `cw` shows 30 rows (export it to keep)
+  cw sessions --machines    # other machines' sessions too -- each remote
+                            #   row names the machine it lives on; the
+                            #   switch is the machines dir itself: sync
+                            #   ~/.config/crossweave/machines
+  cw sessions --machines 241 149   # or pull fresh over ssh -- targets are
+                            #   ssh destinations (config aliases work); the
+                            #   remote needs this version's cw first
+  cw resume 7               # a row on another machine: ssh's there and
+                            #   resumes it in this terminal
+  cw resume kimi 97946bc7
+  cw resume 3         # resume row 3 from the last `cw`/`cw sessions` listing
+  cw resume 2 --cwd /path/to/other-project   # can't relocate row 2 in place -- hands off to a fresh session there
+  cw 3 codex          # continue row 3 in a new Codex session with context
+  cw update           # update crossweave itself
+  cw update tools     # update claude, codex, kimi, step, pi and opencode (whichever are
+                      #   installed; zcode updates itself)
+  cw update all       # both of the above
+  cw search "the nfc frequency lock issue"   # asks step (the default judge)
+  cw search "katago" --judge codex   # judge with a different tool
+  cw search "katago" --why           # each hit's reason, in full
+  cw stats            # session counts per tool, oldest/newest, top directories
+  cw doctor           # per-tool store health: is each store readable, and
+                      #   how many sessions is it actually yielding
+  cw alias add xx     # personal command names -- launchers pointing at this
+                      #   install; `cw alias add` with no names restores every
+                      #   name in the manifest (the fresh-machine move)
+  cw rename 12 "USB 枚举握手排查"   # rename row 12 in the store itself --
+                            #   zcode/codex/claude/step/pi/kimi today; --auto
+                            #   proposes titles for the trivial ones via the judge
+  cw 12 rename "USB 枚举握手排查"   # the same command, row first
+  CW_VAULT=~/Notes cw note 3   # row 3 as a done/why/open note in the vault,
+                            #   one folder per project; again rewrites it
+  cw claude "$(cw context) 接着做"   # start a session on top of this project's notes
+  cw 327e2ad9-210f-48cd-b    # a session id, not a row number: resumes it
+"#;
+
+fn replace_standalone_word_cw(text: &str, name: &str) -> String {
+    let bytes = text.as_bytes();
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"cw") {
+            let left_ok = i == 0 || !is_word(bytes[i - 1]);
+            let after = i + 2;
+            let right_ok = after == bytes.len() || !is_word(bytes[after]);
+            if left_ok && right_ok {
+                out.push_str(name);
+                i = after;
+                continue;
+            }
+        }
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+pub fn usage(name: &str) -> String {
+    if name.is_empty() || name == "cw" || name.contains('.') {
+        return USAGE.to_string();
+    }
+    replace_standalone_word_cw(USAGE, name)
+}
+
 pub fn is_tool(name: &str) -> bool {
     TOOLS.contains(&name)
 }
@@ -577,6 +742,19 @@ mod tests {
             build_command_with("zcode", &[], false, "/work/demo", |_| false).unwrap(),
             s(&["zcode", "zcode://workspace/open?path=%2Fwork%2Fdemo"])
         );
+    }
+
+    #[test]
+    fn usage_substitutes_alias_word_only() {
+        let base = usage("cw");
+        assert!(base.starts_with("Usage: cw <"));
+        let aliased = usage("xx");
+        assert!(aliased.starts_with("Usage: xx <"));
+        assert!(aliased.contains("`xx`"));
+        assert!(aliased.contains("This version's xx") || aliased.contains("version's xx"));
+        assert!(aliased.contains("cwd"));
+        assert!(aliased.contains("crossweave"));
+        assert_eq!(usage("__main__.py"), base);
     }
 
     #[test]
