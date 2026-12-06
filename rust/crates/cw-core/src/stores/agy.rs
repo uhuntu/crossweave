@@ -1,0 +1,727 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use rusqlite::{params, types::ValueRef, Connection, OpenFlags};
+use serde_json::Value;
+
+use crate::common::{
+    as_title_str, flatten_whitespace, is_image_only, is_injected_or_pasted, is_trivial_title,
+    parse_iso_ts, read_json, read_jsonl, title_or_placeholder, truncate_chars, StorePaths,
+    JUDGE_SESSION_TITLE,
+};
+use crate::model::LightRecord;
+
+fn all_bases(paths: &StorePaths) -> Vec<(PathBuf, Option<String>)> {
+    let mut bases = vec![
+        (paths.agy_dir.clone(), None),
+        (paths.agy_cli_dir.clone(), None),
+        (paths.agy_acp_dir.clone(), None),
+    ];
+    for home in &paths.extra_homes {
+        let extra = Some(home.to_string_lossy().into_owned());
+        for subdir in ["antigravity", "antigravity-cli", "antigravity-acp"] {
+            bases.push((home.join(".gemini").join(subdir), extra.clone()));
+        }
+    }
+    bases
+}
+
+fn acp_bases(paths: &StorePaths) -> Vec<(PathBuf, Option<String>)> {
+    let mut bases = vec![(paths.agy_acp_dir.clone(), None)];
+    for home in &paths.extra_homes {
+        bases.push((
+            home.join(".gemini").join("antigravity-acp"),
+            Some(home.to_string_lossy().into_owned()),
+        ));
+    }
+    bases
+}
+
+fn all_dbs(paths: &StorePaths) -> Vec<(PathBuf, Option<String>)> {
+    all_bases(paths)
+        .into_iter()
+        .map(|(base, extra)| (base.join("conversation_summaries.db"), extra))
+        .collect()
+}
+
+fn open_ro(db: &Path) -> Option<Connection> {
+    if !db.is_file() {
+        return None;
+    }
+    Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()
+}
+
+fn parse_ts_str(raw: &str) -> f64 {
+    let text = raw.trim();
+    if text.is_empty() {
+        return 0.0;
+    }
+    if let Some(ts) = parse_iso_ts(text) {
+        return ts.trunc();
+    }
+    // Try numeric
+    if let Ok(num) = text.parse::<f64>() {
+        if num > 1e12 {
+            return (num / 1000.0).trunc();
+        }
+        return num.trunc();
+    }
+    0.0
+}
+
+fn ts_from_ref(val: ValueRef<'_>) -> f64 {
+    match val {
+        ValueRef::Null => 0.0,
+        ValueRef::Integer(i) => {
+            let f = i as f64;
+            if f > 1e12 {
+                (f / 1000.0).trunc()
+            } else {
+                f.trunc()
+            }
+        }
+        ValueRef::Real(f) => {
+            if f > 1e12 {
+                (f / 1000.0).trunc()
+            } else {
+                f.trunc()
+            }
+        }
+        ValueRef::Text(bytes) => {
+            let s = String::from_utf8_lossy(bytes);
+            parse_ts_str(&s)
+        }
+        _ => 0.0,
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((h << 4) | l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn decode_uri(uri: &str) -> Option<String> {
+    let trimmed = uri.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut path = if let Some(rest) = trimmed.strip_prefix("file://") {
+        // file:///path or file://host/path
+        let raw_path = if rest.starts_with('/') {
+            rest
+        } else {
+            match rest.find('/') {
+                Some(idx) => &rest[idx..],
+                None => "",
+            }
+        };
+        let mut decoded = percent_decode(raw_path);
+        let b = decoded.as_bytes();
+        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+            decoded = decoded[1..].to_string();
+        }
+        decoded
+    } else {
+        trimmed.to_string()
+    };
+
+    if path.is_empty() {
+        return None;
+    }
+    let b = path.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        // Normalize Windows path using ntpath-style separators
+        path = path.replace('/', "\\");
+        while path.len() > 3 && path.ends_with('\\') {
+            path.pop();
+        }
+        return Some(path);
+    }
+    #[cfg(windows)]
+    {
+        Some(path.replace('/', "\\"))
+    }
+    #[cfg(not(windows))]
+    {
+        Some(path)
+    }
+}
+
+fn workspace_cwd(raw: Option<&str>) -> Option<String> {
+    let text = raw?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.starts_with('[') {
+        if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(text) {
+            for item in items {
+                if let Some(s) = item.as_str() {
+                    if let Some(decoded) = decode_uri(s) {
+                        return Some(decoded);
+                    }
+                }
+            }
+        }
+        return None;
+    }
+    for part in text.lines() {
+        if let Some(decoded) = decode_uri(part) {
+            return Some(decoded);
+        }
+    }
+    None
+}
+
+pub fn transcript_path(paths: &StorePaths, sid: &str) -> Option<PathBuf> {
+    if sid.is_empty() {
+        return None;
+    }
+    for (base, _) in all_bases(paths) {
+        let p = base
+            .join("brain")
+            .join(sid)
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn clean_user_text(raw: &str) -> String {
+    if let Some(start) = raw.find("<USER_REQUEST>") {
+        let after = &raw[start + "<USER_REQUEST>".len()..];
+        if let Some(end) = after.find("</USER_REQUEST>") {
+            return after[..end].trim().to_string();
+        }
+    }
+    let mut cleaned = raw.to_string();
+    for tag in ["ADDITIONAL_METADATA", "USER_SETTINGS_CHANGE"] {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        while let Some(start) = cleaned.find(&open) {
+            let Some(rel_end) = cleaned[start + open.len()..].find(&close) else {
+                break;
+            };
+            let end = start + open.len() + rel_end + close.len();
+            let before = cleaned[..start].trim_end();
+            let after = cleaned[end..].trim_start();
+            cleaned = if before.is_empty() {
+                after.to_string()
+            } else if after.is_empty() {
+                before.to_string()
+            } else {
+                format!("{before} {after}")
+            };
+        }
+    }
+    cleaned.trim().to_string()
+}
+
+fn iter_transcript(paths: &StorePaths, sid: &str) -> Vec<(String, String)> {
+    let Some(path) = transcript_path(paths, sid) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for d in read_jsonl(&path) {
+        match d.get("type").and_then(|v| v.as_str()) {
+            Some("USER_INPUT") => {
+                let raw = d.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                out.push(("user".to_string(), clean_user_text(raw)));
+            }
+            Some("PLANNER_RESPONSE") => {
+                let text = d.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                out.push(("assistant".to_string(), text.to_string()));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn first_prompt(
+    paths: &StorePaths,
+    sid: &str,
+    preview: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let mut fallback: Option<String> = None;
+    for (role, text) in iter_transcript(paths, sid) {
+        if role != "user" {
+            continue;
+        }
+        if text.trim().is_empty() {
+            continue;
+        }
+        let stripped = flatten_whitespace(&text);
+        if is_image_only(&stripped) {
+            continue;
+        }
+        if fallback.is_none() {
+            fallback = Some(truncate_chars(&stripped, 70));
+        }
+        if !is_injected_or_pasted(&text) && !is_trivial_title(&stripped) {
+            return (Some(truncate_chars(&stripped, 70)), fallback);
+        }
+    }
+    if fallback.is_none() {
+        if let Some(prev) = preview {
+            if !prev.trim().is_empty() {
+                let stripped = flatten_whitespace(&clean_user_text(prev));
+                if !stripped.is_empty() {
+                    let fb = truncate_chars(&stripped, 70);
+                    if !is_trivial_title(&stripped) {
+                        return (Some(fb.clone()), Some(fb));
+                    }
+                    return (None, Some(fb));
+                }
+            }
+        }
+    }
+    (None, fallback)
+}
+
+fn read_custom_titles(paths: &StorePaths) -> HashMap<String, String> {
+    let Some(Value::Object(map)) = read_json(&paths.agy_titles_file) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for (k, v) in map {
+        if let Some(s) = v.as_str() {
+            if !s.trim().is_empty() {
+                out.insert(k, s.to_string());
+            }
+        }
+    }
+    out
+}
+
+pub fn has_custom_title(paths: &StorePaths, sid: &str) -> bool {
+    !sid.is_empty() && read_custom_titles(paths).contains_key(sid)
+}
+
+fn is_judge_cwd(cwd: Option<&str>) -> bool {
+    let Some(cwd) = cwd.filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let trimmed = cwd.trim_end_matches(['/', '\\']);
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    base.starts_with("cw-judge-")
+}
+
+fn row_title(
+    paths: &StorePaths,
+    sid: &str,
+    stored: Option<&str>,
+    preview: Option<&str>,
+    custom_titles: &HashMap<String, String>,
+    cwd: Option<&str>,
+) -> String {
+    if let Some(custom) = custom_titles.get(sid) {
+        return custom.clone();
+    }
+    if is_judge_cwd(cwd) {
+        return JUDGE_SESSION_TITLE.to_string();
+    }
+    if let Some(t) = as_title_str(stored) {
+        if !t.is_empty() {
+            return t;
+        }
+    }
+    let (genuine, fallback) = first_prompt(paths, sid, preview);
+    title_or_placeholder(genuine, fallback)
+}
+
+fn deleted_agy_ids(paths: &StorePaths) -> HashSet<String> {
+    let mut ids = HashSet::new();
+    let Ok(entries) = fs::read_dir(&paths.deleted_dir) else {
+        return ids;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !name.starts_with("agy-") {
+            continue;
+        }
+        if let Some(manifest) = read_json(&entry.path().join("manifest.json")) {
+            if manifest.get("tool").and_then(|v| v.as_str()) == Some("agy") {
+                if let Some(sid) = manifest.get("id").and_then(|v| v.as_str()) {
+                    if !sid.is_empty() {
+                        ids.insert(sid.to_string());
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
+fn has_local_files(paths: &StorePaths, sid: &str, extra_home: Option<&str>) -> bool {
+    let bases: Vec<PathBuf> = if let Some(eh) = extra_home {
+        ["antigravity", "antigravity-cli", "antigravity-acp"]
+            .into_iter()
+            .map(|sub| Path::new(eh).join(".gemini").join(sub))
+            .collect()
+    } else {
+        vec![
+            paths.agy_dir.clone(),
+            paths.agy_cli_dir.clone(),
+            paths.agy_acp_dir.clone(),
+        ]
+    };
+    bases.into_iter().any(|base| {
+        base.join("brain").join(sid).exists()
+            || base
+                .join("conversations")
+                .join(format!("{sid}.db"))
+                .exists()
+            || base
+                .join("conversations")
+                .join(format!("{sid}.meta"))
+                .exists()
+            || base
+                .join("annotations")
+                .join(format!("{sid}.pbtxt"))
+                .exists()
+    })
+}
+
+fn acp_session_ids(acp_dir: &Path) -> HashSet<String> {
+    let mut ids = HashSet::new();
+    let brain_dir = acp_dir.join("brain");
+    if let Ok(entries) = fs::read_dir(&brain_dir) {
+        for entry in entries.flatten() {
+            if let Ok(name) = entry.file_name().into_string() {
+                if !name.is_empty() && !name.starts_with('.') && entry.path().is_dir() {
+                    ids.insert(name);
+                }
+            }
+        }
+    }
+    let conv_dir = acp_dir.join("conversations");
+    if let Ok(entries) = fs::read_dir(&conv_dir) {
+        for entry in entries.flatten() {
+            if let Ok(name) = entry.file_name().into_string() {
+                for ext in [".meta", ".db"] {
+                    if let Some(sid) = name.strip_suffix(ext) {
+                        if !sid.is_empty() {
+                            ids.insert(sid.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
+fn acp_meta_cwd(acp_dir: &Path, sid: &str) -> Option<String> {
+    let meta = read_json(&acp_dir.join("conversations").join(format!("{sid}.meta")))?;
+    for key in ["cwd", "allowed_tools_workspace"] {
+        if let Some(val) = meta.get(key).and_then(|v| v.as_str()) {
+            if let Some(decoded) = decode_uri(val) {
+                return Some(decoded);
+            }
+        }
+    }
+    None
+}
+
+fn acp_transcript_ts(path: &Path) -> f64 {
+    let mut last_ts = 0.0f64;
+    for d in read_jsonl(path) {
+        let ts = match d.get("created_at") {
+            Some(Value::String(s)) => parse_ts_str(s),
+            Some(Value::Number(n)) => {
+                let f = n.as_f64().unwrap_or(0.0);
+                if f > 1e12 {
+                    (f / 1000.0).trunc()
+                } else {
+                    f.trunc()
+                }
+            }
+            _ => 0.0,
+        };
+        if ts > last_ts {
+            last_ts = ts;
+        }
+    }
+    if last_ts > 0.0 {
+        return last_ts;
+    }
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as f64)
+        .unwrap_or(0.0)
+}
+
+fn merge_acp_records(
+    paths: &StorePaths,
+    by_id: &mut HashMap<String, LightRecord>,
+    deleted_ids: &HashSet<String>,
+    custom_titles: &HashMap<String, String>,
+) {
+    for (acp_dir, extra_home) in acp_bases(paths) {
+        for sid in acp_session_ids(&acp_dir) {
+            if deleted_ids.contains(&sid) && !has_local_files(paths, &sid, extra_home.as_deref()) {
+                continue;
+            }
+            let tpath = acp_dir
+                .join("brain")
+                .join(&sid)
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript.jsonl");
+            if !tpath.is_file() {
+                continue;
+            }
+            let ts = acp_transcript_ts(&tpath);
+            if let Some(prev) = by_id.get(&sid) {
+                if extra_home.is_some() && prev.extra_home.is_none() {
+                    continue;
+                }
+                if prev.ts >= ts {
+                    continue;
+                }
+            }
+            let cwd = acp_meta_cwd(&acp_dir, &sid);
+            let title = row_title(paths, &sid, None, None, custom_titles, cwd.as_deref());
+            let mut rec = LightRecord::new("agy", sid.clone(), ts);
+            rec.path = Some(tpath);
+            rec.cwd = cwd;
+            rec.title = Some(title);
+            rec.extra_home = extra_home.clone();
+            by_id.insert(sid, rec);
+        }
+    }
+}
+
+pub fn light_records(paths: &StorePaths, show_all: bool) -> Vec<LightRecord> {
+    let custom_titles = read_custom_titles(paths);
+    let deleted_ids = deleted_agy_ids(paths);
+    let mut by_id: HashMap<String, LightRecord> = HashMap::new();
+    let sql = "SELECT conversation_id, title, preview, last_modified_time, workspace_uris, parent_conversation_id, nesting_depth FROM conversation_summaries";
+
+    for (db, extra_home) in all_dbs(paths) {
+        let Some(con) = open_ro(&db) else {
+            continue;
+        };
+        let Ok(mut stmt) = con.prepare(sql) else {
+            continue;
+        };
+        let Ok(mut rows) = stmt.query([]) else {
+            continue;
+        };
+        while let Ok(Some(row)) = rows.next() {
+            let sid: Option<String> = row.get(0).ok();
+            let Some(sid) = sid.filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let parent_id: Option<String> = row.get(5).ok().flatten();
+            let depth: i64 = row.get::<_, Option<i64>>(6).ok().flatten().unwrap_or(0);
+            if !show_all && (parent_id.as_deref().is_some_and(|s| !s.is_empty()) || depth > 0) {
+                continue;
+            }
+            if deleted_ids.contains(&sid) && !has_local_files(paths, &sid, extra_home.as_deref()) {
+                continue;
+            }
+            let ts = row.get_ref(3).map(ts_from_ref).unwrap_or(0.0);
+            if let Some(prev) = by_id.get(&sid) {
+                if extra_home.is_some() && prev.extra_home.is_none() {
+                    continue;
+                }
+                if prev.ts >= ts {
+                    continue;
+                }
+            }
+            let stored_title: Option<String> = row.get(1).ok().flatten();
+            let preview: Option<String> = row.get(2).ok().flatten();
+            let ws_uris: Option<String> = row.get(4).ok().flatten();
+            let cwd = workspace_cwd(ws_uris.as_deref());
+            let title = row_title(
+                paths,
+                &sid,
+                stored_title.as_deref(),
+                preview.as_deref(),
+                &custom_titles,
+                cwd.as_deref(),
+            );
+            let mut rec = LightRecord::new("agy", sid.clone(), ts);
+            rec.path = transcript_path(paths, &sid);
+            rec.cwd = cwd;
+            rec.title = Some(title);
+            rec.extra_home = extra_home.clone();
+            by_id.insert(sid, rec);
+        }
+    }
+
+    merge_acp_records(paths, &mut by_id, &deleted_ids, &custom_titles);
+    by_id.into_values().collect()
+}
+
+pub fn resolve(paths: &StorePaths, prefix: &str) -> Vec<String> {
+    let deleted_ids = deleted_agy_ids(paths);
+    let mut ids = Vec::new();
+    for (db, extra_home) in all_dbs(paths) {
+        let Some(con) = open_ro(&db) else {
+            continue;
+        };
+        let Ok(mut stmt) = con.prepare("SELECT conversation_id FROM conversation_summaries") else {
+            continue;
+        };
+        let Ok(rows) = stmt.query_map([], |row| row.get::<_, Option<String>>(0)) else {
+            continue;
+        };
+        for sid in rows.flatten().flatten() {
+            if !sid.starts_with(prefix) {
+                continue;
+            }
+            if deleted_ids.contains(&sid) && !has_local_files(paths, &sid, extra_home.as_deref()) {
+                continue;
+            }
+            ids.push(sid);
+        }
+    }
+    for (acp_dir, extra_home) in acp_bases(paths) {
+        for sid in acp_session_ids(&acp_dir) {
+            if !sid.starts_with(prefix) {
+                continue;
+            }
+            if deleted_ids.contains(&sid) && !has_local_files(paths, &sid, extra_home.as_deref()) {
+                continue;
+            }
+            let tpath = acp_dir
+                .join("brain")
+                .join(&sid)
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript.jsonl");
+            if tpath.is_file() {
+                ids.push(sid);
+            }
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+pub fn session_cwd(paths: &StorePaths, sid: &str) -> Option<String> {
+    for (db, _) in all_dbs(paths) {
+        let Some(con) = open_ro(&db) else {
+            continue;
+        };
+        if let Ok(raw) = con.query_row(
+            "SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?",
+            params![sid],
+            |row| row.get::<_, Option<String>>(0),
+        ) {
+            return workspace_cwd(raw.as_deref());
+        }
+    }
+    for (acp_dir, _) in acp_bases(paths) {
+        if let Some(cwd) = acp_meta_cwd(&acp_dir, sid) {
+            return Some(cwd);
+        }
+    }
+    None
+}
+
+pub fn is_cli_session(paths: &StorePaths, sid: &str) -> bool {
+    if sid.is_empty() {
+        return false;
+    }
+    let conv_dir = paths.agy_cli_dir.join("conversations");
+    conv_dir.join(format!("{sid}.db")).is_file() || conv_dir.join(format!("{sid}.pb")).is_file()
+}
+
+pub fn session_turns(paths: &StorePaths, sid: &str) -> Option<usize> {
+    if transcript_path(paths, sid).is_some() {
+        let turns = iter_transcript(paths, sid)
+            .into_iter()
+            .filter(|(role, text)| role == "user" && !text.trim().is_empty())
+            .count();
+        return (turns > 0).then_some(turns);
+    }
+    for (db, _) in all_dbs(paths) {
+        let Some(con) = open_ro(&db) else {
+            continue;
+        };
+        if let Ok(Some(count)) = con.query_row(
+            "SELECT step_count FROM conversation_summaries WHERE conversation_id = ?",
+            params![sid],
+            |row| row.get::<_, Option<i64>>(0),
+        ) {
+            if count > 0 {
+                return Some(count as usize);
+            }
+        }
+    }
+    None
+}
+
+pub fn handoff_messages(paths: &StorePaths, sid: &str) -> Vec<(String, String)> {
+    iter_transcript(paths, sid)
+        .into_iter()
+        .filter(|(_, text)| !text.trim().is_empty())
+        .collect()
+}
+
+pub fn last_message(paths: &StorePaths, sid: &str) -> Option<String> {
+    let mut last = None;
+    for (_, text) in iter_transcript(paths, sid) {
+        if text.trim().is_empty() {
+            continue;
+        }
+        if is_image_only(&text) || is_injected_or_pasted(&text) {
+            continue;
+        }
+        last = Some(text);
+    }
+    last
+}
+
+pub fn first_user_text(paths: &StorePaths, sid: &str) -> String {
+    for (role, text) in iter_transcript(paths, sid) {
+        if role == "user" && !text.trim().is_empty() {
+            return text;
+        }
+    }
+    String::new()
+}
+
+pub fn record_by_id(paths: &StorePaths, sid: &str) -> Option<LightRecord> {
+    light_records(paths, true).into_iter().find(|r| r.id == sid)
+}

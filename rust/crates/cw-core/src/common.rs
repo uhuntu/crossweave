@@ -1,0 +1,1296 @@
+use std::collections::HashSet;
+use std::env;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+pub const TOOLS: &[&str] = &[
+    "claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro",
+];
+
+pub const TITLE_SCAN_LINES: usize = 200;
+
+pub const JUDGE_PROMPT_PREFIX: &str = "You are filtering a list of past AI";
+pub const JUDGE_SESSION_TITLE: &str = "cw search judge";
+
+pub const HANDOFF_PROMPT_PREFIX: &str = "Continue the work from this ";
+pub const HANDOFF_SESSION_TITLE: &str = "cw handoff";
+
+pub const IMAGE_MESSAGE_PREFIX: &str = "[Image:";
+pub const IMAGE_REFERENCE_PREFIXES: &[&str] = &["<image_local_path", "@image#"];
+pub const RESUME_SEED_PREFIX: &str = "Continue from where you left off";
+pub const OPENCLAW_CTX_PREFIX: &str = "Conversation info: ⟦openclaw:ctx⟧";
+pub const CONTINUATION_PROMPT_PREFIX: &str =
+    "This session is being continued from a previous conversation";
+pub const CODEX_APPROVAL_PROMPT_PREFIX: &str = "The following is the Codex agent history";
+pub const CODEX_APPROVAL_SESSION_TITLE: &str = "codex approval review";
+
+pub const SEED_PREFIXES: &[&str] = &[
+    JUDGE_PROMPT_PREFIX,
+    HANDOFF_PROMPT_PREFIX,
+    CODEX_APPROVAL_PROMPT_PREFIX,
+];
+
+pub const TOOL_STARTED_TITLES: &[&str] = &[
+    JUDGE_SESSION_TITLE,
+    CODEX_APPROVAL_SESSION_TITLE,
+    "ai search judge",
+    "Guardian review",
+];
+
+pub const TRIVIAL_TITLES: &[&str] = &[
+    "yes",
+    "no",
+    "ok",
+    "okay",
+    "sure",
+    "yep",
+    "yeah",
+    "nope",
+    "please",
+    "continue",
+    "go ahead",
+    "do it",
+    "thanks",
+    "thank you",
+    "correct",
+    "proceed",
+    "fine",
+    "alright",
+    "got it",
+    "sounds good",
+    "lgtm",
+    "you decide",
+    "your call",
+    "you pick",
+    "you choose",
+    "your choice",
+    "up to you",
+    "hi",
+    "hello",
+    "中文",
+    "用中文",
+    "说中文",
+    "请用中文",
+    "中文回答",
+    "请用中文回答",
+    "用中文回答",
+    "english",
+    "in english",
+    "chinese",
+    "in chinese",
+    "英文",
+    "用英文",
+    "好的",
+    "好",
+    "好吧",
+    "可以",
+    "行",
+    "嗯",
+    "是",
+    "是的",
+    "对",
+    "对的",
+    "继续",
+    "谢谢",
+    "收到",
+    "没问题",
+    "确认",
+    "同意",
+    "你决定",
+    "你来定",
+    "greeting",
+    "session greeting",
+    "try again",
+];
+
+pub const INJECTED_PREFIXES: &[&str] = &[
+    "<scheduled-task",
+    "<system-reminder",
+    "<command-message",
+    "<command-name",
+    "<local-command-stdout",
+    "<bash-input",
+    "<bash-stdout",
+    "<bash-stderr",
+    "<task-notification",
+    "<notification id=",
+    "<artifact-content-authored-by-others/>",
+    "<local-command-caveat>",
+    "[Request interrupted by user",
+    JUDGE_PROMPT_PREFIX,
+    HANDOFF_PROMPT_PREFIX,
+    IMAGE_MESSAGE_PREFIX,
+    CONTINUATION_PROMPT_PREFIX,
+    RESUME_SEED_PREFIX,
+    "<cb_summary",
+    "<conversation_history_summary",
+    "<image_local_path",
+    "@image#",
+];
+
+pub const EMAIL_HEADER_PREFIXES: &[&str] = &[
+    "From:",
+    "To:",
+    "Cc:",
+    "Bcc:",
+    "Sent:",
+    "Subject:",
+    "Reply-To:",
+    "发件人:",
+    "收件人:",
+    "主题:",
+    "[mailto:",
+    "[答复_",
+    "[转发_",
+];
+
+pub const TITLE_NOISE_PREFIXES: &[&str] = &["<!--", "[cron:"];
+
+const WINDOWS_SKIP_USERS: &[&str] = &[
+    "all users",
+    "default",
+    "default user",
+    "public",
+    "codexsandboxoffline",
+];
+
+const HOME_STORE_MARKERS: &[&str] = &[
+    ".claude",
+    ".codex",
+    ".kimi-code",
+    ".stepcode",
+    ".pi",
+    ".zcode",
+    ".gemini",
+    ".codebuddy",
+    ".workbuddy",
+    ".workbuddy-ai",
+];
+
+#[derive(Debug, Clone)]
+pub struct StorePaths {
+    pub home: PathBuf,
+    pub claude_projects: PathBuf,
+    pub codex_home: PathBuf,
+    pub kimi_home: PathBuf,
+    pub kiro_home: PathBuf,
+    pub step_sessions: PathBuf,
+    pub pi_sessions: PathBuf,
+    pub opencode_db: PathBuf,
+    pub zcode_db: PathBuf,
+    pub zcode_tui_memo: PathBuf,
+    pub agy_dir: PathBuf,
+    pub agy_cli_dir: PathBuf,
+    pub agy_acp_dir: PathBuf,
+    pub agy_titles_file: PathBuf,
+    pub extra_homes_file: PathBuf,
+    pub list_cache_file: PathBuf,
+    pub deleted_dir: PathBuf,
+    pub handoff_dir: PathBuf,
+    pub machines_dir: PathBuf,
+    pub vault_dir: Option<PathBuf>,
+    pub extra_homes: Vec<PathBuf>,
+}
+
+impl StorePaths {
+    pub fn from_env() -> Self {
+        let home = resolve_home_dir();
+        let xdg_data_home = env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+
+        let step_sessions = env::var_os("STEP_CODING_AGENT_SESSION_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".stepcode").join("agent").join("sessions"));
+
+        let pi_sessions = env::var_os("PI_CODING_AGENT_SESSION_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                let agent_dir = env::var_os("PI_CODING_AGENT_DIR")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join(".pi").join("agent"));
+                agent_dir.join("sessions")
+            });
+
+        let data_share = xdg_data_home
+            .clone()
+            .unwrap_or_else(|| home.join(".local").join("share"));
+
+        let opencode_db = data_share.join("opencode").join("opencode.db");
+
+        let machines_dir = env::var_os("CROSSWEAVE_MACHINES_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config").join("crossweave").join("machines"));
+
+        let default_vault_base = xdg_data_home
+            .or_else(|| {
+                if cfg!(windows) {
+                    env::var_os("LOCALAPPDATA")
+                        .filter(|v| !v.is_empty())
+                        .map(PathBuf::from)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| home.join(".local").join("share"));
+        let default_vault = default_vault_base.join("crossweave").join("notes");
+
+        let vault_candidate = match env::var("CW_VAULT") {
+            Ok(raw) if !raw.trim().is_empty() => expand_user_path(raw.trim(), &home),
+            _ => default_vault,
+        };
+        let vault_dir = if vault_candidate.is_dir() {
+            Some(vault_candidate)
+        } else {
+            None
+        };
+
+        let extra_homes_file = home.join(".config").join("crossweave").join("homes");
+        let extra_homes = resolve_extra_homes(
+            &home,
+            env::var_os("CROSSWEAVE_EXTRA_HOMES").as_deref(),
+            &extra_homes_file,
+        );
+
+        let cache_root = home.join(".cache").join("crossweave");
+        Self {
+            claude_projects: home.join(".claude").join("projects"),
+            codex_home: home.join(".codex"),
+            kimi_home: home.join(".kimi-code"),
+            kiro_home: home.join(".kiro"),
+            step_sessions,
+            pi_sessions,
+            opencode_db,
+            zcode_db: home.join(".zcode").join("cli").join("db").join("db.sqlite"),
+            zcode_tui_memo: cache_root.join("zcode-no-tui.json"),
+            agy_dir: home.join(".gemini").join("antigravity"),
+            agy_cli_dir: home.join(".gemini").join("antigravity-cli"),
+            agy_acp_dir: home.join(".gemini").join("antigravity-acp"),
+            agy_titles_file: home
+                .join(".config")
+                .join("crossweave")
+                .join("agy_titles.json"),
+            extra_homes_file,
+            list_cache_file: cache_root.join("last_list.json"),
+            deleted_dir: cache_root.join("deleted"),
+            handoff_dir: cache_root.join("handoffs"),
+            machines_dir,
+            vault_dir,
+            extra_homes,
+            home,
+        }
+    }
+
+    /// Build a default `StorePaths` rooted at a synthetic `home` (useful in tests).
+    pub fn for_home(home: impl AsRef<Path>) -> Self {
+        let home = home.as_ref().to_path_buf();
+        let data_share = home.join(".local").join("share");
+        let cache_root = home.join(".cache").join("crossweave");
+        let default_vault = data_share.join("crossweave").join("notes");
+        let vault_dir = if default_vault.is_dir() {
+            Some(default_vault)
+        } else {
+            None
+        };
+        let extra_homes_file = home.join(".config").join("crossweave").join("homes");
+        let extra_homes = resolve_extra_homes(&home, None, &extra_homes_file);
+        Self {
+            claude_projects: home.join(".claude").join("projects"),
+            codex_home: home.join(".codex"),
+            kimi_home: home.join(".kimi-code"),
+            kiro_home: home.join(".kiro"),
+            step_sessions: home.join(".stepcode").join("agent").join("sessions"),
+            pi_sessions: home.join(".pi").join("agent").join("sessions"),
+            opencode_db: data_share.join("opencode").join("opencode.db"),
+            zcode_db: home.join(".zcode").join("cli").join("db").join("db.sqlite"),
+            zcode_tui_memo: cache_root.join("zcode-no-tui.json"),
+            agy_dir: home.join(".gemini").join("antigravity"),
+            agy_cli_dir: home.join(".gemini").join("antigravity-cli"),
+            agy_acp_dir: home.join(".gemini").join("antigravity-acp"),
+            agy_titles_file: home
+                .join(".config")
+                .join("crossweave")
+                .join("agy_titles.json"),
+            extra_homes_file,
+            list_cache_file: cache_root.join("last_list.json"),
+            deleted_dir: cache_root.join("deleted"),
+            handoff_dir: cache_root.join("handoffs"),
+            machines_dir: home.join(".config").join("crossweave").join("machines"),
+            vault_dir,
+            extra_homes,
+            home,
+        }
+    }
+
+    /// Return a cloned `StorePaths` with `extra` ensured in `extra_homes`.
+    pub fn with_extra_home(&self, extra: Option<&str>) -> Self {
+        let Some(raw) = extra.map(str::trim).filter(|s| !s.is_empty()) else {
+            return self.clone();
+        };
+        let expanded = expand_user_path(raw, &self.home);
+        if !expanded.is_dir() {
+            return self.clone();
+        }
+        let home_real = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        let target_real = fs::canonicalize(&expanded).unwrap_or_else(|_| expanded.clone());
+        if target_real == home_real {
+            return self.clone();
+        }
+        if self.extra_homes.iter().any(|h| {
+            let h_real = fs::canonicalize(h).unwrap_or_else(|_| h.clone());
+            h_real == target_real || h_real.starts_with(&target_real)
+        }) {
+            return self.clone();
+        }
+        let mut cloned = self.clone();
+        cloned.extra_homes.push(expanded);
+        cloned
+    }
+}
+
+pub fn resolve_home_dir() -> PathBuf {
+    if let Some(h) = env::var_os("HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(h);
+    }
+    #[cfg(windows)]
+    if let Some(h) = env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+        return PathBuf::from(h);
+    }
+    PathBuf::from(".")
+}
+
+pub fn expand_user_path(raw: &str, home: &Path) -> PathBuf {
+    if raw == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+        return home.join(rest);
+    }
+    PathBuf::from(raw)
+}
+
+fn expand_extra_home(raw: &str, home: &Path) -> Vec<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let expanded = expand_user_path(trimmed, home);
+    if !expanded.is_dir() {
+        return Vec::new();
+    }
+    let has_store = HOME_STORE_MARKERS.iter().any(|m| expanded.join(m).is_dir());
+    let users_dir = expanded.join("Users");
+    if !has_store && users_dir.is_dir() {
+        let Ok(entries) = fs::read_dir(&users_dir) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        let mut found = Vec::new();
+        for name in names {
+            if WINDOWS_SKIP_USERS.contains(&name.to_ascii_lowercase().as_str()) {
+                continue;
+            }
+            let cand = users_dir.join(&name);
+            let Ok(meta) = fs::symlink_metadata(&cand) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                continue;
+            }
+            found.push(cand);
+        }
+        return found;
+    }
+    vec![expanded]
+}
+
+fn resolve_extra_homes(
+    home: &Path,
+    env_val: Option<&std::ffi::OsStr>,
+    extra_homes_file: &Path,
+) -> Vec<PathBuf> {
+    let raw_entries: Vec<String> = if let Some(val) = env_val {
+        env::split_paths(val)
+            .filter_map(|p| p.into_os_string().into_string().ok())
+            .filter(|s| !s.trim().is_empty())
+            .collect()
+    } else if extra_homes_file.is_file() {
+        match fs::read(extra_homes_file) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes)
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+
+    if raw_entries.is_empty() {
+        return Vec::new();
+    }
+
+    let primary_real = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    seen.insert(primary_real);
+    let mut result = Vec::new();
+    for raw in raw_entries {
+        for cand in expand_extra_home(&raw, home) {
+            let real = fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+            if seen.insert(real) {
+                result.push(cand);
+            }
+        }
+    }
+    result
+}
+
+pub fn now_epoch_secs() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+/// Read lines from a plain file or `.zst` compressed file, tolerating invalid UTF-8
+/// (replaced with U+FFFD) and truncated/missing files.
+pub fn for_each_line_lossy<F>(path: &Path, mut cb: F)
+where
+    F: FnMut(usize, &str) -> bool,
+{
+    let is_zst = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("zst"))
+        .unwrap_or(false);
+
+    let Ok(file) = File::open(path) else {
+        return;
+    };
+
+    if is_zst {
+        let Ok(decoder) = zstd::stream::read::Decoder::new(file) else {
+            return;
+        };
+        read_buf_lines_lossy(BufReader::new(decoder), &mut cb);
+    } else {
+        read_buf_lines_lossy(BufReader::new(file), &mut cb);
+    }
+}
+
+fn read_buf_lines_lossy<R: BufRead, F>(mut reader: R, cb: &mut F)
+where
+    F: FnMut(usize, &str) -> bool,
+{
+    let mut buf = Vec::with_capacity(4096);
+    let mut idx = 0usize;
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {
+                let s = String::from_utf8_lossy(&buf);
+                let line = if idx == 0 {
+                    s.trim_start_matches('\u{feff}')
+                } else {
+                    s.as_ref()
+                };
+                if !cb(idx, line) {
+                    break;
+                }
+                idx += 1;
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+pub fn read_json(path: &Path) -> Option<Value> {
+    let mut file = File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()
+}
+
+pub fn read_jsonl(path: &Path) -> Vec<Value> {
+    let mut out = Vec::new();
+    for_each_line_lossy(path, |_idx, line| {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                out.push(val);
+            }
+        }
+        true
+    });
+    out
+}
+
+pub fn dict_field<'a>(obj: &'a Value, key: &str) -> Option<&'a serde_json::Map<String, Value>> {
+    obj.get(key).and_then(|v| v.as_object())
+}
+
+pub fn list_field<'a>(obj: &'a Value, key: &str) -> &'a [Value] {
+    obj.get(key)
+        .and_then(|v| v.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+pub fn block_text(block: &Value) -> &str {
+    block.get("text").and_then(|v| v.as_str()).unwrap_or("")
+}
+
+pub fn truncate_chars(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
+pub fn flatten_whitespace(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for word in s.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+pub fn as_title(value: Option<&Value>) -> Option<String> {
+    let raw = value.and_then(|v| v.as_str())?;
+    let flat = flatten_whitespace(raw);
+    Some(truncate_chars(&flat, 70))
+}
+
+pub fn as_title_str(raw: Option<&str>) -> Option<String> {
+    let raw = raw?;
+    let flat = flatten_whitespace(raw);
+    Some(truncate_chars(&flat, 70))
+}
+
+pub fn extract_text_from_content(content: Option<&Value>, text_types: &[&str]) -> Option<String> {
+    let content = content?;
+    if let Some(s) = content.as_str() {
+        return Some(s.to_string());
+    }
+    if let Some(arr) = content.as_array() {
+        for block in arr {
+            let Some(kind) = block.get("type").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if text_types.contains(&kind) {
+                return Some(block_text(block).to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn all_text_blocks(content: Option<&Value>, text_types: &[&str]) -> Vec<String> {
+    let Some(content) = content else {
+        return Vec::new();
+    };
+    if let Some(s) = content.as_str() {
+        return if !s.trim().is_empty() {
+            vec![s.to_string()]
+        } else {
+            Vec::new()
+        };
+    }
+    let Some(arr) = content.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for block in arr {
+        let Some(kind) = block.get("type").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if text_types.contains(&kind) {
+            let t = block_text(block);
+            if !t.trim().is_empty() {
+                out.push(t.to_string());
+            }
+        }
+    }
+    out
+}
+
+pub fn decode_project_dir_name(proj_dir: &str) -> String {
+    let bytes = proj_dir.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b'-' && bytes[2] == b'-' {
+        let drive = bytes[0] as char;
+        let rest = proj_dir[2..].trim_start_matches('-');
+        return format!("{drive}:/{}", collapse_dashes_to_slashes(rest));
+    }
+    if !proj_dir.starts_with('-') {
+        return proj_dir.to_string();
+    }
+    let mut collapsed = collapse_dashes_to_slashes(proj_dir);
+    let cb = collapsed.as_bytes();
+    if cb.len() >= 3 && cb[0] == b'/' && cb[1].is_ascii_alphabetic() && cb[2] == b'/' {
+        let drive = cb[1] as char;
+        collapsed = format!("{drive}:{}", &collapsed[2..]);
+    }
+    let trimmed = collapsed.trim_end_matches('/');
+    if trimmed.is_empty() {
+        collapsed
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn collapse_dashes_to_slashes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_dash = false;
+    for ch in s.chars() {
+        if ch == '-' {
+            if !prev_dash {
+                out.push('/');
+                prev_dash = true;
+            }
+        } else {
+            out.push(ch);
+            prev_dash = false;
+        }
+    }
+    out
+}
+
+pub fn unwrap_openclaw_ctx(text: &str) -> String {
+    let stripped = text.trim_start();
+    let Some(after) = stripped.strip_prefix(OPENCLAW_CTX_PREFIX) else {
+        return text.to_string();
+    };
+    let mut rest = after.trim();
+    if rest.starts_with("```") {
+        if let Some(end) = rest[3..].find("```") {
+            rest = &rest[3 + end + 3..];
+        } else {
+            rest = "";
+        }
+    }
+    rest.trim().to_string()
+}
+
+pub fn unwrap_user_query(text: &str) -> String {
+    let stripped = text.trim();
+    if !stripped.starts_with("<system-reminder") {
+        return text.to_string();
+    }
+    let close = "</system-reminder>";
+    let Some(end) = stripped.rfind(close) else {
+        return text.to_string();
+    };
+    let after = &stripped[end + close.len()..];
+    if let Some(start) = after.find("<user_query>") {
+        let inner = &after[start + "<user_query>".len()..];
+        let body = match inner.find("</user_query>") {
+            Some(c) => &inner[..c],
+            None => inner,
+        };
+        return body.trim().to_string();
+    }
+    text.to_string()
+}
+
+pub fn is_trivial_title(text: &str) -> bool {
+    let cleaned = text
+        .trim()
+        .to_lowercase()
+        .trim_matches(|c| matches!(c, '.' | '!' | '?'))
+        .to_string();
+    TRIVIAL_TITLES.contains(&cleaned.as_str())
+}
+
+pub fn is_seed_restatement(title: &str) -> bool {
+    let t = title.trim();
+    if let Some(rest) = t.strip_prefix("Continue ") {
+        let mut chars = rest.chars().peekable();
+        let mut word_len = 0;
+        while let Some(&c) = chars.peek() {
+            if c.is_alphanumeric() || c == '_' {
+                word_len += 1;
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        if word_len > 0 {
+            let after_word: String = chars.collect();
+            if let Some(after_sp) = after_word.strip_prefix(' ') {
+                if let Some(after_sess) = after_sp.strip_prefix("session") {
+                    if after_sess.is_empty()
+                        || after_sess
+                            .chars()
+                            .next()
+                            .is_some_and(|c| !c.is_alphanumeric() && c != '_')
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    t.starts_with(RESUME_SEED_PREFIX)
+        || t.starts_with(CONTINUATION_PROMPT_PREFIX)
+        || t.starts_with(JUDGE_PROMPT_PREFIX)
+}
+
+pub fn is_image_only(text: &str) -> bool {
+    let t = text.trim();
+    t.starts_with(IMAGE_MESSAGE_PREFIX) || IMAGE_REFERENCE_PREFIXES.iter().any(|p| t.starts_with(p))
+}
+
+fn starts_with_bare_prompt(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let Some(after) = trimmed.strip_prefix('$') else {
+        return false;
+    };
+    let mut chars = after.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_whitespace() {
+        return false;
+    }
+    chars.any(|c| !c.is_whitespace())
+}
+
+fn matches_shell_prompt(head: &str) -> bool {
+    // ^[^\s@]+@[^\s@]+[^\n]*?[$#](\s|$)
+    let first_line = head.split('\n').next().unwrap_or("");
+    let Some(at) = first_line.find('@') else {
+        return false;
+    };
+    let user = &first_line[..at];
+    if user.is_empty() || user.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let after_at = &first_line[at + 1..];
+    let mut chars = after_at.char_indices().peekable();
+    let Some((_, first)) = chars.next() else {
+        return false;
+    };
+    if first.is_whitespace() || first == '@' {
+        return false;
+    }
+    for (idx, ch) in after_at.char_indices() {
+        if matches!(ch, '$' | '#') {
+            let next = after_at[idx + ch.len_utf8()..].chars().next();
+            if next.is_none() || next.is_some_and(char::is_whitespace) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn matches_ls_output(head: &str) -> bool {
+    let mut chars = head.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !matches!(first, '-' | 'd' | 'l' | 'b' | 'c' | 'p' | 's') {
+        return false;
+    }
+    for _ in 0..9 {
+        let Some(c) = chars.next() else {
+            return false;
+        };
+        if !matches!(c, '-' | 'r' | 'w' | 'x' | 'X' | 's' | 'S' | 't' | 'T') {
+            return false;
+        }
+    }
+    chars.next().is_some_and(char::is_whitespace)
+}
+
+fn matches_path_only(head: &str) -> bool {
+    let s = head.strip_prefix('~').unwrap_or(head);
+    s.starts_with('/') && !s.chars().any(char::is_whitespace)
+}
+
+fn matches_pkg_log(head: &str) -> bool {
+    let lower = head.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("npm") {
+        r
+    } else if let Some(r) = lower.strip_prefix("pnpm") {
+        r
+    } else if let Some(r) = lower.strip_prefix("yarn") {
+        r
+    } else {
+        return false;
+    };
+    let trimmed = rest.trim_start();
+    if trimmed.len() == rest.len() {
+        return false;
+    }
+    for level in [
+        "warning", "warn", "err!", "error", "notice", "info", "verb", "http",
+    ] {
+        if let Some(after) = trimmed.strip_prefix(level) {
+            return after.is_empty()
+                || after
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_whitespace() || c == ':');
+        }
+    }
+    false
+}
+
+fn prompt_head(text: &str) -> String {
+    let trimmed = text.trim();
+    let mut lines = trimmed.split('\n');
+    let first = lines.next().unwrap_or("");
+    if let Some(second) = lines.next() {
+        if starts_with_bare_prompt(second) {
+            return format!("{first} {}", second.trim());
+        }
+    }
+    first.to_string()
+}
+
+pub fn is_injected_or_pasted(text: &str) -> bool {
+    let stripped = text.trim();
+    if stripped.is_empty() {
+        return true;
+    }
+    if INJECTED_PREFIXES.iter().any(|p| stripped.starts_with(p)) {
+        return true;
+    }
+    if matches_shell_prompt(&prompt_head(stripped)) || starts_with_bare_prompt(stripped) {
+        return true;
+    }
+    let head = stripped.split('\n').next().unwrap_or("").trim();
+    matches_ls_output(head) || matches_path_only(head) || matches_pkg_log(head)
+}
+
+fn matches_url_only(t: &str) -> bool {
+    let Some(idx) = t.find("://") else {
+        return false;
+    };
+    let scheme = &t[..idx];
+    let mut chars = scheme.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic() {
+        return false;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '.' | '-')) {
+        return false;
+    }
+    let rest = &t[idx + 3..];
+    !rest.is_empty() && !rest.chars().any(char::is_whitespace)
+}
+
+fn matches_log_line(t: &str) -> bool {
+    let b = t.as_bytes();
+    if b.len() < 19 {
+        return false;
+    }
+    b[0..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..10].iter().all(u8::is_ascii_digit)
+        && (b[10] == b' ' || b[10] == b'T')
+        && b[11..13].iter().all(u8::is_ascii_digit)
+        && b[13] == b':'
+        && b[14..16].iter().all(u8::is_ascii_digit)
+        && b[16] == b':'
+        && b[17..19].iter().all(u8::is_ascii_digit)
+}
+
+fn has_banner_run(t: &str) -> bool {
+    let mut run = 0usize;
+    for ch in t.chars() {
+        if ('\u{2500}'..='\u{259f}').contains(&ch) {
+            run += 1;
+            if run >= 6 {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
+}
+
+pub fn title_says_nothing(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() || t == "(no title)" {
+        return true;
+    }
+    if is_trivial_title(t) || is_injected_or_pasted(t) {
+        return true;
+    }
+    if matches_url_only(t) || matches_log_line(t) || has_banner_run(t) {
+        return true;
+    }
+    if TITLE_NOISE_PREFIXES.iter().any(|p| t.starts_with(p))
+        || EMAIL_HEADER_PREFIXES.iter().any(|p| t.starts_with(p))
+    {
+        return true;
+    }
+    t.chars().count() > 40
+        && !t.chars().any(char::is_whitespace)
+        && t.chars().any(|c| c.is_uppercase())
+        && t.chars().any(|c| c.is_lowercase())
+        && t.chars().any(|c| c.is_ascii_digit())
+}
+
+pub fn title_or_placeholder(title: Option<String>, fallback: Option<String>) -> String {
+    let chosen = title.or(fallback);
+    if let Some(ref text) = chosen {
+        if text.starts_with(JUDGE_PROMPT_PREFIX) {
+            return JUDGE_SESSION_TITLE.to_string();
+        }
+        if let Some(after) = text.strip_prefix(HANDOFF_PROMPT_PREFIX) {
+            let word: String = after
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !word.is_empty() {
+                return format!("{HANDOFF_SESSION_TITLE} from {word}");
+            }
+            return HANDOFF_SESSION_TITLE.to_string();
+        }
+        if text.starts_with(CODEX_APPROVAL_PROMPT_PREFIX) {
+            return CODEX_APPROVAL_SESSION_TITLE.to_string();
+        }
+        return text.clone();
+    }
+    "(no title)".to_string()
+}
+
+pub fn relative_time(ts: f64, now: f64) -> String {
+    if ts == 0.0 {
+        return "?".to_string();
+    }
+    let mut delta = now - ts;
+    if delta < 0.0 {
+        delta = 0.0;
+    }
+    if delta < 60.0 {
+        return "just now".to_string();
+    }
+    if delta < 3600.0 {
+        return format!("{}m ago", (delta / 60.0) as i64);
+    }
+    if delta < 86400.0 {
+        return format!("{}h ago", (delta / 3600.0) as i64);
+    }
+    if delta < 30.0 * 86400.0 {
+        return format!("{}d ago", (delta / 86400.0) as i64);
+    }
+    format!("{}mo ago", (delta / (30.0 * 86400.0)) as i64)
+}
+
+pub fn is_win_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+        || b.starts_with(b"\\\\")
+}
+
+pub fn windows_path_key(path: &str) -> String {
+    let s = path.replace('/', "\\");
+    let mut prefix = String::new();
+    let rest: &str;
+    if let Some(after_unc) = s.strip_prefix("\\\\") {
+        let mut parts = after_unc.split('\\').filter(|p| !p.is_empty());
+        if let (Some(srv), Some(share)) = (parts.next(), parts.next()) {
+            prefix = format!("\\\\{srv}\\{share}");
+            let rem: Vec<&str> = parts.collect();
+            rest = if rem.is_empty() {
+                ""
+            } else {
+                // rebuild below
+                ""
+            };
+            let _ = rest;
+            let mut stack: Vec<String> = Vec::new();
+            for p in after_unc.split('\\').skip(2) {
+                match p {
+                    "" | "." => {}
+                    ".." => {
+                        stack.pop();
+                    }
+                    other => stack.push(other.to_string()),
+                }
+            }
+            if stack.is_empty() {
+                return format!("{prefix}\\").to_lowercase();
+            }
+            return format!("{prefix}\\{}", stack.join("\\")).to_lowercase();
+        }
+        return s.to_lowercase();
+    } else if s.len() >= 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':' {
+        prefix = s[..2].to_string();
+        rest = &s[2..];
+    } else {
+        rest = &s;
+    }
+
+    let is_abs = rest.starts_with('\\');
+    let mut stack: Vec<&str> = Vec::new();
+    for seg in rest.split('\\') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if !stack.is_empty() && stack.last() != Some(&"..") {
+                    stack.pop();
+                } else if !is_abs {
+                    stack.push("..");
+                }
+            }
+            other => stack.push(other),
+        }
+    }
+    let normalized = if is_abs {
+        format!("{prefix}\\{}", stack.join("\\"))
+    } else if stack.is_empty() {
+        format!("{prefix}.")
+    } else {
+        format!("{prefix}{}", stack.join("\\"))
+    };
+    normalized.to_lowercase()
+}
+
+fn lexically_normalize_path(p: &Path) -> PathBuf {
+    let mut stack: Vec<Component<'_>> = Vec::new();
+    for comp in p.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => match stack.last() {
+                Some(Component::Normal(_)) => {
+                    stack.pop();
+                }
+                Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
+                _ => stack.push(comp),
+            },
+            c => stack.push(c),
+        }
+    }
+    if stack.is_empty() {
+        PathBuf::from(".")
+    } else {
+        stack.iter().collect()
+    }
+}
+
+pub fn same_path(a: Option<&str>, b: Option<&str>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return false;
+    };
+    if !cfg!(windows) && (is_win_path(a) || is_win_path(b)) {
+        return windows_path_key(a) == windows_path_key(b);
+    }
+    let pa = Path::new(a);
+    let pb = Path::new(b);
+    let left = fs::canonicalize(pa).unwrap_or_else(|_| lexically_normalize_path(pa));
+    let right = fs::canonicalize(pb).unwrap_or_else(|_| lexically_normalize_path(pb));
+    #[cfg(windows)]
+    {
+        left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
+/// Convert a Gregorian calendar date (year, month 1..12, day 1..31) to days since 1970-01-01.
+/// Howard Hinnant's civil-from-days / days-from-civil algorithm.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// Parse an ISO-8601 timestamp (`YYYY-MM-DD[T ]HH:MM:SS[.frac][Z|±HH[:]MM]`) to UTC epoch seconds.
+pub fn parse_iso_ts(value: &str) -> Option<f64> {
+    let s = value.trim();
+    let b = s.as_bytes();
+    if b.len() < 19 {
+        return None;
+    }
+    let year: i64 = s.get(0..4)?.parse().ok()?;
+    if *b.get(4)? != b'-' {
+        return None;
+    }
+    let month: i64 = s.get(5..7)?.parse().ok()?;
+    if *b.get(7)? != b'-' {
+        return None;
+    }
+    let day: i64 = s.get(8..10)?.parse().ok()?;
+    let sep = *b.get(10)?;
+    if sep != b'T' && sep != b't' && sep != b' ' {
+        return None;
+    }
+    let hour: i64 = s.get(11..13)?.parse().ok()?;
+    if *b.get(13)? != b':' {
+        return None;
+    }
+    let min: i64 = s.get(14..16)?.parse().ok()?;
+    if *b.get(16)? != b':' {
+        return None;
+    }
+    let sec: i64 = s.get(17..19)?.parse().ok()?;
+
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&min)
+        || !(0..=59).contains(&sec)
+    {
+        return None;
+    }
+
+    let mut rest = &s[19..];
+    let mut frac = 0.0f64;
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        let digits_len = after_dot.bytes().take_while(|c| c.is_ascii_digit()).count();
+        if digits_len > 0 {
+            let frac_str = &after_dot[..digits_len.min(9)];
+            if let Ok(num) = frac_str.parse::<u64>() {
+                frac = (num as f64) / 10f64.powi(frac_str.len() as i32);
+            }
+            rest = &after_dot[digits_len..];
+        }
+    }
+
+    let rest = rest.trim_start();
+    let mut tz_offset_secs: i64 = 0;
+    if rest.starts_with('Z') || rest.starts_with('z') {
+        tz_offset_secs = 0;
+    } else if rest.starts_with('+') || rest.starts_with('-') {
+        let sign = if rest.starts_with('+') { 1 } else { -1 };
+        let tz = &rest[1..];
+        let (hh, mm) = if tz.len() >= 5 && tz.as_bytes()[2] == b':' {
+            (tz[0..2].parse::<i64>().ok()?, tz[3..5].parse::<i64>().ok()?)
+        } else if tz.len() >= 4 && tz.as_bytes()[0..4].iter().all(u8::is_ascii_digit) {
+            (tz[0..2].parse::<i64>().ok()?, tz[2..4].parse::<i64>().ok()?)
+        } else if tz.len() >= 2 && tz.as_bytes()[0..2].iter().all(u8::is_ascii_digit) {
+            (tz[0..2].parse::<i64>().ok()?, 0)
+        } else {
+            return None;
+        };
+        tz_offset_secs = sign * (hh * 3600 + mm * 60);
+    }
+
+    let days = days_from_civil(year, month, day);
+    let secs = days * 86400 + hour * 3600 + min * 60 + sec - tz_offset_secs;
+    Some(secs as f64 + frac)
+}
+
+/// Find the first 8-4-4-4-12 UUID substring inside `name`.
+pub fn find_uuid(name: &str) -> Option<&str> {
+    let b = name.as_bytes();
+    if b.len() < 36 {
+        return None;
+    }
+    for i in 0..=b.len() - 36 {
+        let sub = &b[i..i + 36];
+        if sub[8] == b'-'
+            && sub[13] == b'-'
+            && sub[18] == b'-'
+            && sub[23] == b'-'
+            && sub[0..8].iter().all(u8::is_ascii_hexdigit)
+            && sub[9..13].iter().all(u8::is_ascii_hexdigit)
+            && sub[14..18].iter().all(u8::is_ascii_hexdigit)
+            && sub[19..23].iter().all(u8::is_ascii_hexdigit)
+            && sub[24..36].iter().all(u8::is_ascii_hexdigit)
+        {
+            return std::str::from_utf8(sub).ok();
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_project_dir_matches_python() {
+        assert_eq!(
+            decode_project_dir_name("-home-hunt--openclaw-workspace"),
+            "/home/hunt/openclaw/workspace"
+        );
+        assert_eq!(
+            decode_project_dir_name("C--Users-hunt-work-proj"),
+            "C:/Users/hunt/work/proj"
+        );
+        assert_eq!(
+            decode_project_dir_name("--C--Users-hunt-work-proj--"),
+            "C:/Users/hunt/work/proj"
+        );
+        assert_eq!(decode_project_dir_name("plain"), "plain");
+    }
+
+    #[test]
+    fn unwrap_helpers_work() {
+        let msg = "Conversation info: ⟦openclaw:ctx⟧ ```json {\"chat_id\":\"stepfun:1\"} ``` 哈哈";
+        assert_eq!(unwrap_openclaw_ctx(msg), "哈哈");
+        assert_eq!(
+            unwrap_openclaw_ctx("Conversation info: ⟦openclaw:ctx⟧ ```json {\"a\":1}"),
+            ""
+        );
+
+        let wb = "<system-reminder data-role=\"user-context\">ctx</system-reminder>\n<user_query>排查报错</user_query>";
+        assert_eq!(unwrap_user_query(wb), "排查报错");
+    }
+
+    #[test]
+    fn iso_ts_and_uuid() {
+        let ts = parse_iso_ts("2026-09-27T03:20:47.723Z").unwrap();
+        assert!((ts - 1790479247.723).abs() < 0.01);
+        let ts_off = parse_iso_ts("2026-09-27T11:20:47+08:00").unwrap();
+        assert!((ts_off - 1790479247.0).abs() < 0.01);
+
+        assert_eq!(
+            find_uuid("rollout-2026-01-01-327e2ad9-210f-48cd-b123-0123456789ab.jsonl"),
+            Some("327e2ad9-210f-48cd-b123-0123456789ab")
+        );
+    }
+
+    #[test]
+    fn windows_path_equivalence() {
+        assert!(same_path(Some("C:\\Work\\Proj\\"), Some("c:/work/proj")));
+    }
+
+    #[test]
+    fn injected_and_trivial_checks() {
+        assert!(is_trivial_title("好的"));
+        assert!(is_trivial_title("Yes!"));
+        assert!(!is_trivial_title("fix bug"));
+        assert!(is_injected_or_pasted(
+            "<task-notification>done</task-notification>"
+        ));
+        assert!(is_injected_or_pasted("(hunt@nuc)-[~]\n$ ls -la"));
+        assert!(is_injected_or_pasted("npm warn allow-scripts"));
+        assert!(is_seed_restatement("Continue codex session 01a0a7e1"));
+        assert!(title_says_nothing("https://example.com/foo"));
+        assert!(title_says_nothing(
+            "2026-02-06 17:36:29.646 4759-4759 D tag: hi"
+        ));
+    }
+}

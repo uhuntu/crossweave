@@ -10,3 +10,8 @@ path = "src/main.rs"
 
 [dependencies]
 cw-core = { path = "../cw-core" }
+
+[dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1.0"
+zstd = "0.13"
