@@ -1581,7 +1581,7 @@ pub fn project_context(
     Some((project, notes.len(), rendered))
 }
 
-fn unsorted_home_notes(vault: &Path) -> Vec<(PathBuf, HashMap<String, Value>, String)> {
+pub fn unsorted_home_notes(vault: &Path) -> Vec<(PathBuf, HashMap<String, Value>, String)> {
     let mut out = Vec::new();
     let folder = vault.join(HOME_PROJECT);
     for path in sorted_md_files(&folder) {

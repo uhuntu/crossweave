@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 
 use crate::cache::{listing_age_warning, read_list_cache};
 use crate::common::{same_path, StorePaths, TOOLS};
+use crate::machines::resume_remote;
 use crate::stores::{agy, codex, resolve_tool, session_cwd};
 use crate::zcode::{
     zcode_cli_on_path, zcode_remember_tui_missing, zcode_stderr_says_no_tui,
@@ -213,7 +214,18 @@ pub fn cmd_resume(paths: &StorePaths, args: &[String]) -> ResumeAction {
                     return ResumeAction::Done(1);
                 }
             }
-            if entry.machine.is_some() || entry.extra_home.is_some() {
+            if let Some(ref machine) = entry.machine {
+                let rc = resume_remote(
+                    machine,
+                    entry.ssh.as_deref(),
+                    &entry.tool,
+                    &entry.id,
+                    rest,
+                    forced_cwd.as_deref(),
+                );
+                return ResumeAction::Done(rc);
+            }
+            if entry.extra_home.is_some() {
                 return ResumeAction::DelegateToPython;
             }
             let mut forwarded_extra = rest;

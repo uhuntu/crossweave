@@ -1,5 +1,6 @@
 pub mod alias;
 pub mod ask;
+pub mod autoexport;
 pub mod cache;
 pub mod cli;
 pub mod color;
@@ -10,6 +11,7 @@ pub mod exporter;
 pub mod lint;
 pub mod list;
 pub mod llmwiki;
+pub mod machines;
 pub mod model;
 pub mod note;
 pub mod rename;

@@ -1398,6 +1398,50 @@ pub fn local_cal_from_epoch(secs: f64) -> Option<LocalCal> {
     })
 }
 
+pub fn epoch_to_utc_cal(whole: i64) -> LocalCal {
+    let days = whole.div_euclid(86400);
+    let rem = whole.rem_euclid(86400);
+    let (y, m, d) = civil_from_days_utc(days);
+    LocalCal {
+        year: y as i32,
+        month: m,
+        day: d,
+        hour: (rem / 3600) as u32,
+        min: ((rem % 3600) / 60) as u32,
+        sec: (rem % 60) as u32,
+    }
+}
+
+pub fn local_iso_seconds_now() -> String {
+    let secs = now_epoch_secs().floor() as i64;
+    #[cfg(unix)]
+    unsafe {
+        let tt = secs as libc::time_t;
+        let mut tm: libc::tm = std::mem::zeroed();
+        if !libc::localtime_r(&tt, &mut tm).is_null() {
+            let off = tm.tm_gmtoff;
+            let sign = if off < 0 { '-' } else { '+' };
+            let abs_off = off.abs();
+            let oh = abs_off / 3600;
+            let om = (abs_off % 3600) / 60;
+            return format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{sign}{oh:02}:{om:02}",
+                tm.tm_year + 1900,
+                tm.tm_mon + 1,
+                tm.tm_mday,
+                tm.tm_hour,
+                tm.tm_min,
+                tm.tm_sec.clamp(0, 59)
+            );
+        }
+    }
+    let c = epoch_to_utc_cal(secs);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00",
+        c.year, c.month, c.day, c.hour, c.min, c.sec
+    )
+}
+
 pub fn local_cal_now() -> LocalCal {
     local_cal_from_epoch(now_epoch_secs()).unwrap_or(LocalCal {
         year: 1970,

@@ -5,20 +5,29 @@ use std::process::{Command, ExitCode};
 
 use cw_core::alias::cmd_alias;
 use cw_core::ask::cmd_ask;
+use cw_core::autoexport;
+use cw_core::cache::read_list_cache;
 use cw_core::color::ColorConfig;
-use cw_core::common::{now_epoch_secs, read_json, StorePaths};
+use cw_core::common::{now_epoch_secs, same_path, StorePaths};
 use cw_core::delete::cmd_delete;
 use cw_core::doctor::cmd_doctor;
+use cw_core::exporter::cmd_export;
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
-use cw_core::note::{cmd_context, cmd_note};
+use cw_core::llmwiki;
+use cw_core::machines::cmd_machines;
+use cw_core::model::ResolvedRow;
+use cw_core::note::{self, cmd_context, cmd_note, CONTEXT_LIMIT};
 use cw_core::rename::cmd_rename;
+use cw_core::render::py_repr;
 use cw_core::resume::{cmd_resume, ResumeAction};
 use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
 use cw_core::stats::cmd_stats;
-use cw_core::stores::resolve_any_id;
+use cw_core::stores::{resolve_any_id, without_inherited_mark};
 use cw_core::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
+
+const TOPIC_HINT_MIN: usize = 3;
 
 fn is_ascii_digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
@@ -51,33 +60,41 @@ fn main() -> ExitCode {
 
     let paths = StorePaths::from_env();
 
+    if argv.first().map(String::as_str) == Some(autoexport::INTERNAL_CMD)
+        && env::var_os(autoexport::CHILD_ENV).is_some_and(|v| !v.is_empty())
+    {
+        return ExitCode::from(autoexport::run(&paths) as u8);
+    }
+
     if argv.is_empty() {
         let limit = default_list_limit();
         let list_argv = vec!["--limit".to_string(), limit];
-        return handle_list(&paths, &list_argv, argv);
+        return handle_list(&paths, &list_argv);
     }
 
     let (first, rest) = (&argv[0], &argv[1..]);
 
     match first.as_str() {
-        "sessions" => return handle_list(&paths, rest, argv),
+        "sessions" => return handle_list(&paths, rest),
         "--home" => {
             let mut full = vec!["--limit".to_string(), default_list_limit()];
             full.extend(argv.iter().cloned());
-            return handle_list(&paths, &full, argv);
+            return handle_list(&paths, &full);
         }
         "full" => {
             let mut full = vec!["--limit".to_string(), "all".to_string()];
             full.extend(rest.iter().cloned());
-            return handle_list(&paths, &full, argv);
+            return handle_list(&paths, &full);
         }
         "search" => return ExitCode::from(cmd_search(&paths, rest) as u8),
         "show" => return ExitCode::from(cmd_show(&paths, rest) as u8),
+        "export" => return ExitCode::from(cmd_export(&paths, rest) as u8),
         "stats" => return ExitCode::from(cmd_stats(&paths, rest) as u8),
         "doctor" => return ExitCode::from(cmd_doctor(&paths, rest) as u8),
         "delete" => return ExitCode::from(cmd_delete(&paths, rest) as u8),
         "rename" => return ExitCode::from(cmd_rename(&paths, rest) as u8),
         "alias" => return ExitCode::from(cmd_alias(&paths, rest) as u8),
+        "machines" => return ExitCode::from(cmd_machines(&paths, rest) as u8),
         "note" => return ExitCode::from(cmd_note(&paths, rest) as u8),
         "context" => return ExitCode::from(cmd_context(&paths, rest) as u8),
         "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
@@ -148,39 +165,112 @@ fn main() -> ExitCode {
         }
     }
 
-    if cli::is_tool(first) {
-        let (cleaned, no_context) = cli::strip_no_context(rest);
-        let cw_context_env = env::var("CW_CONTEXT").ok();
-        let needs_context =
-            !no_context && cli::wants_context(first, &cleaned, cw_context_env.as_deref());
-        let starts_session = cli::starts_session(first, &cleaned);
-        let force_native = env::var("CW_RUST_EXEC")
-            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
-            .unwrap_or(false);
-
-        if force_native || (!needs_context && !starts_session) {
-            match cli::build_command(first, &cleaned) {
-                Ok(cmd) => return exec_or_die(&cmd),
-                Err(err) => {
-                    eprintln!("cw: {err}");
-                    return ExitCode::from(1);
-                }
-            }
-        }
-        return delegate_to_python(argv);
-    }
-
-    // Unknown tool / non-matching id-like arg: mirror Python's build_command UsageError.
-    match cli::build_command(first, rest) {
-        Ok(cmd) => exec_or_die(&cmd),
+    let (cleaned, no_context) = cli::strip_no_context(rest);
+    let mut cmd = match cli::build_command(first, &cleaned) {
+        Ok(cmd) => cmd,
         Err(err) => {
             eprintln!("cw: {err}");
-            ExitCode::from(1)
+            return ExitCode::from(1);
         }
+    };
+
+    let cw_context_env = env::var("CW_CONTEXT").ok();
+    if !no_context && cli::wants_context(first, &cleaned, cw_context_env.as_deref()) {
+        cmd = attach_context(&paths, first, cmd);
+    }
+    if cli::starts_session(first, &cleaned) {
+        steer_hint(&paths, cw_context_env.as_deref());
+        autoexport::maybe_start(&paths);
+    }
+    exec_or_die(&cmd)
+}
+
+fn attach_context(paths: &StorePaths, tool: &str, cmd: Vec<String>) -> Vec<String> {
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let got = note::project_context(paths, &cwd, CONTEXT_LIMIT);
+    let wiki = llmwiki::project_wiki_context(paths, &cwd, None, None, false);
+    if got.is_none() && wiki.is_none() {
+        return cmd;
+    }
+    let mut what: Vec<String> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
+    if let Some((project, count, text)) = got {
+        let plural = if count != 1 { "s" } else { "" };
+        what.push(format!("{count} note{plural} from {project}"));
+        texts.push(text);
+    }
+    if let Some((count, text)) = wiki {
+        let plural = if count != 1 { "s" } else { "" };
+        what.push(format!("{count} LLM Wiki page{plural}"));
+        texts.push(text);
+    }
+    eprintln!(
+        "cw: {} attached as background (--no-context skips, CW_CONTEXT=off for good)",
+        what.join(" and ")
+    );
+
+    let joined = texts.join("\n");
+    let context_args: Vec<String> = match tool {
+        "claude" | "step" | "pi" => vec!["--append-system-prompt".to_string(), joined],
+        "codex" => vec![
+            "-c".to_string(),
+            format!(
+                "developer_instructions={}",
+                cw_core::note::py_json_str(&joined)
+            ),
+        ],
+        _ => Vec::new(),
+    };
+    let mut out = Vec::with_capacity(cmd.len() + context_args.len());
+    if let Some((head, tail)) = cmd.split_first() {
+        out.push(head.clone());
+        out.extend(context_args);
+        out.extend(tail.iter().cloned());
+    }
+    out
+}
+
+fn steer_hint(paths: &StorePaths, cw_context_env: Option<&str>) {
+    if let Some(raw) = cw_context_env {
+        let low = raw.trim().to_ascii_lowercase();
+        if matches!(low.as_str(), "0" | "off" | "no" | "false") {
+            return;
+        }
+    }
+    let here = env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut printed = 0usize;
+    for (idx, entry) in read_list_cache(&paths.list_cache_file).iter().enumerate() {
+        let n = idx + 1;
+        let members_len = entry.topic_members.as_ref().map(|m| m.len()).unwrap_or(0);
+        if entry.machine.is_some() || entry.cwd.is_none() || members_len < TOPIC_HINT_MIN {
+            continue;
+        }
+        if !same_path(entry.cwd.as_deref(), Some(&here)) {
+            continue;
+        }
+        if printed >= 2 {
+            break;
+        }
+        printed += 1;
+        let name = without_inherited_mark(entry.title.as_deref().unwrap_or(""));
+        let when = entry
+            .when
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(|w| format!(", newest {w}"))
+            .unwrap_or_default();
+        let short = ResolvedRow::short_id_for(&entry.id);
+        eprintln!(
+            "cw: {members_len} sessions here continue {}{when} -- continue: `cw resume {} {short}`; distill: `cw note {n}`",
+            py_repr(name),
+            entry.tool
+        );
     }
 }
 
-fn handle_list(paths: &StorePaths, list_argv: &[String], orig_argv: &[String]) -> ExitCode {
+fn handle_list(paths: &StorePaths, list_argv: &[String]) -> ExitCode {
     let parsed = match parse_list_args(list_argv) {
         Ok(p) => p,
         Err(msg) => {
@@ -188,9 +278,6 @@ fn handle_list(paths: &StorePaths, list_argv: &[String], orig_argv: &[String]) -
             return ExitCode::from(1);
         }
     };
-    if parsed.with_machines || paths.machines_dir.is_dir() {
-        return delegate_to_python(orig_argv);
-    }
 
     let color = ColorConfig::from_env();
     let now = now_epoch_secs();
@@ -204,84 +291,8 @@ fn handle_list(paths: &StorePaths, list_argv: &[String], orig_argv: &[String]) -
     }
     let _ = stdout.flush();
 
-    maybe_trigger_autoexport(paths, now);
+    autoexport::maybe_start(paths);
     ExitCode::SUCCESS
-}
-
-fn env_is_off(name: &str) -> bool {
-    env::var(name)
-        .map(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "0" | "off" | "no" | "false"
-            )
-        })
-        .unwrap_or(false)
-}
-
-fn should_trigger_autoexport(paths: &StorePaths, now: f64) -> bool {
-    if env::var_os("CW_AUTO_CHILD").is_some_and(|v| !v.is_empty()) {
-        return false;
-    }
-    if env_is_off("CW_AUTO") {
-        return false;
-    }
-    let has_wiki = !env_is_off("CW_LLM_WIKI_EXPORT")
-        && env::var_os("CW_LLM_WIKI")
-            .filter(|v| !v.is_empty())
-            .is_some_and(|p| Path::new(&p).is_dir());
-    if paths.vault_dir.is_none() && !has_wiki {
-        return false;
-    }
-
-    // If CW_AUTO has a custom span (not empty / default), let Python parse it cleanly.
-    if let Ok(raw) = env::var("CW_AUTO") {
-        let t = raw.trim().to_ascii_lowercase();
-        if !t.is_empty() && t != "1d" {
-            return true;
-        }
-    }
-
-    let Some(state_dir) = paths.handoff_dir.parent() else {
-        return false;
-    };
-    let daily_path = state_dir.join("daily.json");
-    let Some(val) = read_json(&daily_path) else {
-        return true;
-    };
-    let Some(mine) = val.get("daily").and_then(|v| v.as_object()) else {
-        return true;
-    };
-    let failed = mine.get("result").and_then(|v| v.as_str()) == Some("failed");
-    let notified = mine
-        .get("notified")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    if failed && !notified {
-        return true;
-    }
-    let started = mine.get("started").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let finished = mine.get("finished").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    if started > finished && now - started < 3600.0 {
-        return false;
-    }
-    let wait = if failed { 3600.0 } else { 86400.0 };
-    now - started >= wait
-}
-
-fn maybe_trigger_autoexport(paths: &StorePaths, now: f64) -> bool {
-    if !should_trigger_autoexport(paths, now) {
-        return false;
-    }
-    let py = python_bin();
-    configure_pythonpath();
-    let _ = Command::new(py)
-        .args([
-            "-c",
-            "from crossweave import autoexport; autoexport.maybe_start()",
-        ])
-        .status();
-    true
 }
 
 fn exec_or_die(cmd: &[String]) -> ExitCode {

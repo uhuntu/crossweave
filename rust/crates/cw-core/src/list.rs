@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::io::Write;
 use std::path::Path;
@@ -6,6 +6,10 @@ use std::path::Path;
 use crate::cache::write_list_cache;
 use crate::color::ColorConfig;
 use crate::common::{relative_time, same_path, StorePaths, TOOLS};
+use crate::machines::{
+    pull_remote_indexes, read_remote_indexes, remembered_indexes, remote_sessions, write_own_index,
+    RemoteSession,
+};
 use crate::model::{list_cache_entry, LightRecord, ListCacheEntry, ResolvedRow};
 use crate::render::{py_repr, render_rows, RenderOptions};
 use crate::stores::{
@@ -158,8 +162,19 @@ pub fn run_list<W: Write>(
     now: f64,
 ) -> std::io::Result<()> {
     let eff_paths = paths.with_extra_home(parsed.home_filter.as_deref());
-    let mut light =
-        gather_light_records(&eff_paths, parsed.tool_filter.as_deref(), parsed.show_all);
+    let publish = eff_paths.machines_dir.is_dir();
+    let mut light = gather_light_records(
+        &eff_paths,
+        if publish {
+            None
+        } else {
+            parsed.tool_filter.as_deref()
+        },
+        parsed.show_all,
+    );
+    if publish {
+        write_own_index(&eff_paths, &light);
+    }
 
     if let Some(ref tf) = parsed.tool_filter {
         light.retain(|r| &r.tool == tf);
@@ -259,7 +274,40 @@ pub fn run_list<W: Write>(
         }
     }
 
-    if rows.is_empty() {
+    let mut remotes: Vec<RemoteSession> = Vec::new();
+    if parsed.with_machines {
+        let mut indexes = read_remote_indexes(&eff_paths, now);
+        if !parsed.machine_targets.is_empty() {
+            let empty = HashSet::new();
+            indexes.extend(pull_remote_indexes(
+                &eff_paths,
+                &parsed.machine_targets,
+                15,
+                "cw sessions",
+                &empty,
+            ));
+        } else {
+            let skip: HashSet<String> = indexes.iter().map(|i| i.machine.clone()).collect();
+            indexes.extend(remembered_indexes(&eff_paths, "cw sessions", &skip));
+        }
+        if !indexes.is_empty() {
+            let local_keys: HashSet<(String, String)> = light
+                .iter()
+                .map(|r| (r.tool.clone(), r.id.clone()))
+                .collect();
+            remotes = remote_sessions(&indexes, &local_keys);
+        }
+    }
+
+    let mut hidden_remote = 0usize;
+    if let Some(lim) = parsed.limit {
+        if remotes.len() > lim {
+            hidden_remote = remotes.len() - lim;
+            remotes.truncate(lim);
+        }
+    }
+
+    if rows.is_empty() && remotes.is_empty() {
         let empty_opts = RenderOptions {
             paths: &eff_paths,
             sources: Some(&sources),
@@ -280,7 +328,7 @@ pub fn run_list<W: Write>(
         return Ok(());
     }
 
-    let cache_entries: Vec<ListCacheEntry> = rows
+    let mut cache_entries: Vec<ListCacheEntry> = rows
         .iter()
         .map(|r| {
             let mems = folded.get(&r.full_id).map(Vec::as_slice);
@@ -290,17 +338,78 @@ pub fn run_list<W: Write>(
             list_cache_entry(r, mems, eh)
         })
         .collect();
+    for s in &remotes {
+        cache_entries.push(ListCacheEntry {
+            tool: s.tool.clone(),
+            id: s.id.clone(),
+            cwd: None,
+            title: None,
+            when: None,
+            extra_home: None,
+            topic_members: None,
+            machine: Some(s.machine.clone()),
+            ssh: s.ssh.clone(),
+        });
+    }
     write_list_cache(&eff_paths.list_cache_file, &cache_entries);
 
-    let opts = RenderOptions {
-        paths: &eff_paths,
-        sources: Some(&sources),
-        folded: Some(&folded),
-        start: 1,
-        notes: None,
-        full_notes: false,
-        notes_label: "WHY",
-        color,
-    };
-    render_rows(out, &rows, &opts)
+    if !rows.is_empty() {
+        let opts = RenderOptions {
+            paths: &eff_paths,
+            sources: Some(&sources),
+            folded: Some(&folded),
+            start: 1,
+            notes: None,
+            full_notes: false,
+            notes_label: "WHY",
+            color,
+        };
+        render_rows(out, &rows, &opts)?;
+    }
+
+    if !remotes.is_empty() {
+        if !rows.is_empty() {
+            writeln!(out)?;
+        }
+        writeln!(out, "on other machines:")?;
+        let remote_rows: Vec<ResolvedRow> = remotes
+            .iter()
+            .map(|s| ResolvedRow {
+                tool: s.tool.clone(),
+                full_id: s.id.clone(),
+                when: relative_time(s.ts, now),
+                short_id: ResolvedRow::short_id_for(&s.id),
+                cwd: s.cwd.clone(),
+                title: s.title.clone(),
+            })
+            .collect();
+        let remote_notes: HashMap<(String, String), String> = remotes
+            .iter()
+            .map(|s| ((s.tool.clone(), s.id.clone()), s.machine.clone()))
+            .collect();
+        let r_opts = RenderOptions {
+            paths: &eff_paths,
+            sources: None,
+            folded: None,
+            start: rows.len() + 1,
+            notes: Some(&remote_notes),
+            full_notes: false,
+            notes_label: "MACHINE",
+            color,
+        };
+        render_rows(out, &remote_rows, &r_opts)?;
+        if hidden_remote > 0 {
+            let noun = if hidden_remote == 1 {
+                "session"
+            } else {
+                "sessions"
+            };
+            writeln!(
+                out,
+                "... and {hidden_remote} more remote {noun} not shown -- `cw sessions --machines --limit all` lists every one."
+            )?;
+        }
+    }
+
+    Ok(())
 }
