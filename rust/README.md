@@ -34,7 +34,7 @@ Both `cargo clippy` and `cargo test` run automatically in GitHub Actions via `.g
 | Stage 4A | `382f070` | `note`, `context`, `wiki`, `lint`, `ask`, LLM Wiki index & local API client | `note.rs`, `llmwiki.rs`, `vault_index.rs`, `wiki.rs`, `lint.rs`, `ask.rs` |
 | Stage 4B | `6cbd26f` | `export`, background `autoexport`, `machines` SSH/merge/update, launch hooks (`attach_context`, `steer_hint`) | `exporter.rs`, `autoexport.rs`, `machines.rs` |
 | Stage 5A | `38f3204` | `chat`, `herdr`, `update`, `codexpkg` standalone updater | `chat.rs`, `herdr.rs`, `update.rs`, `codexpkg.rs` |
-| Stage 5B | (working tree) | Native `cw mcp` Streamable HTTP server, OAuth 2.1 PKCE, filesystem & session tools | `mcp_server.rs`, `mcp_auth.rs`, `mcp_tools.rs` |
+| Stage 5B | `3e0795b` | Native `cw mcp` Streamable HTTP server, OAuth 2.1 PKCE, filesystem & session tools | `mcp_server.rs`, `mcp_auth.rs`, `mcp_tools.rs` |
 
 ### Python Fallback Boundary
 
