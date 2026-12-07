@@ -483,9 +483,9 @@ fn handle_jsonrpc(msg: &Value, state: &McpState) -> Option<Value> {
                 "Crossweave Read-Only MCP"
             };
             let instructions = if state.allow_write {
-                "Workspace and crossweave session history server. Use list_dir/search_text/read_file to inspect files, edit_file for controlled in-place edits inside the root directory, and list_sessions/read_session for past agent conversations."
+                "Workspace and crossweave session history server. Use list_dir/search_text/read_file and git_status/git_diff to inspect files, edit_file and git_commit/git_push for controlled in-place edits and commits inside the root directory, and list_sessions/read_session for past agent conversations."
             } else {
-                "Read-only workspace and crossweave session history server. Use list_dir/search_text/read_file for files, and list_sessions/read_session for past agent conversations."
+                "Read-only workspace and crossweave session history server. Use list_dir/search_text/read_file and git_status/git_diff for files, and list_sessions/read_session for past agent conversations."
             };
             Some(json!({
                 "jsonrpc": "2.0",
@@ -600,6 +600,30 @@ fn build_tool_list(state: &McpState) -> Vec<Value> {
             },
             "annotations": read_only_annotations()
         }),
+        json!({
+            "name": "git_status",
+            "description": "Show branch and working tree status (git status --short --branch) for a Git repository inside the allowed root.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_path": { "type": "string", "default": "." }
+                }
+            },
+            "annotations": read_only_annotations()
+        }),
+        json!({
+            "name": "git_diff",
+            "description": "Show working tree or staged Git diff for a repository or file inside the allowed root.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_path": { "type": "string", "default": "." },
+                    "path": { "type": ["string", "null"], "default": null },
+                    "staged": { "type": "boolean", "default": false }
+                }
+            },
+            "annotations": read_only_annotations()
+        }),
     ];
 
     if state.enable_sessions {
@@ -649,6 +673,37 @@ fn build_tool_list(state: &McpState) -> Vec<Value> {
             },
             "annotations": write_annotations()
         }));
+        tools.push(json!({
+            "name": "git_commit",
+            "description": "Stage explicit file paths and create a Git commit inside a repository within the allowed root.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_path": { "type": "string", "default": "." },
+                    "paths": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1
+                    },
+                    "message": { "type": "string" }
+                },
+                "required": ["paths", "message"]
+            },
+            "annotations": write_annotations()
+        }));
+        tools.push(json!({
+            "name": "git_push",
+            "description": "Push local commits (non-force) to a remote branch for a Git repository inside the allowed root.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_path": { "type": "string", "default": "." },
+                    "remote": { "type": ["string", "null"], "default": null },
+                    "branch": { "type": ["string", "null"], "default": null }
+                }
+            },
+            "annotations": write_annotations()
+        }));
     }
 
     tools
@@ -681,6 +736,25 @@ fn call_tool(name: &str, args: &Value, state: &McpState) -> Result<String, Strin
                 .and_then(|v| v.as_i64())
                 .unwrap_or(50);
             mcp_tools::search_text(&state.root_real, pattern, path, max_results)
+        }
+        "git_status" => {
+            let repo_path = args
+                .get("repo_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            mcp_tools::git_status(&state.root_real, repo_path)
+        }
+        "git_diff" => {
+            let repo_path = args
+                .get("repo_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let path = args.get("path").and_then(|v| v.as_str());
+            let staged = args
+                .get("staged")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            mcp_tools::git_diff(&state.root_real, repo_path, path, staged)
         }
         "list_sessions" if state.enable_sessions => {
             let tool = args.get("tool").and_then(|v| v.as_str());
@@ -720,6 +794,37 @@ fn call_tool(name: &str, args: &Value, state: &McpState) -> Result<String, Strin
                 .ok_or_else(|| "Missing required parameter: new_text".to_string())?;
             mcp_tools::edit_file(&state.root_real, path, old_text, new_text)
         }
+        "git_commit" if state.allow_write => {
+            let repo_path = args
+                .get("repo_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let message = args
+                .get("message")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: message".to_string())?;
+            let paths_val = args
+                .get("paths")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| "Missing required parameter: paths".to_string())?;
+            let mut paths = Vec::with_capacity(paths_val.len());
+            for item in paths_val {
+                let s = item
+                    .as_str()
+                    .ok_or_else(|| "Each item in paths must be a string".to_string())?;
+                paths.push(s.to_string());
+            }
+            mcp_tools::git_commit(&state.root_real, repo_path, &paths, message)
+        }
+        "git_push" if state.allow_write => {
+            let repo_path = args
+                .get("repo_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let remote = args.get("remote").and_then(|v| v.as_str());
+            let branch = args.get("branch").and_then(|v| v.as_str());
+            mcp_tools::git_push(&state.root_real, repo_path, remote, branch)
+        }
         _ => Err(format!("Unknown tool: {name}")),
     }
 }
@@ -747,7 +852,7 @@ options:
   --bearer BEARER       Optional static Bearer token for local/CLI testing
   --no-auth             Disable OAuth (ONLY for local trusted testing)
   --no-sessions         Disable crossweave session history tools (expose only --root files)
-  --allow-write         Enable controlled edit_file tool inside --root (default: disabled)"
+  --allow-write         Enable controlled edit_file and git_commit/git_push tools inside --root (default: disabled)"
     );
 }
 
@@ -870,7 +975,7 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
         if no_sessions { "disabled" } else { "enabled" }
     );
     println!(
-        "Write tool (edit_file): {}",
+        "Write tools (edit_file, git_commit, git_push): {}",
         if allow_write { "ENABLED" } else { "disabled" }
     );
     println!("Public issuer URL: {effective_public}");

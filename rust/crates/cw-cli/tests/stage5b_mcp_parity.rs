@@ -305,6 +305,10 @@ fn mcp_end_to_end_oauth_pkce_and_jsonrpc() {
         .collect();
     assert!(tool_names.contains(&"read_file"));
     assert!(tool_names.contains(&"edit_file"));
+    assert!(tool_names.contains(&"git_status"));
+    assert!(tool_names.contains(&"git_diff"));
+    assert!(tool_names.contains(&"git_commit"));
+    assert!(tool_names.contains(&"git_push"));
     assert!(tool_names.contains(&"list_sessions"));
 
     let call_resp = send_http(
@@ -346,4 +350,100 @@ fn mcp_cli_help_runs_natively_without_python() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("usage: cw mcp"));
     assert!(stdout.contains("--allow-write"));
+}
+
+#[test]
+fn mcp_git_tools_end_to_end_and_guards() {
+    let tmp = temp_dir("git");
+    let root = tmp.join("ws");
+    let remote = tmp.join("origin.git");
+    let outside = tmp.join("outside_repo");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&remote).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+
+    // Bare remote repository
+    assert!(Command::new("git")
+        .args(["init", "--bare"])
+        .current_dir(&remote)
+        .output()
+        .unwrap()
+        .status
+        .success());
+
+    // Local repository inside workspace root
+    let repo = root.join("proj");
+    fs::create_dir_all(&repo).unwrap();
+    for args in [
+        vec!["init", "-b", "main"],
+        vec!["config", "user.name", "Tester"],
+        vec!["config", "user.email", "tester@example.com"],
+        vec!["remote", "add", "origin", remote.to_str().unwrap()],
+    ] {
+        assert!(Command::new("git")
+            .args(&args)
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+
+    fs::write(repo.join("README.md"), "hello\n").unwrap();
+    fs::write(repo.join(".env"), "SECRET=1\n").unwrap();
+
+    let status_before = mcp_tools::git_status(&root, "proj").unwrap();
+    assert!(status_before.contains("README.md"));
+
+    // Security guards: refuse sensitive files, empty paths, '.', escape paths, and flag-like refs
+    assert!(mcp_tools::git_commit(&root, "proj", &[], "empty").is_err());
+    assert!(mcp_tools::git_commit(&root, "proj", &[".".to_string()], "dot").is_err());
+    assert!(mcp_tools::git_commit(&root, "proj", &[".env".to_string()], "env").is_err());
+    assert!(mcp_tools::git_commit(&root, "proj", &["../outside".to_string()], "esc").is_err());
+    assert!(mcp_tools::git_push(&root, "proj", Some("--delete"), Some("main")).is_err());
+    assert!(mcp_tools::git_push(&root, "proj", Some("origin"), Some("--force")).is_err());
+
+    // Outside git repo must be rejected even if reached via symlink
+    assert!(Command::new("git")
+        .args(["init", "-b", "main"])
+        .current_dir(&outside)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, root.join("escape_repo")).unwrap();
+        assert!(mcp_tools::git_status(&root, "escape_repo").is_err());
+    }
+
+    // Valid commit and push flow
+    let commit_out =
+        mcp_tools::git_commit(&root, "proj", &["README.md".to_string()], "feat: init").unwrap();
+    assert!(commit_out.contains("feat: init"));
+
+    mcp_tools::edit_file(&root, "proj/README.md", "hello", "hello world").unwrap();
+    let diff_out = mcp_tools::git_diff(&root, "proj", Some("README.md"), false).unwrap();
+    assert!(diff_out.contains("-hello"));
+    assert!(diff_out.contains("+hello world"));
+
+    mcp_tools::git_commit(
+        &root,
+        "proj",
+        &["README.md".to_string()],
+        "chore: update readme",
+    )
+    .unwrap();
+    mcp_tools::git_push(&root, "proj", Some("origin"), Some("main")).unwrap();
+
+    // Verify commit reached bare remote
+    let log_out = Command::new("git")
+        .args(["log", "--oneline", "main"])
+        .current_dir(&remote)
+        .output()
+        .unwrap();
+    let log_str = String::from_utf8_lossy(&log_out.stdout);
+    assert!(log_str.contains("chore: update readme"));
+
+    let _ = fs::remove_dir_all(&tmp);
 }

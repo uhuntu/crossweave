@@ -1,11 +1,14 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use regex::Regex;
 
 use crate::common::{StorePaths, TOOLS};
 use crate::search;
 use crate::stores;
+
+pub const MAX_GIT_OUTPUT_BYTES: usize = 64 * 1024;
 
 pub const IGNORED_DIRS: &[&str] = &[
     ".git",
@@ -508,4 +511,279 @@ pub fn edit_file(root: &Path, path: &str, old_text: &str, new_text: &str) -> Res
     fs::write(&target, updated.as_bytes())
         .map_err(|e| format!("Failed to write {path}: {e}"))?;
     Ok(format!("Updated {path} (replaced 1 occurrence)"))
+}
+
+fn contains_git_component(path: &Path) -> bool {
+    path.components()
+        .any(|c| matches!(c, Component::Normal(s) if s == ".git"))
+}
+
+fn truncate_git_output(text: String) -> String {
+    if text.len() <= MAX_GIT_OUTPUT_BYTES {
+        return text;
+    }
+    let mut end = MAX_GIT_OUTPUT_BYTES;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = text[..end].to_string();
+    out.push_str("\n... (output truncated at 64 KiB)");
+    out
+}
+
+fn run_git_cmd(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|e| format!("Failed to execute git: {e}"))?;
+
+    let stdout = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+    if !out.status.success() {
+        let detail = if !stderr.is_empty() && !stdout.is_empty() {
+            format!("{stderr}\n{stdout}")
+        } else if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("exit status {}", out.status)
+        };
+        return Err(format!("git {} failed: {detail}", args.first().copied().unwrap_or("")));
+    }
+    let combined = if stdout.is_empty() {
+        stderr
+    } else if stderr.is_empty() {
+        stdout
+    } else {
+        format!("{stdout}\n{stderr}")
+    };
+    Ok(truncate_git_output(combined))
+}
+
+fn resolve_git_repo(root: &Path, repo_path: &str) -> Result<PathBuf, String> {
+    let root_real = fs::canonicalize(root)
+        .map_err(|e| format!("Failed to resolve root {}: {e}", root.display()))?;
+    let rel = if repo_path.trim().is_empty() {
+        "."
+    } else {
+        repo_path.trim()
+    };
+    let target = resolve_safe_path(&root_real, rel)?;
+    if contains_git_component(&target) {
+        return Err("Access denied: .git internals are forbidden".to_string());
+    }
+    let dir = if target.is_dir() {
+        target
+    } else if target.is_file() {
+        target
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| format!("Invalid repository path: {repo_path}"))?
+    } else {
+        return Err(format!("Repository path not found: {repo_path}"));
+    };
+
+    let top_raw = run_git_cmd(&dir, &["rev-parse", "--show-toplevel"])?;
+    let top_real = fs::canonicalize(top_raw.trim())
+        .map_err(|e| format!("Failed to resolve git toplevel: {e}"))?;
+    if !top_real.starts_with(&root_real) {
+        return Err(format!(
+            "Access denied: git repository root escapes allowed root ({repo_path})"
+        ));
+    }
+    if contains_git_component(&top_real) {
+        return Err("Access denied: .git internals are forbidden".to_string());
+    }
+    Ok(top_real)
+}
+
+fn resolve_repo_file_arg(root_real: &Path, repo_root: &Path, user_path: &str) -> Result<String, String> {
+    let trimmed = user_path.trim();
+    if trimmed.is_empty() {
+        return Err("Path must not be empty".to_string());
+    }
+    if trimmed.starts_with('-') {
+        return Err(format!("Invalid path argument: {user_path}"));
+    }
+    // Try relative to repo_root first, then relative to workspace root_real.
+    let rel_to_repo_candidate = repo_root.join(trimmed);
+    let candidate = if let Ok(c) = fs::canonicalize(&rel_to_repo_candidate) {
+        if !c.starts_with(root_real) {
+            return Err(format!(
+                "Access denied: path escapes root directory ({user_path})"
+            ));
+        }
+        if is_sensitive_path(&c) {
+            let name = c
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            return Err(format!(
+                "Access denied: sensitive credential file ({name})"
+            ));
+        }
+        c
+    } else if let Ok(c) = resolve_safe_path(root_real, trimmed) {
+        c
+    } else {
+        // Allow deleted tracked files whose parent directory exists inside repo_root.
+        let parent = rel_to_repo_candidate
+            .parent()
+            .ok_or_else(|| format!("Access denied or path not found: {user_path}"))?;
+        let file_name = rel_to_repo_candidate
+            .file_name()
+            .ok_or_else(|| format!("Invalid file path: {user_path}"))?;
+        let parent_real = fs::canonicalize(parent)
+            .map_err(|_| format!("Access denied or path not found: {user_path}"))?;
+        let reconstructed = parent_real.join(file_name);
+        if !reconstructed.starts_with(root_real) {
+            return Err(format!(
+                "Access denied: path escapes root directory ({user_path})"
+            ));
+        }
+        if is_sensitive_path(&reconstructed) {
+            let name = reconstructed
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            return Err(format!(
+                "Access denied: sensitive credential file ({name})"
+            ));
+        }
+        reconstructed
+    };
+
+    if contains_git_component(&candidate) {
+        return Err("Access denied: .git internals are forbidden".to_string());
+    }
+    let rel_in_repo = candidate
+        .strip_prefix(repo_root)
+        .map_err(|_| format!("Path '{user_path}' is outside repository {}", repo_root.display()))?;
+    if rel_in_repo.as_os_str().is_empty() {
+        return Ok(".".to_string());
+    }
+    Ok(rel_in_repo.to_string_lossy().into_owned())
+}
+
+fn validate_git_ref_arg(value: &str, kind: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{kind} must not be empty"));
+    }
+    if trimmed.starts_with('-') {
+        return Err(format!("Invalid {kind} '{value}': leading '-' is forbidden"));
+    }
+    if trimmed.contains("..")
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(format!("Invalid {kind} '{value}'"));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn git_status(root: &Path, repo_path: &str) -> Result<String, String> {
+    let repo_root = resolve_git_repo(root, repo_path)?;
+    let out = run_git_cmd(&repo_root, &["status", "--short", "--branch"])?;
+    if out.is_empty() {
+        Ok("Clean working tree".to_string())
+    } else {
+        Ok(out)
+    }
+}
+
+pub fn git_diff(
+    root: &Path,
+    repo_path: &str,
+    path: Option<&str>,
+    staged: bool,
+) -> Result<String, String> {
+    let root_real = fs::canonicalize(root)
+        .map_err(|e| format!("Failed to resolve root {}: {e}", root.display()))?;
+    let repo_root = resolve_git_repo(&root_real, repo_path)?;
+    let mut args: Vec<String> = vec!["diff".to_string()];
+    if staged {
+        args.push("--cached".to_string());
+    }
+    if let Some(p) = path.map(str::trim).filter(|s| !s.is_empty()) {
+        let rel = resolve_repo_file_arg(&root_real, &repo_root, p)?;
+        args.push("--".to_string());
+        args.push(rel);
+    }
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = run_git_cmd(&repo_root, &arg_refs)?;
+    if out.is_empty() {
+        Ok("No differences.".to_string())
+    } else {
+        Ok(out)
+    }
+}
+
+pub fn git_commit(
+    root: &Path,
+    repo_path: &str,
+    paths: &[String],
+    message: &str,
+) -> Result<String, String> {
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("Commit message must not be empty".to_string());
+    }
+    if paths.is_empty() {
+        return Err("paths must not be empty; specify explicit file paths to stage".to_string());
+    }
+    let root_real = fs::canonicalize(root)
+        .map_err(|e| format!("Failed to resolve root {}: {e}", root.display()))?;
+    let repo_root = resolve_git_repo(&root_real, repo_path)?;
+
+    let mut resolved_paths = Vec::with_capacity(paths.len());
+    for raw_p in paths {
+        let rel = resolve_repo_file_arg(&root_real, &repo_root, raw_p)?;
+        if rel == "." {
+            return Err("Staging the entire repository root '.' is forbidden; list specific file paths".to_string());
+        }
+        resolved_paths.push(rel);
+    }
+
+    let mut add_args: Vec<&str> = vec!["add", "--"];
+    for p in &resolved_paths {
+        add_args.push(p.as_str());
+    }
+    run_git_cmd(&repo_root, &add_args)?;
+
+    let staged_check = run_git_cmd(&repo_root, &["diff", "--cached", "--name-only"])?;
+    if staged_check.trim().is_empty() {
+        return Err("Nothing staged to commit for the specified paths".to_string());
+    }
+
+    run_git_cmd(&repo_root, &["commit", "-m", msg])
+}
+
+pub fn git_push(
+    root: &Path,
+    repo_path: &str,
+    remote: Option<&str>,
+    branch: Option<&str>,
+) -> Result<String, String> {
+    let repo_root = resolve_git_repo(root, repo_path)?;
+    let remote_name = match remote.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(r) => validate_git_ref_arg(r, "remote")?,
+        None => "origin".to_string(),
+    };
+    let branch_name = match branch.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(b) => validate_git_ref_arg(b, "branch")?,
+        None => {
+            let current = run_git_cmd(&repo_root, &["symbolic-ref", "--short", "HEAD"])
+                .map_err(|_| "Detached HEAD; specify a target branch explicitly".to_string())?;
+            validate_git_ref_arg(current.trim(), "branch")?
+        }
+    };
+
+    run_git_cmd(&repo_root, &["push", &remote_name, &branch_name])
 }
