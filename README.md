@@ -611,6 +611,14 @@ pip install -e ".[test]"
 pytest tests/ -v
 ```
 
+### MCP Server (`cw mcp`)
+
+Expose workspace files and session history over Streamable HTTP MCP (with optional OAuth 2.1):
+
+```bash
+cw mcp --root /path/to/workspace --port 8788
+```
+
 ## What this isn't
 
 Not a TUI, not a worktree manager, not a multi-agent orchestrator. If you want any of that, look at [ccmanager](https://github.com/kbwo/ccmanager) (git-worktree-centric session manager, also supports Kimi CLI) or [claude-squad](https://github.com/smtg-ai/claude-squad).
