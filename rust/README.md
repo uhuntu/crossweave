@@ -23,7 +23,7 @@ cargo build --manifest-path rust/Cargo.toml --release
 
 Both `cargo clippy` and `cargo test` run automatically in GitHub Actions via `.github/workflows/lint.yml` (`rust-lint`) and `.github/workflows/test.yml` (`rust-test`).
 
-## Migration Status (Stages 0–5A Complete)
+## Migration Status (Stages 0–5B Complete)
 
 | Stage | Commit | Scope | Primary Modules |
 | --- | --- | --- | --- |
@@ -34,16 +34,16 @@ Both `cargo clippy` and `cargo test` run automatically in GitHub Actions via `.g
 | Stage 4A | `382f070` | `note`, `context`, `wiki`, `lint`, `ask`, LLM Wiki index & local API client | `note.rs`, `llmwiki.rs`, `vault_index.rs`, `wiki.rs`, `lint.rs`, `ask.rs` |
 | Stage 4B | `6cbd26f` | `export`, background `autoexport`, `machines` SSH/merge/update, launch hooks (`attach_context`, `steer_hint`) | `exporter.rs`, `autoexport.rs`, `machines.rs` |
 | Stage 5A | `38f3204` | `chat`, `herdr`, `update`, `codexpkg` standalone updater | `chat.rs`, `herdr.rs`, `update.rs`, `codexpkg.rs` |
+| Stage 5B | (working tree) | Native `cw mcp` Streamable HTTP server, OAuth 2.1 PKCE, filesystem & session tools | `mcp_server.rs`, `mcp_auth.rs`, `mcp_tools.rs` |
 
 ### Python Fallback Boundary
 
-As of Stage 5A, **all everyday CLI subcommands and direct tool launches execute natively in Rust** without invoking Python. Only the heavy UI / long-running server entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
+As of Stage 5B, **all everyday CLI subcommands, `cw mcp`, and direct tool launches execute natively in Rust** without invoking Python. Only the heavy GUI / web UI entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
 
 - `cw ui` (`src/crossweave/ui.py`)
 - `cw web` (`src/crossweave/web.py`)
 - `cw gui` (`src/crossweave/cli.py` / `web.py`)
 - `cw tray` (`src/crossweave/tray.py`)
-- `cw mcp` (`src/crossweave/mcp_server.py`, `mcp_auth.py`, `mcp_tools.py`)
 
 Override environment variables respected by the fallback / update paths:
 - `CW_PY_BIN` — Override the Python interpreter used when delegating fallback commands (tests set `CW_PY_BIN=/nonexistent/python` to prove native paths never fall back).
@@ -54,4 +54,4 @@ Override environment variables respected by the fallback / update paths:
 1. **Command alias symlinks**: Point compatibility command names (`crossweave`, `cx`, `aim`, `aimux`, `clisweave` in `~/.local/bin/`) to `rust/target/release/cw` alongside `cw`.
 2. **Installer & self-update integration**: Teach `install.sh`, `install.ps1`, and `update::update_self` to rebuild or install the Rust release binary automatically when a Rust toolchain is present.
 3. **Windows CI Python parity**: Address the 7 pre-existing Python `pytest` failures on `windows-latest` (`test_agy.py`, `test_entry_points.py`, `test_mcp.py`, `test_update.py`, `test_web.py`) if a fully green Windows matrix is desired.
-4. **Stage 5B (deferrable)**: Port `mcp` (~963 Python LOC) and/or `ui`/`web`/`gui`/`tray` (~2,287 Python LOC) to Rust only if removing the Python runtime dependency completely becomes a goal.
+4. **Stage 5C (deferrable)**: Port `ui`/`web`/`gui`/`tray` (~2,287 Python LOC) to Rust only if removing the Python runtime dependency completely becomes a goal.

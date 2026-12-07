@@ -17,6 +17,7 @@ use cw_core::herdr::cmd_herdr;
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
 use cw_core::llmwiki;
 use cw_core::machines::cmd_machines;
+use cw_core::mcp_server::cmd_mcp;
 use cw_core::model::ResolvedRow;
 use cw_core::note::{self, cmd_context, cmd_note, CONTEXT_LIMIT};
 use cw_core::rename::cmd_rename;
@@ -105,6 +106,7 @@ fn main() -> ExitCode {
         "context" => return ExitCode::from(cmd_context(&paths, rest) as u8),
         "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
         "ask" => return ExitCode::from(cmd_ask(&paths, rest) as u8),
+        "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
             ResumeAction::Exec(cmd) => return exec_or_die(&cmd),
