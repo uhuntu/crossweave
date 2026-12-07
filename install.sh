@@ -75,6 +75,20 @@ to_native_path() {
 link_or_launcher() {
   local src="$1" dst="$2"
   ln -sf "$src" "$dst" || true
+  if [[ -n "$RUST_BIN" && "$src" == "$RUST_BIN" ]]; then
+    if [[ -L "$dst" ]]; then
+      echo "linked $dst -> $src"
+      return
+    fi
+    local native escaped
+    native="$(to_native_path "$src")"
+    escaped="$(printf '%s' "$native" | sed "s/'/'\\\\''/g")"
+    rm -f "$dst"
+    printf '#!/usr/bin/env bash\nexec '\''%s'\'' "$@"\n' "$escaped" > "$dst"
+    chmod +x "$dst"
+    echo "linked $dst -> $src (launcher)"
+    return
+  fi
   if [[ -L "$dst" && -z "$PY_LAUNCHER" ]]; then
     echo "linked $dst -> $src"
     return
@@ -94,18 +108,51 @@ link_or_launcher() {
   echo "linked $dst -> $src (launcher)"
 }
 
+RUST_BIN=""
+CARGO_BIN=""
+if [[ -z "${CROSSWEAVE_NO_RUST:-}" && -f "$SCRIPT_DIR/rust/Cargo.toml" ]]; then
+  if command -v cargo >/dev/null 2>&1; then
+    CARGO_BIN="$(command -v cargo)"
+  elif [[ -x "$HOME/.cargo/bin/cargo" ]]; then
+    CARGO_BIN="$HOME/.cargo/bin/cargo"
+  fi
+fi
+if [[ -n "$CARGO_BIN" ]]; then
+  echo "Building native Rust binary (release)..."
+  "$CARGO_BIN" build --manifest-path "$SCRIPT_DIR/rust/Cargo.toml" --release --locked
+  if [[ -x "$SCRIPT_DIR/rust/target/release/cw.exe" ]]; then
+    RUST_BIN="$SCRIPT_DIR/rust/target/release/cw.exe"
+  elif [[ -x "$SCRIPT_DIR/rust/target/release/cw" ]]; then
+    RUST_BIN="$SCRIPT_DIR/rust/target/release/cw"
+  fi
+fi
+
+CW_TARGET="${RUST_BIN:-$SCRIPT_DIR/bin/cw}"
+CX_TARGET="${RUST_BIN:-$SCRIPT_DIR/bin/cx}"
+
+is_own_or_dangling_link() {
+  local dst="$1"
+  [[ -L "$dst" ]] || return 1
+  if [[ ! -e "$dst" ]]; then
+    return 0
+  fi
+  local target
+  target="$(readlink "$dst" || true)"
+  [[ "$target" == *crossweave* ]]
+}
+
 # `cw` is short enough that something else may already own it -- leave it be
-if [[ -e "$BIN_DIR/cw" || -L "$BIN_DIR/cw" ]]; then
+if [[ ( -e "$BIN_DIR/cw" || -L "$BIN_DIR/cw" ) ]] && ! is_own_or_dangling_link "$BIN_DIR/cw"; then
   echo "Warning: $BIN_DIR/cw already exists; leaving it unchanged" >&2
 else
-  link_or_launcher "$SCRIPT_DIR/bin/cw" "$BIN_DIR/cw"
+  link_or_launcher "$CW_TARGET" "$BIN_DIR/cw"
 fi
 
 # cx is the mark's own name (X is cross); same takeover guard as cw
-if [[ -e "$BIN_DIR/cx" || -L "$BIN_DIR/cx" ]]; then
+if [[ ( -e "$BIN_DIR/cx" || -L "$BIN_DIR/cx" ) ]] && ! is_own_or_dangling_link "$BIN_DIR/cx"; then
   echo "Warning: $BIN_DIR/cx already exists; leaving it unchanged" >&2
 else
-  link_or_launcher "$SCRIPT_DIR/bin/cx" "$BIN_DIR/cx"
+  link_or_launcher "$CX_TARGET" "$BIN_DIR/cx"
 fi
 
 # crossweave is the self-named command; clisweave/aim/aimux are compatibility
@@ -113,7 +160,7 @@ fi
 # anymore: an active PyPI package of the same name owns that word, and
 # `cw sessions` / `cw resume` is the same surface.
 for alias_name in crossweave clisweave aim aimux; do
-  link_or_launcher "$SCRIPT_DIR/bin/cw" "$BIN_DIR/$alias_name"
+  link_or_launcher "$CW_TARGET" "$BIN_DIR/$alias_name"
 done
 
 add_to_path_rc() {

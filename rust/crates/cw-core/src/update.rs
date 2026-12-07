@@ -436,8 +436,50 @@ pub fn update_self() -> i32 {
         eprintln!(
             "  hint: the update itself could not reach its source. If you have a working proxy, set {UPDATE_PROXY_ENV}=<proxy-url> and rerun -- failed updates retry through it automatically."
         );
+    } else if code == 0 {
+        if let Some(ref repo) = repo_dir {
+            let manifest = repo.join("rust").join("Cargo.toml");
+            let no_rust = env::var_os("CROSSWEAVE_NO_RUST").is_some_and(|v| !v.is_empty());
+            if !no_rust && manifest.is_file() {
+                if let Some(cargo) = find_cargo_bin() {
+                    println!("Rebuilding native Rust binary (release)...");
+                    let _ = std::io::stdout().flush();
+                    let build_argv = vec![
+                        cargo,
+                        "build".into(),
+                        "--manifest-path".into(),
+                        manifest.to_string_lossy().into_owned(),
+                        "--release".into(),
+                        "--locked".into(),
+                    ];
+                    let (bcode, _, _) = run_with_retries(
+                        &build_argv,
+                        1,
+                        proxy.as_deref(),
+                        &[],
+                        &[],
+                        &[],
+                        false,
+                        None,
+                    );
+                    return bcode;
+                }
+            }
+        }
     }
     code
+}
+
+fn find_cargo_bin() -> Option<String> {
+    if let Some(found) = which_on_path("cargo") {
+        return Some(found.to_string_lossy().into_owned());
+    }
+    let home = env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    let exe_name = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+    let cand = home.join(".cargo").join("bin").join(exe_name);
+    cand.is_file().then(|| cand.to_string_lossy().into_owned())
 }
 
 pub fn mise_upgrade_command(tool: &str, executable: &Path) -> Option<Vec<String>> {

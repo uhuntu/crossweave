@@ -87,11 +87,29 @@ function Get-WorkingPython {
     return $null
 }
 
-$Python = Get-WorkingPython
-if (-not $Python) {
-    throw "crossweave: no working Python 3 interpreter found (tried python, python3, py -3). Install Python from https://python.org and re-run."
+$RustExe = $null
+$RustManifest = Join-Path $ScriptDir "rust\Cargo.toml"
+if (-not $env:CROSSWEAVE_NO_RUST -and (Test-Path $RustManifest)) {
+    $CargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+    if ($CargoCmd) {
+        Write-Host "Building native Rust binary (release)..."
+        & $CargoCmd.Source build --manifest-path $RustManifest --release --locked
+        $CandidateExe = Join-Path $ScriptDir "rust\target\release\cw.exe"
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $CandidateExe)) {
+            $RustExe = $CandidateExe
+        }
+    }
 }
-$PyArgsStr = ($Python.Args -join " ")
+
+$Python = $null
+$PyArgsStr = ""
+if (-not $RustExe) {
+    $Python = Get-WorkingPython
+    if (-not $Python) {
+        throw "crossweave: no working Python 3 interpreter found (tried python, python3, py -3). Install Python from https://python.org and re-run."
+    }
+    $PyArgsStr = ($Python.Args -join " ")
+}
 
 # cw are plain Python scripts with a `#!/usr/bin/env python3`
 # shebang, which only Git Bash/WSL/msys know how to run. A .cmd launcher
@@ -101,36 +119,46 @@ $PyArgsStr = ($Python.Args -join " ")
 # install.sh makes with its symlinks.
 function Write-Launcher($Name, $Target) {
     $cmdPath = Join-Path $BinDir "$Name.cmd"
-    $pyPart = if ($PyArgsStr) { "`"$($Python.Path)`" $PyArgsStr" } else { "`"$($Python.Path)`"" }
-    $lines = @(
-        "@echo off"
-        "$pyPart `"$Target`" %*"
-    )
+    if ($RustExe -and $Target -eq $RustExe) {
+        $lines = @(
+            "@echo off"
+            "`"$Target`" %*"
+        )
+    } else {
+        $pyPart = if ($PyArgsStr) { "`"$($Python.Path)`" $PyArgsStr" } else { "`"$($Python.Path)`"" }
+        $lines = @(
+            "@echo off"
+            "$pyPart `"$Target`" %*"
+        )
+    }
     Set-Content -Path $cmdPath -Value $lines -Encoding oem
     Write-Host "linked $cmdPath -> $Target"
 }
+
+$CwTarget = if ($RustExe) { $RustExe } else { Join-Path $ScriptDir "bin\cw" }
+$CxTarget = if ($RustExe) { $RustExe } else { Join-Path $ScriptDir "bin\cx" }
 
 $CwPath = Join-Path $BinDir "cw.cmd"
 if (Test-Path $CwPath) {
     Write-Warning "$CwPath already exists; leaving it unchanged"
 } else {
-    Write-Launcher "cw" (Join-Path $ScriptDir "bin\cw")
+    Write-Launcher "cw" $CwTarget
 }
 # cx is the mark's own name (X is cross); same takeover guard as cw
 $CxPath = Join-Path $BinDir "cx.cmd"
 if (Test-Path $CxPath) {
     Write-Warning "$CxPath already exists; leaving it unchanged"
 } else {
-    Write-Launcher "cx" (Join-Path $ScriptDir "bin\cx")
+    Write-Launcher "cx" $CxTarget
 }
 # crossweave is the self-named command; clisweave/aim/aimux are compatibility
 # aliases from the earlier names. ai-sessions is deliberately NOT installed
 # anymore: an active PyPI package of the same name owns that word, and
 # `cw sessions` / `cw resume` is the same surface.
-Write-Launcher "crossweave" (Join-Path $ScriptDir "bin\cw")
-Write-Launcher "clisweave" (Join-Path $ScriptDir "bin\cw")
-Write-Launcher "aim" (Join-Path $ScriptDir "bin\cw")
-Write-Launcher "aimux" (Join-Path $ScriptDir "bin\cw")
+Write-Launcher "crossweave" $CwTarget
+Write-Launcher "clisweave" $CwTarget
+Write-Launcher "aim" $CwTarget
+Write-Launcher "aimux" $CwTarget
 
 # Make commands available immediately, including when invoked through irm | iex.
 if (($env:Path -split ';') -notcontains $BinDir) {
