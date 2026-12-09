@@ -38,6 +38,11 @@ def _zcode_db(extra_home=None):
     return zcode.ZCODE_DB
 
 
+# Why a mcode row is never deleted: the store is the runtime's own state.
+MCODE_REFUSAL = ('mcode sessions belong to the MiniMax Code runtime and cw only reads '
+                 'that store -- delete the session from the app or the CLI instead')
+
+
 def _paths(record):
     tool = record['tool']
     extra_home = record.get('extra_home')
@@ -53,6 +58,12 @@ def _paths(record):
     if tool == 'kiro':
         # the whole session directory: session.json and messages.jsonl
         return [record['path']] if record.get('path') else []
+    if tool == 'mcode':
+        # Never: the session directory belongs to the MiniMax Code runtime,
+        # which may still be writing it, and its index rows live in the
+        # runtime's own state database. cw reads this store and does not
+        # modify it -- cmd_delete refuses mcode rows before it gets here.
+        return []
     if tool in ('claude', 'step', 'pi'):
         return [record['path']] if record.get('path') else []
     if tool == 'agy':
@@ -200,6 +211,8 @@ def delete_record(record):
     tool, sid = record['tool'], record['id']
     extra_home = record.get('extra_home')
     paths = _paths(record)
+    if tool == 'mcode':
+        raise ValueError(MCODE_REFUSAL)
     if not paths and tool not in ('agy', 'opencode', 'zcode'):
         raise ValueError(f'{tool} deletion is not supported')
     moved = []
@@ -271,6 +284,9 @@ def cmd_delete(args):
         record = sessions._find_record(entry['tool'], entry['id'])
     if record is None:
         print('cw delete: session no longer exists -- run `cw` to refresh', file=sys.stderr)
+        return 1
+    if entry['tool'] == 'mcode':
+        print(f'cw delete: {MCODE_REFUSAL}', file=sys.stderr)
         return 1
     extra_home = record.get('extra_home')
     paths = _paths(record)

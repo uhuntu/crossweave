@@ -37,6 +37,7 @@ TOOL_COLORS = {
     "claude": "YELLOW", "codex": "GREEN", "kimi": "CYAN", "step": "MAGENTA",
     "zcode": "BLUE",
     "pi": "YELLOW", "opencode": "WHITE", "agy": "CYAN", "kiro": "RED",
+    "mcode": "MAGENTA",
 }
 
 

@@ -41,7 +41,7 @@ KIRO_HOME = os.path.join(HOME, ".kiro")
 EXTRA_HOMES_FILE = os.path.join(HOME, ".config", "crossweave", "homes")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
-TOOLS = ("claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro")
+TOOLS = ("claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro", "mcode")
 
 # Built-in Windows Users\ folders that never hold a user's own sessions.
 _WINDOWS_SKIP_USERS = frozenset({

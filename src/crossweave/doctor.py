@@ -20,13 +20,14 @@ import os
 import sqlite3
 import sys
 
-from . import agy, codebuddy, color, common, opencode, pi, step, workbuddy, zcode
+from . import agy, codebuddy, color, common, mcode, opencode, pi, step, workbuddy, zcode
 from .claude import claude_light_records
 from .codebuddy import codebuddy_light_records
 from .codex import codex_light_records, codex_rollout_files
 from .kimi import kimi_index, kimi_light_records
 from .sessions import TOOLS, harden_console_output
 from .step import step_light_records
+from .mcode import mcode_light_records
 from .zcode import zcode_light_records
 
 # Statuses, worst last: a store that is not there is ordinary (you do not
@@ -163,6 +164,30 @@ def _check_zcode():
     return OK, records, note
 
 
+def _check_mcode():
+    """MiniMax Code's dated session directories under the runtime data dir.
+
+    The state database beside them is what carries titles and workspaces, so
+    its absence is not a broken store -- it is a listing with first-prompt
+    titles and no directories, and the note says so rather than the verdict
+    claiming health it cannot see."""
+    root = mcode.MCODE_HOME
+    sessions_dir = os.path.join(root, "v2", "sessions")
+    if not os.path.isdir(sessions_dir):
+        return MISSING, 0, None
+    files = _file_count(os.path.join(sessions_dir, "*", "*", "*", "*", mcode.MESSAGES_FILE))
+    records = len(mcode_light_records(show_all=True))
+    state, count, note = _verdict(files, records)
+    if state is not OK:
+        return state, count, note
+    has_db = os.path.isfile(os.path.join(root, "v2", "sqlite", "runtime-state.sqlite"))
+    parts = ["CLI on PATH" if mcode.mcode_cli_on_path() else "no mcode CLI on PATH"]
+    if not has_db:
+        parts.append("no state db: titles from first prompts, no directories")
+    suffix = "; ".join(parts)
+    return OK, count, f"{note}; {suffix}" if note else suffix
+
+
 def _check_codebuddy():
     root = codebuddy.CODEBUDDY_PROJECTS
     if not os.path.isdir(root):
@@ -231,6 +256,7 @@ CHECKS = (
     ("opencode", _check_opencode),
     ("zcode", _check_zcode),
     ("agy", _check_agy),
+    ("mcode", _check_mcode),
 )
 
 

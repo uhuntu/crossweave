@@ -57,6 +57,8 @@ def _session_messages(tool, sid, record):
         return sessions.agy_handoff_messages(sid)
     if tool == 'kiro':
         return sessions.kiro_handoff_messages(record['path']) if record and record.get('path') else []
+    if tool == 'mcode':
+        return sessions.mcode_handoff_messages(record['path']) if record and record.get('path') else []
     return []
 
 
@@ -428,7 +430,7 @@ def _cw_exec_prefix():
     return [sys.executable, '-m', 'crossweave.cli']
 
 
-LAUNCH_TOOLS = ('claude', 'codex', 'kimi', 'step', 'pi', 'opencode', 'agy', 'zcode')
+LAUNCH_TOOLS = ('claude', 'codex', 'kimi', 'step', 'pi', 'opencode', 'agy', 'zcode', 'mcode')
 
 
 def available_tools():

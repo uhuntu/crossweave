@@ -135,6 +135,7 @@ def own_index():
         lambda: sessions.pi_light_records(False),
         lambda: sessions.opencode_light_records(False),
         lambda: sessions.zcode_light_records(False),
+        lambda: sessions.mcode_light_records(False),
     ):
         light += gather()
     return _build_index(light)

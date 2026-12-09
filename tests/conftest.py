@@ -13,7 +13,7 @@ the per-tool stores, the two listing caches, and the handoff export dir.
 
 import pytest
 
-from crossweave import agy, codebuddy, common, machines, opencode, pi, sessions, step, workbuddy, zcode
+from crossweave import agy, codebuddy, common, machines, mcode, opencode, pi, sessions, step, workbuddy, zcode
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +36,8 @@ def _isolate_stores(monkeypatch, tmp_path):
                          (str(nowhere / "workbuddy-ai"), "workbuddy-ai")))
     monkeypatch.setattr(zcode, "ZCODE_DB", str(nowhere / "zcode" / "db.sqlite"))
     monkeypatch.setattr(zcode, "ZCODE_TUI_MEMO", str(nowhere / "zcode-no-tui.json"))
+    # mcode's data directory, and with it the profile siblings it scans
+    monkeypatch.setattr(mcode, "MCODE_HOME", str(nowhere / "mcode"))
     monkeypatch.setattr(agy, "AGY_DIR", str(nowhere / "agy"))
     monkeypatch.setattr(agy, "AGY_DB", str(nowhere / "agy" / "conversation_summaries.db"))
     monkeypatch.setattr(agy, "AGY_BRAIN", str(nowhere / "agy" / "brain"))

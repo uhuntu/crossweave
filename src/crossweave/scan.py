@@ -26,6 +26,7 @@ import re
 from . import common
 from .codebuddy import codebuddy_record_texts
 from .codex import CODEX_BOILERPLATE_PREFIXES, _codex_tool_call_text
+from .mcode import mcode_record_texts
 from .step import _step_tool_call_text
 
 
@@ -79,6 +80,11 @@ def _literal_texts(tool, entry):
             return [_codex_tool_call_text(payload)]
         if ptype in ("function_call_output", "custom_tool_call_output"):
             return [payload.get("output", "")]
+    if tool == "mcode":
+        # one {"message_id", "turn_id", "message": {...}} line per message,
+        # with no top-level type of its own; mcode_record_texts walks the
+        # blocks, and the scan wants the results and the thinking too.
+        return mcode_record_texts(entry, with_tool_output=True, with_thinking=True)
     if tool == "step":
         if kind != "message":
             return []

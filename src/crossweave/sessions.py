@@ -1,5 +1,5 @@
 """Session listing/resuming across the claude, codex, kimi, step, zcode,
-codebuddy and workbuddy stores.
+mcode, codebuddy and workbuddy stores.
 Invoked via `cw sessions` / `cw resume`, or standalone as `ai-sessions`.
 
 The per-tool store readers live in claude.py, codex.py, kimi.py, step.py,
@@ -126,6 +126,16 @@ from .kiro import (
     kiro_session_cwd,
     kiro_title,
     kiro_turn_count,
+)
+from .mcode import (
+    mcode_handoff_messages,
+    mcode_last_message,
+    mcode_light_records,
+    mcode_messages_path,
+    mcode_resolve,
+    mcode_session_cwd,
+    mcode_session_turns,
+    mcode_snippet,
 )
 from .kimi import (
     KIMI_PLACEHOLDER_TITLES,
@@ -373,6 +383,10 @@ def session_literal_scan_files(record):
         return [path] if path else []
     if tool == "kiro":
         return [os.path.join(record["path"], "messages.jsonl")]
+    if tool == "mcode":
+        # the session directory's transcript -- manifest.json beside it is
+        # metadata, not conversation
+        return [mcode_messages_path(record["path"])] if record.get("path") else []
     sdir = record["dir"]
     files = [os.path.join(sdir, "agents", "main", "wire.jsonl")]
     files += sorted(glob.glob(os.path.join(sdir, "agents", "main", "tasks", "*", "output.log")))
@@ -463,6 +477,12 @@ def session_handoff_details(tool, sid):
             return None
         cwd = record.get("cwd")
         messages = codebuddy_handoff_messages(record["path"])
+    elif tool == "mcode":
+        record = next((r for r in mcode_light_records(show_all=True) if r["id"] == sid), None)
+        if not record:
+            return None
+        cwd = record.get("cwd")
+        messages = mcode_handoff_messages(record["path"])
     elif tool == "kiro":
         record = next((r for r in kiro_light_records(show_all=True) if r["id"] == sid), None)
         if not record:
@@ -819,6 +839,7 @@ def _all_light_records():
     light += opencode_light_records(False)
     light += zcode_light_records(False)
     light += agy_light_records(False)
+    light += mcode_light_records(False)
     return light
 
 
@@ -917,6 +938,7 @@ def _run_list(limit, tool_filter, home_filter, cwd_filter, show_all,
         ("opencode", lambda: opencode_light_records(show_all)),
         ("zcode", lambda: zcode_light_records(show_all)),
         ("agy", lambda: agy_light_records(show_all)),
+        ("mcode", lambda: mcode_light_records(show_all)),
     ):
         if publish or tool_filter in (None, tool):
             light += gather()
@@ -1091,6 +1113,8 @@ def cmd_stats(args):
         light += zcode_light_records(True)
     if tool_filter in (None, "agy"):
         light += agy_light_records(True)
+    if tool_filter in (None, "mcode"):
+        light += mcode_light_records(True)
 
     total = len(light)
     if total == 0:
@@ -1246,6 +1270,16 @@ def _handoff_seed_texts(tool, d):
         # first hop into step.
         if d.get("type") != "message":
             return []
+        message = dict_field(d, "message")
+        if message.get("role") not in ("user", "assistant"):
+            return []
+        return _all_text_blocks(list_field(message, "content"))
+    if tool == "mcode":
+        # A transcript line is {"message_id": ..., "message": {...}} with no
+        # top-level type of its own, and mcode takes a bare positional prompt
+        # -- so it is a real handoff target, and a seed that went unrecognized
+        # would keep the generated label and dead-end the handoff chain at
+        # that hop (step's own lesson, test_step.py).
         message = dict_field(d, "message")
         if message.get("role") not in ("user", "assistant"):
             return []
@@ -1595,6 +1629,10 @@ def _transcript_path(r):
     # from, which saves rebuilding the path index once per row of a listing.
     # A record without one (the synthesized codex record _find_record builds)
     # still resolves through the index.
+    if r["tool"] == "mcode":
+        # mcode's record carries the session *directory*; the transcript is
+        # the messages.jsonl inside it.
+        return mcode_messages_path(r["path"]) if r.get("path") else None
     if r.get("path"):
         return r["path"]
     if r["tool"] in ("claude", "step", "pi", "zcode", "opencode", "agy"):
@@ -1635,6 +1673,8 @@ def _find_record(tool, sid):
         return next((r for r in opencode_light_records(show_all=True) if r["id"] == sid), None)
     if tool == "zcode":
         return next((r for r in zcode_light_records(show_all=True) if r["id"] == sid), None)
+    if tool == "mcode":
+        return next((r for r in mcode_light_records(show_all=True) if r["id"] == sid), None)
     if tool == "agy":
         return next((r for r in agy_light_records(show_all=True) if r["id"] == sid), None)
     if tool == "codebuddy":
@@ -1683,6 +1723,11 @@ def _resolve_title_and_cwd(r, depth=0):
     elif tool in ("codebuddy", "workbuddy", "opencode", "agy"):
         # Same: the titler wrote it (into the file, or opencode's store), and
         # the light record read it
+        title = r.get("title") or "(no title)"
+        cwd_show = r.get("cwd") or "?"
+    elif tool == "mcode":
+        # The runtime's own titler keeps the stored title current, and the
+        # light record normalized it on the way in.
         title = r.get("title") or "(no title)"
         cwd_show = r.get("cwd") or "?"
     elif tool == "kiro":
@@ -1775,6 +1820,8 @@ def session_turns(record):
     tool = record.get("tool")
     if tool == "kiro":
         return kiro_turn_count(record.get("path"))
+    if tool == "mcode":
+        return mcode_session_turns(record.get("path"))
     if tool in ("codebuddy", "workbuddy"):
         # The single-pass reader already counted the genuine prompts -- the
         # slash-command echoes it skips are the reason this tool has no
@@ -1910,6 +1957,9 @@ def session_last_message(record):
         return (preview_text(last) or None) if last else None
     if record.get("tool") == "kiro":
         last = kiro_last_message(record.get("path"))
+        return (preview_text(last) or None) if last else None
+    if record.get("tool") == "mcode":
+        last = mcode_last_message(record.get("path"))
         return (preview_text(last) or None) if last else None
     if record.get("tool") == "agy":
         last = agy_last_message(record.get("id"))
@@ -2164,6 +2214,7 @@ ID_RESOLVERS = {
     "claude": claude_resolve, "codex": codex_resolve, "kimi": kimi_resolve,
     "step": step_resolve, "pi": pi_resolve, "opencode": opencode_resolve,
     "zcode": zcode_resolve, "agy": agy_resolve, "kiro": kiro_resolve,
+    "mcode": mcode_resolve,
 }
 
 
@@ -2292,6 +2343,9 @@ def cmd_resume(args):
                   "`cw sessions --tool workbuddy` and resume a row, or use the app's "
                   "own session list", file=sys.stderr)
             return
+        elif tool == "mcode":
+            # `--session` with no id is mcode's own session browser
+            exec_or_die(["mcode", "--session"])
         elif tool == "kiro":
             exec_or_die(["kiro-cli", "chat", "--resume-picker"])
         else:
@@ -2331,7 +2385,7 @@ def cmd_resume(args):
                   "step": step_session_cwd, "pi": pi_session_cwd,
                   "opencode": opencode_session_cwd, "zcode": zcode_session_cwd,
                   "agy": agy_session_cwd, "codebuddy": codebuddy_session_cwd,
-                  "kiro": kiro_session_cwd}[tool]
+                  "kiro": kiro_session_cwd, "mcode": mcode_session_cwd}[tool]
 
     if forced_cwd:
         if not os.path.isdir(forced_cwd):
@@ -2446,6 +2500,10 @@ def cmd_resume(args):
               "pick the session in its task list", file=sys.stderr)
         _zcode_open_desktop(full_id)
         return
+    elif tool == "mcode":
+        # `mcode --session <id>` reopens that session in the TUI; words
+        # after the id ride along as mcode's own positional prompt.
+        exec_or_die(["mcode", "--session", full_id, *extra])
     elif tool == "kiro":
         exec_or_die(["kiro-cli", "chat", "--resume-id", full_id, *extra])
     else:

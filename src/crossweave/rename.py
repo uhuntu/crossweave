@@ -535,6 +535,13 @@ def _is_live(r):
 
 
 def _not_renamable(r):
+    if r["tool"] == "mcode":
+        # The only title field sits in the MiniMax Code runtime's own state
+        # database, which cw opens read-only; and a session directory the
+        # runtime is still writing must not be touched underneath it.
+        print("cw rename: a mcode session's title lives in the MiniMax Code runtime's "
+              "own store, which cw only reads -- rename it in the app", file=sys.stderr)
+        return
     print(f"cw rename: {r['tool']} sessions have no rename surface cw "
           "knows -- refusing to guess", file=sys.stderr)
 

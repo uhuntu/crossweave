@@ -6,7 +6,7 @@ import sys
 
 from . import __version__, alias, autoexport, chat, common, delete, doctor, exporter, machines, note, rename, search, sessions, show, tray, ui, update, web, wiki
 
-TOOLS = ("claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro")
+TOOLS = ("claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro", "mcode")
 
 # USAGE is an f-string built from TOOLS, search.JUDGE_CMD and
 # search.DEFAULT_JUDGE for the same reason SUBCOMMANDS exists below: the
@@ -78,7 +78,7 @@ full option set (pass `--cwd` there to scope the listing to the current
 directory). Set CW_LIMIT (a number or `all`) to change the row count.
 
 With a vault (CW_VAULT, else ~/.local/share/crossweave/notes once a note
-is written there), a fresh interactive `cw claude|codex|step|pi`
+is written there), a fresh interactive `cw claude|codex|step|pi|mcode`
 starts with this project's newest notes (what `cw context` prints) appended
 to the tool's system prompt -- background, no message sent. Not with -p or
 -c, nor before a subcommand; --no-context skips it once, CW_CONTEXT=off
@@ -99,6 +99,7 @@ Per-tool --yolo mapping:
   opencode  -> --auto   (approves what isn't explicitly denied)
   zcode     -> (desktop app; no flags apply)
   agy       -> --dangerously-skip-permissions
+  mcode     -> (none: pass mcode's own --permission policy after `--`)
 
 Examples:
   cw claude -p "summarize this repo"
@@ -106,6 +107,9 @@ Examples:
   cw kimi -c
   cw step -p "summarize this repo"
   cw pi -p "summarize this repo"
+  cw mcode -p "summarize this repo"    # `mcode exec`
+  cw mcode            # its TUI, rooted in this directory; its sessions show
+                      #   in `cw sessions` too (read-only: no rename/delete)
   cw opencode -p "summarize this repo"   # `opencode run`
   cw zcode            # open the ZCode app on this directory (its sessions
                       #   show in `cw sessions` too)
@@ -129,7 +133,7 @@ Examples:
   cw 3 codex          # continue row 3 in a new Codex session with context
   cw update           # update crossweave itself
   cw update tools     # update claude, codex, kimi, step, pi and opencode (whichever are
-                      #   installed; zcode updates itself)
+                      #   installed; zcode and mcode update themselves -- `mcode update`)
   cw update all       # both of the above
   cw search "the nfc frequency lock issue"   # asks {search.DEFAULT_JUDGE} (the default judge)
   cw search "katago" --judge codex   # judge with a different tool
@@ -143,6 +147,7 @@ Examples:
   cw rename 12 "USB 枚举握手排查"   # rename row 12 in the store itself --
                             #   zcode/codex/claude/step/pi/kimi today; --auto
                             #   proposes titles for the trivial ones via the judge
+                            #   (mcode rows are read-only -- rename them in the app)
   cw 12 rename "USB 枚举握手排查"   # the same command, row first
   CW_VAULT=~/Notes cw note 3   # row 3 as a done/why/open note in the vault,
                             #   one folder per project; again rewrites it
@@ -371,6 +376,30 @@ def build_command(tool, rest):
             cmd += ["--model", model]
         if yolo:
             cmd.append("--trust-all-tools")
+    elif tool == "mcode":
+        # mcode takes a bare positional prompt in both modes, so the trailing
+        # words pass through untouched. A one-shot run is its `exec`
+        # subcommand, which spells --continue in full and takes --model there
+        # too. -y has no counterpart: mcode's approval policy is its own
+        # --permission flag, whose values cw does not guess at -- pass it
+        # through after `--` instead.
+        if add_dirs:
+            raise UsageError("--add-dir is not supported for mcode")
+        if yolo:
+            raise UsageError("-y has no mcode equivalent -- pass its own --permission "
+                             "policy after `--` (mcode --help lists the values)")
+        if print_:
+            cmd = ["mcode", "exec"]
+            if continue_session:
+                cmd.append("--continue")
+            if model:
+                cmd += ["--model", model]
+        else:
+            cmd = ["mcode"]
+            if continue_session:
+                cmd.append("-c")
+            if model:
+                cmd += ["-m", model]
     else:  # kimi
         cmd = ["kimi"]
         if print_:
@@ -405,6 +434,7 @@ CONTEXT_FLAGS = {
     "claude": lambda text: ["--append-system-prompt", text],
     "step": lambda text: ["--append-system-prompt", text],
     "pi": lambda text: ["--append-system-prompt", text],
+    "mcode": lambda text: ["--append-system-prompt", text],
     # -c values are TOML; a JSON string is a valid TOML basic string
     "codex": lambda text: ["-c", "developer_instructions=" + json.dumps(text, ensure_ascii=False)],
 }
