@@ -6,7 +6,7 @@ import sys
 
 from . import sessions
 
-CHAT_TOOLS = ('claude', 'codex', 'kimi', 'step', 'pi', 'zcode', 'agy')
+CHAT_TOOLS = ('claude', 'codex', 'kimi', 'step', 'pi', 'zcode', 'agy', 'mcode')
 
 
 def available(tool):
@@ -19,6 +19,12 @@ def turn_command(tool, sid, text):
     """Continue the exact session, keeping each tool's permission defaults."""
     if tool == 'zcode':
         return ['zcode', '--resume', sid, '-p', text]
+    if tool == 'mcode':
+        # `mcode exec --session <id>` continues that session headlessly.
+        # Verified 2026-12-09 against an idle session: the run's own result
+        # named the same session id, no new session directory appeared, and
+        # the turn landed in that session's transcript.
+        return ['mcode', 'exec', '--session', sid, text]
     if tool == 'agy':
         return ['agy', '--conversation', sid, '-p', text]
     if tool == 'kimi':

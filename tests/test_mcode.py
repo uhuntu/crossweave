@@ -420,6 +420,15 @@ def test_doctor_reports_the_store(store, capsys):
     assert "mcode" in out and "ok" in out and "1 session" in out
 
 
+def test_chat_continues_the_exact_session_headlessly():
+    """`cw chat mcode` rides on `mcode exec --session <id>`, verified live
+    against an idle session (same id back, the turn in its transcript)."""
+    from crossweave import chat
+
+    assert "mcode" in chat.CHAT_TOOLS
+    assert chat.turn_command("mcode", SID, "next") == ["mcode", "exec", "--session", SID, "next"]
+
+
 def test_web_conversation_view_shows_mcode_turns(store):
     sdir = write_session(store, SID)
     record = {"tool": "mcode", "id": SID, "path": str(sdir)}

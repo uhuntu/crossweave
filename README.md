@@ -69,7 +69,7 @@ cw update all    # both
 
 `cw update` detects how crossweave itself was installed and does the right thing: `git pull --ff-only` for a curl/git install, `pip install --upgrade crossweave` for a pip install.
 
-`cw update tools` runs each CLI's own update command (`claude update`, `codex update`, `kimi update --yes`), skipping any that aren't installed. If one fails, the others still run; the exit code reflects the worst failure. ZCode is not attempted; its desktop app manages updates. MiniMax Code is not attempted either: `mcode update` is its own updater and cw has not verified that it runs unattended, so run that yourself.
+`cw update tools` runs each CLI's own update command (`claude update`, `codex update`, `kimi update --yes`), skipping any that aren't installed. If one fails, the others still run; the exit code reflects the worst failure. ZCode is not attempted; its desktop app manages updates. MiniMax Code is not attempted either: `mcode update` takes no flags at all, so cw has no way to ask it for a non-interactive run, and it is left to you.
 
 Two fallbacks exist for flaky networks, both confirmed live on 2026-09-24:
 
@@ -459,7 +459,7 @@ Anything after a literal `--`, or any flag this wrapper doesn't recognize, passe
 - `-y` is refused rather than guessed at: mcode's approval policy is its own `--permission` flag, whose values cw does not translate — pass it yourself after `--`. `--add-dir` is not supported.
 - A fresh interactive launch gets this project's notes appended (`--append-system-prompt`), like claude, step and pi.
 - Handoffs work both ways: mcode takes a bare positional prompt, so `cw <N> mcode` seeds a new session in one step, and `cw <N> <other-tool>` exports a mcode transcript like any other.
-- `cw chat mcode` is not offered: its headless `--session` form is documented for an *active* session, and cw has not verified it against an idle one.
+- `cw chat mcode <id>` continues that exact session headlessly, one turn per message (`mcode exec --session <id> <text>` — verified against an idle session: the run names the same id back and the turn lands in that session's transcript).
 - The store is read-only for cw (see **mcode** under *How session listing works*): `cw rename` and `cw delete` refuse mcode rows, and `cw update tools` leaves mcode alone.
 
 ### Kiro (`cw kiro`)
