@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 pub const TOOLS: &[&str] = &[
-    "claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro",
+    "claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro", "mcode",
 ];
 
 pub const TITLE_SCAN_LINES: usize = 200;

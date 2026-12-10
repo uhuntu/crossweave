@@ -8,7 +8,9 @@ use crate::common::StorePaths;
 use crate::stores::{resolve_tool, session_handoff_details, zcode as store_zcode};
 use crate::zcode::{which_on_path, zcode_cli_on_path};
 
-pub const CHAT_TOOLS: &[&str] = &["claude", "codex", "kimi", "step", "pi", "zcode", "agy"];
+pub const CHAT_TOOLS: &[&str] = &[
+    "claude", "codex", "kimi", "step", "pi", "zcode", "agy", "mcode",
+];
 
 pub fn available(tool: &str) -> bool {
     if tool == "zcode" {
@@ -31,6 +33,17 @@ pub fn turn_command(tool: &str, sid: &str, text: &str) -> Result<Vec<String>, &'
             "--conversation".into(),
             sid.into(),
             "-p".into(),
+            text.into(),
+        ]),
+        "mcode" => Ok(vec![
+            // mcode exec --session <id> continues that session headlessly.
+            // Verified 2026-12-09 against an idle session: the run own result
+            // named the same session id, no new session directory appeared,
+            // and the turn landed in that session transcript.
+            "mcode".into(),
+            "exec".into(),
+            "--session".into(),
+            sid.into(),
             text.into(),
         ]),
         "kimi" => Ok(vec![

@@ -136,6 +136,12 @@ fn contains_ascii_icase(haystack: &[u8], lower_needle: &[u8]) -> bool {
 pub fn literal_texts(tool: &str, entry: &Value) -> Vec<String> {
     let kind = entry.get("type").and_then(|v| v.as_str());
     match tool {
+        "mcode" => {
+            // one {"message_id", "turn_id", "message": {...}} line per message,
+            // with no top-level type of its own; the record reader walks the
+            // blocks, and the scan wants the results and the thinking too.
+            crate::stores::mcode::record_texts(entry, true, true)
+        }
         "kiro" => {
             let Some(payload) = dict_field(entry, "payload") else {
                 return Vec::new();
@@ -408,6 +414,11 @@ pub fn session_literal_scan_files(paths: &StorePaths, record: &LightRecord) -> V
             .into_iter()
             .collect(),
         "kiro" => record
+            .path
+            .iter()
+            .map(|p| p.join("messages.jsonl"))
+            .collect(),
+        "mcode" => record
             .path
             .iter()
             .map(|p| p.join("messages.jsonl"))

@@ -4,7 +4,11 @@ self-update command.
 zcode, codebuddy and workbuddy are absent from TOOL_UPDATE_CMD on purpose --
 zcode and workbuddy are desktop apps that update themselves, and codebuddy is
 an npm package the user updates through their package manager -- and
-`cw update tools` only iterates this dict."""
+`cw update tools` only iterates this dict.
+
+mcode is in the dict but is never actually updated by cw: its updater has no
+non-interactive mode, so cw only detects that a new version exists and tells
+the user to run it from a terminal.  See TOOL_UPDATE_MANUAL below."""
 import importlib
 import json
 import os
@@ -36,6 +40,36 @@ TOOL_UPDATE_CMD = {
     # keyed by the CLI name: a plain "kiro" on PATH is the Kiro IDE launcher.
     # `kiro-cli update --check` reports the version without prompting.
     "kiro-cli": ["kiro-cli", "update"],
+    # mcode's updater accepts no flags at all (`mcode update --check` errors
+    # with "unknown option"), and it only installs after a "[y/N]" prompt that
+    # it refuses to answer without a TTY.  Under cw it therefore never
+    # updates anything -- it is run purely to REPORT whether a new version
+    # exists, and the user is pointed at a terminal to install it.
+    "mcode": ["mcode", "update"],
+}
+
+# Tools whose updater cw cannot drive to completion, only report on.
+#
+# `mcode update` decides interactivity from `process.stdin.isTTY &&
+# process.stdout.isTTY` (verified in the 0.8.7 bundle,
+# chunks/update-*.js).  With no TTY it prints the available version and then
+# "No interactive confirmation is available. Run: <command>", installs
+# nothing, and exits 0 -- the SAME exit code it uses when it is already up
+# to date.  So the exit code cannot distinguish "up to date" from "an update
+# exists but was not applied", and cw has to read stdout to tell them apart.
+#
+# That is the whole reason this tool is handled apart from the rest: running
+# it and believing the exit code would report a successful update while
+# nothing was installed.
+TOOL_UPDATE_MANUAL = {
+    "mcode": (
+        # "MCode X is available on @latest (current Y, installed through Z)."
+        # -- printed by the updater when a newer version exists.
+        "is available on",
+        # The instruction mcode prints instead of installing.  Both this and
+        # the line above appear only on the "an update exists" path.
+        "No interactive confirmation is available",
+    ),
 }
 
 # If this is set, failed updates retry through this proxy. Confirmed live
@@ -247,6 +281,40 @@ TOOL_UPDATE_NOPROXY_DROP = {
     "opencode": ("github.com", "githubusercontent.com", "openai.com",
                  "registry.npmjs.org", ".npmjs.org", ".npmjs.com", ".yarnpkg.com"),
 }
+
+# mcode's updater does one thing beyond checking for a new version: when a
+# staged update is waiting (".mcode-update-pending.json" beside the install),
+# it spawns a detached activator that swaps the active package once the
+# current process exits.  That is a real installation, not a report -- and
+# it is exactly what cw must not trigger behind a live session's back.
+#
+# So cw checks for that file itself and skips mcode entirely when one is
+# there, rather than letting the updater activate it.  The prefix comes from
+# the install.json that ships next to the mcode launcher.
+MCODE_PENDING_UPDATE_FILE = ".mcode-update-pending.json"
+
+
+def mcode_has_pending_update(executable):
+    """True when mcode has a staged update waiting to be activated.
+
+    The updater resolves this the same way: the install.json next to the
+    launcher names the prefix, and the pending file sits in that prefix.
+    """
+    if not executable:
+        return False
+    path = Path(executable).resolve()
+    for parent in path.parents:
+        manifest = parent / "install.json"
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if data.get("updateOwner") == "npm-prefix":
+            prefix = data.get("prefix")
+            if isinstance(prefix, str) and prefix:
+                return (Path(prefix) / MCODE_PENDING_UPDATE_FILE).exists()
+            return False
+    return False
 
 
 def _release_host_env(tool):
@@ -667,6 +735,13 @@ def update_tools():
             print(f"{tool}: managed by {manager} ({package}), skipping")
             continue
 
+        if tool in TOOL_UPDATE_MANUAL and mcode_has_pending_update(executable):
+            # A staged update is waiting, and running the updater now would
+            # activate it -- an installation, not a report.  Leave it alone.
+            print(f"  {tool} has a staged update waiting for it to restart; "
+                  f"skipping so a running session is not disturbed", flush=True)
+            continue
+
         retries = TOOL_UPDATE_RETRIES.get(tool, 0)
         if retries == 0 and proxy and tool not in TOOL_UPDATE_FALLBACK_CMD:
             # No per-tool retry policy, but the proxy fallback still earns one
@@ -679,16 +754,33 @@ def update_tools():
         print(f"Updating {tool} ...", flush=True)
         # Tools with fallback markers get their output captured even with no
         # retry policy, so known updater defects can be routed to the official
-        # platform installer.
+        # platform installer.  Tools that cw only reports on need their output
+        # captured too: their exit code cannot say whether an update exists.
         fallback_markers = TOOL_UPDATE_FALLBACK_MARKERS.get(tool, ())
+        manual_markers = TOOL_UPDATE_MANUAL.get(tool, ())
         env = _release_host_env(tool)
         last_code, _gave_up, output = run_with_retries(
             argv, retries, proxy,
             failure_markers=TOOL_UPDATE_FAILURE_MARKERS.get(tool, ()),
             recovery_markers=TOOL_UPDATE_RECOVERY_MARKERS.get(tool, ()),
-            capture=bool(fallback_markers),
+            capture=bool(fallback_markers) or bool(manual_markers),
             env=env,
         )
+
+        if manual_markers and any(marker in output for marker in manual_markers):
+            # The updater found a newer version but cannot install it without
+            # a terminal.  Say so plainly and fail the run: reporting success
+            # here would be a lie, since nothing was installed.
+            print(
+                f"  {tool} has a newer version available, but its updater only "
+                f"installs from a terminal.",
+                flush=True,
+            )
+            print(
+                f"  run `{tool} update` in an interactive terminal to install it.",
+                flush=True,
+            )
+            last_code = max(last_code, 1)
 
         fallback_cmd = TOOL_UPDATE_FALLBACK_CMD.get(tool, {}).get(_platform_name())
         if (

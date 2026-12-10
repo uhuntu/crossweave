@@ -570,6 +570,15 @@ pub fn cmd_delete(paths: &StorePaths, argv: &[String]) -> i32 {
         return 1;
     };
 
+    if entry.tool == "mcode" {
+        // Why a mcode row is never deleted: the store is the runtime own
+        // state, and cw only reads it.
+        eprintln!(
+            "cw delete: mcode sessions belong to the MiniMax Code runtime and cw only reads that store -- delete the session from the app or the CLI instead"
+        );
+        return 1;
+    }
+
     let extra_home = record.extra_home.as_deref();
     let files = target_paths(&lookup_paths, &record);
     if files.is_empty() && !matches!(entry.tool.as_str(), "agy" | "opencode" | "zcode") {

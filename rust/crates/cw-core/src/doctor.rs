@@ -334,6 +334,69 @@ fn check_agy(paths: &StorePaths) -> (Status, usize, Option<String>) {
     }
 }
 
+/// MiniMax Code dated session directories under the runtime data dir.
+///
+/// The state database beside them is what carries titles and workspaces, so
+/// its absence is not a broken store -- it is a listing with first-prompt
+/// titles and no directories, and the note says so rather than the verdict
+/// claiming health it cannot see.
+fn check_mcode(paths: &StorePaths) -> (Status, usize, Option<String>) {
+    let root = paths.home.join(".minimax");
+    let sessions_dir = root.join("v2").join("sessions");
+    if !sessions_dir.is_dir() {
+        return (Status::Missing, 0, None);
+    }
+    let mut files = 0usize;
+    for y in read_dirs(&sessions_dir) {
+        for m in read_dirs(&y) {
+            for d in read_dirs(&m) {
+                for s in read_dirs(&d) {
+                    if s.join("messages.jsonl").is_file() {
+                        files += 1;
+                    }
+                }
+            }
+        }
+    }
+    let records = crate::stores::mcode::light_records(paths, true).len();
+    let (state, count, note) = verdict(files, records);
+    if state != Status::Ok {
+        return (state, count, note);
+    }
+    let has_db = root
+        .join("v2")
+        .join("sqlite")
+        .join("runtime-state.sqlite")
+        .is_file();
+    let mut parts = vec![if crate::stores::mcode::cli_on_path() {
+        "CLI on PATH".to_string()
+    } else {
+        "no mcode CLI on PATH".to_string()
+    }];
+    if !has_db {
+        parts.push("no state db: titles from first prompts, no directories".to_string());
+    }
+    let suffix = parts.join("; ");
+    let note = match note {
+        Some(n) => Some(format!("{n}; {suffix}")),
+        None => Some(suffix),
+    };
+    (Status::Ok, count, note)
+}
+
+fn read_dirs(path: &Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = fs::read_dir(path) else {
+        return Vec::new();
+    };
+    let mut out: Vec<std::path::PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    out.sort();
+    out
+}
+
 type CheckFn = fn(&StorePaths) -> (Status, usize, Option<String>);
 
 const CHECKS: &[(&str, CheckFn)] = &[
@@ -345,6 +408,7 @@ const CHECKS: &[(&str, CheckFn)] = &[
     ("opencode", check_opencode),
     ("zcode", check_zcode),
     ("agy", check_agy),
+    ("mcode", check_mcode),
 ];
 
 pub fn cmd_doctor(paths: &StorePaths, argv: &[String]) -> i32 {

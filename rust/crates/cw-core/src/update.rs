@@ -23,7 +23,80 @@ pub const TOOL_UPDATE_CMD: &[(&str, &[&str])] = &[
     ("opencode", &["opencode", "upgrade"]),
     ("agy", &["agy", "update"]),
     ("kiro-cli", &["kiro-cli", "update"]),
+    ("mcode", &["mcode", "update"]),
 ];
+
+/// Tools whose updater cw cannot drive to completion, only report on.
+///
+/// `mcode update` decides interactivity from `process.stdin.isTTY &&
+/// process.stdout.isTTY` (verified in the 0.8.7 bundle,
+/// chunks/update-*.js).  With no TTY it prints the available version and
+/// then "No interactive confirmation is available. Run: <command>",
+/// installs nothing, and exits 0 -- the SAME exit code it uses when it is
+/// already up to date.  So the exit code cannot distinguish "up to date"
+/// from "an update exists but was not applied", and cw has to read stdout to
+/// tell them apart.
+///
+/// That is the whole reason this tool is handled apart from the rest:
+/// running it and believing the exit code would report a successful update
+/// while nothing was installed.
+pub const TOOL_UPDATE_MANUAL: &[(&str, &[&str])] = &[(
+    "mcode",
+    &[
+        // "MCode X is available on @latest (current Y, installed through Z)."
+        // -- printed by the updater when a newer version exists.
+        "is available on",
+        // The instruction mcode prints instead of installing.  Both this and
+        // the line above appear only on the "an update exists" path.
+        "No interactive confirmation is available",
+    ],
+)];
+
+pub fn manual_markers_for(tool: &str) -> &'static [&'static str] {
+    TOOL_UPDATE_MANUAL
+        .iter()
+        .find(|(name, _)| *name == tool)
+        .map(|(_, markers)| *markers)
+        .unwrap_or(&[])
+}
+
+/// mcode's updater does one thing beyond checking for a new version: when a
+/// staged update is waiting (".mcode-update-pending.json" beside the
+/// install), it spawns a detached activator that swaps the active package
+/// once the current process exits.  That is a real installation, not a
+/// report -- and it is exactly what cw must not trigger behind a live
+/// session's back.
+///
+/// So cw checks for that file itself and skips mcode entirely when one is
+/// there, rather than letting the updater activate it.  The prefix comes
+/// from the install.json that ships next to the mcode launcher.
+pub const MCODE_PENDING_UPDATE_FILE: &str = ".mcode-update-pending.json";
+
+pub fn mcode_has_pending_update(executable: &Path) -> bool {
+    if executable.as_os_str().is_empty() {
+        return false;
+    }
+    let Ok(resolved) = fs::canonicalize(executable) else {
+        return false;
+    };
+    for parent in resolved.ancestors() {
+        let manifest = parent.join("install.json");
+        let Ok(raw) = fs::read_to_string(&manifest) else {
+            continue;
+        };
+        let Ok(data) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        if data.get("updateOwner").and_then(Value::as_str) != Some("npm-prefix") {
+            continue;
+        }
+        let Some(prefix) = data.get("prefix").and_then(Value::as_str) else {
+            return false;
+        };
+        return Path::new(prefix).join(MCODE_PENDING_UPDATE_FILE).exists();
+    }
+    false
+}
 
 pub const GIT_FATAL_MARKERS: &[&str] = &[
     "cannot pull with rebase",
@@ -859,10 +932,22 @@ pub fn update_tools() -> i32 {
         if retries == 0 && proxy_ref.is_some() && fb_cmd.is_none() {
             retries = 1;
         }
+
+        if !manual_markers_for(tool).is_empty() && mcode_has_pending_update(&executable) {
+            // A staged update is waiting, and running the updater now would
+            // activate it -- an installation, not a report.  Leave it alone.
+            println!(
+                "  {tool} has a staged update waiting for it to restart; skipping so a running session is not disturbed"
+            );
+            let _ = std::io::stdout().flush();
+            continue;
+        }
+
         println!("Updating {tool} ...");
         let _ = std::io::stdout().flush();
 
         let rel_env = release_host_env(tool);
+        let manual_markers = manual_markers_for(tool);
         let (mut last_code, _, output) = run_with_retries(
             &argv,
             retries,
@@ -870,9 +955,21 @@ pub fn update_tools() -> i32 {
             failure_markers_for(tool),
             &[],
             recovery_markers_for(tool),
-            !fb_markers.is_empty(),
+            !fb_markers.is_empty() || !manual_markers.is_empty(),
             rel_env.as_ref(),
         );
+
+        if !manual_markers.is_empty() && manual_markers.iter().any(|m| output.contains(m)) {
+            // The updater found a newer version but cannot install it without
+            // a terminal.  Say so plainly and fail the run: reporting success
+            // here would be a lie, since nothing was installed.
+            println!(
+                "  {tool} has a newer version available, but its updater only installs from a terminal."
+            );
+            println!("  run `{tool} update` in an interactive terminal to install it.");
+            let _ = std::io::stdout().flush();
+            last_code = last_code.max(1);
+        }
 
         let marker_hit = fb_markers.iter().any(|m| output.contains(m));
         if last_code != 0 && marker_hit {
@@ -1002,5 +1099,84 @@ mod tests {
     #[test]
     fn cmd_update_rejects_unexpected_arg() {
         assert_eq!(cmd_update(&["bogus".into()]), 1);
+    }
+    #[test]
+    fn mcode_is_in_the_tool_list() {
+        let mcode: Vec<&str> = TOOL_UPDATE_CMD
+            .iter()
+            .filter(|(tool, _)| *tool == "mcode")
+            .flat_map(|(_, argv)| argv.iter().copied())
+            .collect();
+        assert_eq!(mcode, vec!["mcode", "update"]);
+    }
+
+    #[test]
+    fn manual_markers_are_only_for_mcode() {
+        assert!(!manual_markers_for("mcode").is_empty());
+        assert!(manual_markers_for("claude").is_empty());
+        assert!(manual_markers_for("codex").is_empty());
+        assert!(manual_markers_for("opencode").is_empty());
+    }
+
+    #[test]
+    fn mcode_available_output_is_detected() {
+        // Verbatim from the 0.8.7 bundle: what mcode prints when it finds a
+        // newer version but has no TTY to confirm in.
+        let output = "MCode 0.8.8 is available on @latest (current 0.8.7, installed through npm).\nCommand: npm install -g @minimax-ai/code@latest\nNo interactive confirmation is available. Run: npm install -g @minimax-ai/code@latest\n";
+        let markers = manual_markers_for("mcode");
+        assert!(markers.iter().any(|m| output.contains(m)));
+    }
+
+    #[test]
+    fn mcode_current_output_is_not_detected() {
+        let output = "MCode 0.8.7 is current on @latest.\n";
+        let markers = manual_markers_for("mcode");
+        assert!(!markers.iter().any(|m| output.contains(m)));
+    }
+
+    #[test]
+    fn mcode_ahead_output_is_not_detected() {
+        let output = "MCode 0.8.7 is newer than @latest 0.8.8; no update was applied.\n";
+        let markers = manual_markers_for("mcode");
+        assert!(!markers.iter().any(|m| output.contains(m)));
+    }
+    #[test]
+    fn mcode_pending_update_is_detected_from_install_manifest() {
+        let root = env::temp_dir().join(format!("cw_mcode_pending_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let prefix = root.join("mcode-prefix");
+        let bin_dir = prefix.join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let launcher = bin_dir.join("mcode");
+        fs::write(&launcher, "").unwrap();
+        fs::write(
+            prefix.join("install.json"),
+            format!(
+                r#"{{"updateOwner":"npm-prefix","prefix":"{}"}}"#,
+                prefix.display()
+            ),
+        )
+        .unwrap();
+
+        assert!(!mcode_has_pending_update(&launcher));
+
+        fs::write(prefix.join(MCODE_PENDING_UPDATE_FILE), "{}").unwrap();
+        assert!(mcode_has_pending_update(&launcher));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mcode_pending_update_absent_without_install_manifest() {
+        let root = env::temp_dir().join(format!("cw_mcode_nomanifest_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let bin_dir = root.join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let launcher = bin_dir.join("mcode");
+        fs::write(&launcher, "").unwrap();
+
+        assert!(!mcode_has_pending_update(&launcher));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

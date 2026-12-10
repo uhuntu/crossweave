@@ -35,10 +35,11 @@ Both `cargo clippy` and `cargo test` run automatically in GitHub Actions via `.g
 | Stage 4B | `6cbd26f` | `export`, background `autoexport`, `machines` SSH/merge/update, launch hooks (`attach_context`, `steer_hint`) | `exporter.rs`, `autoexport.rs`, `machines.rs` |
 | Stage 5A | `38f3204` | `chat`, `herdr`, `update`, `codexpkg` standalone updater | `chat.rs`, `herdr.rs`, `update.rs`, `codexpkg.rs` |
 | Stage 5B | `3e0795b` | Native `cw mcp` Streamable HTTP server, OAuth 2.1 PKCE, filesystem & session tools | `mcp_server.rs`, `mcp_auth.rs`, `mcp_tools.rs` |
+| Stage 5C | (this change) | MiniMax Code store reader: 10th store, read-only (session walk, `manifest.json`, read-only join against the runtime's `runtime-state.sqlite`), plus `cw mcode` launch and `cw chat mcode` | `stores/mcode.rs`, `doctor.rs`, `chat.rs`, `cli.rs` |
 
 ### Python Fallback Boundary
 
-As of Stage 5B, **all everyday CLI subcommands, `cw mcp`, and direct tool launches execute natively in Rust** without invoking Python. Only the heavy GUI / web UI entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
+As of Stage 5C, **all everyday CLI subcommands, `cw mcp`, and direct tool launches execute natively in Rust** without invoking Python. Only the heavy GUI / web UI entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
 
 - `cw ui` (`src/crossweave/ui.py`)
 - `cw web` (`src/crossweave/web.py`)
@@ -54,4 +55,4 @@ Override environment variables respected by the fallback / update paths:
 1. **Command alias symlinks**: Point compatibility command names (`crossweave`, `cx`, `aim`, `aimux`, `clisweave` in `~/.local/bin/`) to `rust/target/release/cw` alongside `cw`.
 2. **Installer & self-update integration**: Teach `install.sh`, `install.ps1`, and `update::update_self` to rebuild or install the Rust release binary automatically when a Rust toolchain is present.
 3. **Windows CI Python parity**: Address the 7 pre-existing Python `pytest` failures on `windows-latest` (`test_agy.py`, `test_entry_points.py`, `test_mcp.py`, `test_update.py`, `test_web.py`) if a fully green Windows matrix is desired.
-4. **Stage 5C (deferrable)**: Port `ui`/`web`/`gui`/`tray` (~2,287 Python LOC) to Rust only if removing the Python runtime dependency completely becomes a goal.
+4. **Stage 5D (deferrable)**: Port `ui`/`web`/`gui`/`tray` (~2,287 Python LOC) to Rust only if removing the Python runtime dependency completely becomes a goal.

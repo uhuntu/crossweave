@@ -286,6 +286,7 @@ fn resume_tool_picker(paths: &StorePaths, tool: &str) -> ResumeAction {
             "--resume-picker".into(),
         ]),
         "step" => ResumeAction::Exec(vec!["step".into(), "--resume".into()]),
+        "mcode" => ResumeAction::Exec(vec!["mcode".into(), "--session".into()]),
         "zcode" => {
             if zcode_cli_on_path() {
                 if zcode_tui_known_missing(&paths.zcode_tui_memo) {
@@ -426,6 +427,13 @@ pub fn resume_tool_session(
                 "--resume-id".into(),
                 full_id,
             ];
+            cmd.extend(extra.iter().cloned());
+            ResumeAction::Exec(cmd)
+        }
+        "mcode" => {
+            // "mcode --session <id>" reopens that session in the TUI; words
+            // after the id ride along as mcode's own positional prompt.
+            let mut cmd = vec!["mcode".into(), "--session".into(), full_id];
             cmd.extend(extra.iter().cloned());
             ResumeAction::Exec(cmd)
         }

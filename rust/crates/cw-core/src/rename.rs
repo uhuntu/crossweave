@@ -673,6 +673,15 @@ pub fn is_live(paths: &StorePaths, r: &LightRecord) -> bool {
 }
 
 fn not_renamable(r: &LightRecord) {
+    if r.tool == "mcode" {
+        // The only title field sits in the MiniMax Code runtime's own state
+        // database, which cw opens read-only; and a session directory the
+        // runtime is still writing must not be touched underneath it.
+        eprintln!(
+            "cw rename: a mcode session's title lives in the MiniMax Code runtime's own store, which cw only reads -- rename it in the app"
+        );
+        return;
+    }
     eprintln!(
         "cw rename: {} sessions have no rename surface cw knows -- refusing to guess",
         r.tool

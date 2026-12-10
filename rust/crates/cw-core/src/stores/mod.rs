@@ -3,6 +3,7 @@ pub mod claude;
 pub mod codex;
 pub mod kimi;
 pub mod kiro;
+pub mod mcode;
 pub mod opencode;
 pub mod step;
 pub mod zcode;
@@ -34,6 +35,7 @@ pub fn light_records_for_tool(paths: &StorePaths, tool: &str, show_all: bool) ->
         "codex" => codex::light_records(paths),
         "kimi" => kimi::light_records(paths, show_all),
         "kiro" => kiro::light_records(paths),
+        "mcode" => mcode::light_records(paths, show_all),
         "step" => step::step_light_records(paths, show_all),
         "pi" => step::pi_light_records(paths, show_all),
         "opencode" => opencode::light_records(paths, show_all),
@@ -80,6 +82,11 @@ pub fn snippet_for(paths: &StorePaths, r: &LightRecord) -> String {
             .as_deref()
             .map(|p| kiro::snippet(p, 12, 800))
             .unwrap_or_default(),
+        "mcode" => r
+            .path
+            .as_deref()
+            .map(|p| mcode::snippet(p, 12, 800))
+            .unwrap_or_default(),
         "kimi" => r
             .dir
             .as_deref()
@@ -95,6 +102,7 @@ pub fn resolve_tool(paths: &StorePaths, tool: &str, prefix: &str) -> Vec<String>
         "codex" => codex::resolve(paths, prefix),
         "kimi" => kimi::resolve(paths, prefix),
         "kiro" => kiro::resolve(paths, prefix),
+        "mcode" => mcode::resolve(paths, prefix),
         "step" => step::step_resolve(paths, prefix),
         "pi" => step::pi_resolve(paths, prefix),
         "opencode" => opencode::resolve(paths, prefix),
@@ -128,6 +136,7 @@ pub fn session_cwd(paths: &StorePaths, tool: &str, sid: &str) -> Option<String> 
         "zcode" => zcode::session_cwd(paths, sid),
         "agy" => agy::session_cwd(paths, sid),
         "kiro" => kiro::session_cwd(paths, sid),
+        "mcode" => mcode::session_cwd(paths, sid),
         _ => None,
     }
 }
@@ -150,6 +159,9 @@ pub fn find_record(paths: &StorePaths, tool: &str, sid: &str) -> Option<LightRec
         }
         "kimi" => kimi::record_by_id(paths, sid),
         "kiro" => kiro::light_records(paths).into_iter().find(|r| r.id == sid),
+        "mcode" => mcode::light_records(paths, true)
+            .into_iter()
+            .find(|r| r.id == sid),
         "step" => step::step_light_records(paths, true)
             .into_iter()
             .find(|r| r.id == sid),
@@ -492,6 +504,17 @@ pub fn resolve_title_and_cwd(
                 .unwrap_or_else(|| "(no title)".to_string());
             (t, r.cwd.clone())
         }
+        "mcode" => {
+            // The runtime own titler keeps the stored title current, and the
+            // light record normalized it on the way in.
+            let t = r
+                .title
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("(no title)")
+                .to_string();
+            (t, r.cwd.clone())
+        }
         _ => {
             let t = r
                 .dir
@@ -596,6 +619,7 @@ pub fn is_tool_started_row(
 pub fn session_turns(paths: &StorePaths, r: &LightRecord) -> Option<usize> {
     match r.tool.as_str() {
         "kiro" => r.path.as_deref().and_then(kiro::turn_count),
+        "mcode" => r.path.as_deref().and_then(mcode::turn_count),
         "zcode" => zcode::session_turns(paths, &r.id),
         "opencode" => opencode::session_turns(paths, &r.id),
         "agy" => agy::session_turns(paths, &r.id),
@@ -863,6 +887,7 @@ pub fn session_last_message(paths: &StorePaths, r: &LightRecord) -> Option<Strin
         "zcode" => Some(zcode::last_message(paths, &r.id)),
         "opencode" => Some(opencode::last_message(paths, &r.id)),
         "kiro" => Some(r.path.as_deref().and_then(kiro::last_message)),
+        "mcode" => Some(r.path.as_deref().and_then(mcode::last_message)),
         "agy" => Some(agy::last_message(paths, &r.id)),
         _ => None,
     };
@@ -940,6 +965,11 @@ pub fn session_messages(paths: &StorePaths, r: &LightRecord) -> Vec<(String, Str
             .as_deref()
             .map(kiro::handoff_messages)
             .unwrap_or_default(),
+        "mcode" => r
+            .path
+            .as_deref()
+            .map(mcode::handoff_messages)
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -1004,6 +1034,13 @@ pub fn session_handoff_details(
                 .find(|r| r.id == sid)?;
             let path = rec.path?;
             (rec.cwd, kiro::handoff_messages(&path))
+        }
+        "mcode" => {
+            let rec = mcode::light_records(paths, true)
+                .into_iter()
+                .find(|r| r.id == sid)?;
+            let path = rec.path?;
+            (rec.cwd, mcode::handoff_messages(&path))
         }
         "kimi" => {
             let rec = kimi::record_by_id(paths, sid)?;

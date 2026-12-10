@@ -69,7 +69,9 @@ cw update all    # both
 
 `cw update` detects how crossweave itself was installed and does the right thing: `git pull --ff-only` for a curl/git install, `pip install --upgrade crossweave` for a pip install.
 
-`cw update tools` runs each CLI's own update command (`claude update`, `codex update`, `kimi update --yes`), skipping any that aren't installed. If one fails, the others still run; the exit code reflects the worst failure. ZCode is not attempted; its desktop app manages updates. MiniMax Code is not attempted either: `mcode update` takes no flags at all, so cw has no way to ask it for a non-interactive run, and it is left to you.
+`cw update tools` runs each CLI's own update command (`claude update`, `codex update`, `kimi update --yes`), skipping any that aren't installed. If one fails, the others still run; the exit code reflects the worst failure. ZCode is not attempted; its desktop app manages updates.
+
+MiniMax Code is checked but never installed by cw. `mcode update` takes no flags at all, and with no terminal to confirm in it reports the available version, installs nothing, and exits 0 -- the same exit code it uses when it is already up to date. cw therefore reads its output instead of its exit code: when a newer version exists it says so and tells you to run `mcode update` in an interactive terminal, and the run fails rather than reporting a successful update that installed nothing. When a staged update is already waiting for mcode to restart, cw skips it entirely -- running the updater then would activate that update, and that is an installation rather than a report.
 
 Two fallbacks exist for flaky networks, both confirmed live on 2026-09-24:
 
@@ -460,7 +462,7 @@ Anything after a literal `--`, or any flag this wrapper doesn't recognize, passe
 - A fresh interactive launch gets this project's notes appended (`--append-system-prompt`), like claude, step and pi.
 - Handoffs work both ways: mcode takes a bare positional prompt, so `cw <N> mcode` seeds a new session in one step, and `cw <N> <other-tool>` exports a mcode transcript like any other.
 - `cw chat mcode <id>` continues that exact session headlessly, one turn per message (`mcode exec --session <id> <text>` — verified against an idle session: the run names the same id back and the turn lands in that session's transcript).
-- The store is read-only for cw (see **mcode** under *How session listing works*): `cw rename` and `cw delete` refuse mcode rows, and `cw update tools` leaves mcode alone.
+- The store is read-only for cw (see **mcode** under *How session listing works*): `cw rename` and `cw delete` refuse mcode rows, and `cw update tools` only reports on mcode -- it never installs it.
 
 ### Kiro (`cw kiro`)
 `cw kiro` starts the Kiro CLI (`kiro-cli chat`) on the current directory. Its sessions live in `~/.kiro/sessions`, which the Kiro CLI and the Kiro VS Code extension share, so both show up in `cw sessions --tool kiro`.
