@@ -129,6 +129,7 @@ from .kiro import (
 )
 from .mcode import (
     mcode_handoff_messages,
+    mcode_has_custom_title,
     mcode_last_message,
     mcode_light_records,
     mcode_messages_path,
@@ -1701,6 +1702,8 @@ def _has_user_title(r):
         return agy_has_custom_title(r["id"])
     if tool == "zcode":
         return zcode_has_custom_title(r["id"])
+    if tool == "mcode":
+        return mcode_has_custom_title(r["id"])
     return False
 
 

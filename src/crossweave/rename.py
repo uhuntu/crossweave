@@ -471,6 +471,65 @@ def _step_name(title):
     return re.sub(r"[\r\n]+", " ", title).strip()
 
 
+def _rename_mcode_db(db_path, sid, title):
+    """Update `local_runtime_sessions.title` and mark `titleSource='manual'`."""
+    import sqlite3
+
+    if not os.path.isfile(db_path):
+        return False
+    con = sqlite3.connect(db_path, timeout=10)
+    try:
+        with con:
+            cols = {
+                r[1]
+                for r in con.execute("PRAGMA table_info(local_runtime_sessions)").fetchall()
+            }
+            if "title" not in cols:
+                return False
+            if "extra_data_json" in cols:
+                row = con.execute(
+                    "SELECT extra_data_json FROM local_runtime_sessions WHERE session_id=?",
+                    (sid,),
+                ).fetchone()
+                if row is None:
+                    return False
+                try:
+                    extra = json.loads(row[0]) if isinstance(row[0], str) and row[0].strip() else {}
+                except Exception:
+                    extra = {}
+                if not isinstance(extra, dict):
+                    extra = {}
+                extra["titleSource"] = "manual"
+                if "titleReviewState" in extra:
+                    extra["titleReviewState"] = "completed"
+                cur = con.execute(
+                    "UPDATE local_runtime_sessions SET title=?, extra_data_json=? WHERE session_id=?",
+                    (title, json.dumps(extra, ensure_ascii=False, separators=(",", ":")), sid),
+                )
+            else:
+                cur = con.execute(
+                    "UPDATE local_runtime_sessions SET title=? WHERE session_id=?",
+                    (title, sid),
+                )
+            return cur.rowcount > 0
+    except sqlite3.Error:
+        return False
+    finally:
+        con.close()
+
+
+def _rename_mcode(sid, title):
+    from . import mcode
+
+    updated = False
+    for root, extra_home in mcode._roots():
+        if extra_home is not None:
+            continue
+        if _rename_mcode_db(mcode._state_db(root), sid, title):
+            updated = True
+    return updated
+
+
 def _apply(r, title):
     if r.get("extra_home"):
         return False
@@ -491,6 +550,8 @@ def _apply(r, title):
         return _rename_kimi(r.get("dir"), title)
     if tool == "kiro":
         return _rename_kiro(r.get("path"), title)
+    if tool == "mcode":
+        return _rename_mcode(sid, title)
     return False
 
 
@@ -513,7 +574,7 @@ def _is_trivial(title):
 # only title field either offers sits in a live app's own database, not in
 # the transcript cw reads -- and both are refused before anything else
 # happens to their rows.
-_RENAMABLE = ("zcode", "agy", "codex", "claude", "step", "pi", "kimi", "kiro")
+_RENAMABLE = ("zcode", "agy", "codex", "claude", "step", "pi", "kimi", "kiro", "mcode")
 
 
 def _is_live(r):

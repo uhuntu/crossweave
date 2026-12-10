@@ -439,6 +439,7 @@ fn has_user_title(paths: &StorePaths, r: &LightRecord) -> bool {
         "kimi" => r.dir.as_deref().is_some_and(kimi::has_custom_title),
         "agy" => agy::has_custom_title(paths, &r.id),
         "zcode" => zcode::has_custom_title(paths, &r.id),
+        "mcode" => mcode::has_custom_title(paths, &r.id),
         _ => false,
     }
 }

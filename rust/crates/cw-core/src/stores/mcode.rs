@@ -461,6 +461,43 @@ fn session_rows(root: &Path) -> HashMap<String, SessionRow> {
     out
 }
 
+/// State database paths for the machine's own writable MiniMax Code profiles
+/// (excluding read-only extra homes).
+pub fn writable_state_dbs(paths: &StorePaths) -> Vec<PathBuf> {
+    roots(paths)
+        .into_iter()
+        .filter(|(_, extra)| extra.is_none())
+        .map(|(root, _)| root.join("v2").join("sqlite").join("runtime-state.sqlite"))
+        .collect()
+}
+
+/// True when `sid` carries `titleSource == "manual"` in `extra_data_json`.
+pub fn has_custom_title(paths: &StorePaths, sid: &str) -> bool {
+    if sid.is_empty() {
+        return false;
+    }
+    for (root, _) in roots(paths) {
+        let Some(con) = state_db(&root) else {
+            continue;
+        };
+        let Ok(raw) = con.query_row(
+            "SELECT extra_data_json FROM local_runtime_sessions WHERE session_id = ?1",
+            [sid],
+            |row| row.get::<_, Option<String>>(0),
+        ) else {
+            continue;
+        };
+        if let Some(text) = raw.filter(|s| !s.trim().is_empty()) {
+            if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) {
+                if map.get("titleSource").and_then(|v| v.as_str()) == Some("manual") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// The store keeps times as epoch milliseconds; the listing works in
 /// whole seconds. A stamp that truncates to zero -- missing, or under a
 /// second old -- reads as None, which is what the caller falls back

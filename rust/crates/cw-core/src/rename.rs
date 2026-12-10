@@ -21,7 +21,7 @@ use crate::search::{
 };
 use crate::stores::codex::CODEX_BOILERPLATE_PREFIXES;
 use crate::stores::{
-    agy, codex, find_record, gather_light_records, handoff_source_of, kimi, resolve_row,
+    agy, codex, find_record, gather_light_records, handoff_source_of, kimi, mcode, resolve_row,
     resolve_title_and_cwd, session_messages, snippet_for, HANDOFF_MAX_DEPTH,
 };
 
@@ -34,7 +34,7 @@ pub const DIGEST_REPLIES: usize = 30;
 pub const DIGEST_REPLY_CHARS: usize = 3000;
 
 pub const RENAMABLE: &[&str] = &[
-    "zcode", "agy", "codex", "claude", "step", "pi", "kimi", "kiro",
+    "zcode", "agy", "codex", "claude", "step", "pi", "kimi", "kiro", "mcode",
 ];
 
 const SEP_CHARS: &[char] = &[
@@ -614,6 +614,76 @@ pub fn rename_step(title: &str, path: Option<&Path>) -> bool {
     append_keep_mtime(p, &line)
 }
 
+fn rename_mcode_db(db_path: &Path, sid: &str, title: &str) -> bool {
+    if !db_path.is_file() {
+        return false;
+    }
+    let Ok(con) = Connection::open(db_path) else {
+        return false;
+    };
+    let _ = con.busy_timeout(Duration::from_secs(10));
+    let mut cols: HashSet<String> = HashSet::new();
+    if let Ok(mut stmt) = con.prepare("PRAGMA table_info(local_runtime_sessions)") {
+        if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) {
+            for col in rows.flatten() {
+                cols.insert(col);
+            }
+        }
+    }
+    if !cols.contains("title") {
+        return false;
+    }
+    if cols.contains("extra_data_json") {
+        let existing: Option<Option<String>> = con
+            .query_row(
+                "SELECT extra_data_json FROM local_runtime_sessions WHERE session_id = ?1",
+                params![sid],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .ok();
+        let Some(raw_opt) = existing else {
+            return false;
+        };
+        let mut map = raw_opt
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        map.insert("titleSource".to_string(), Value::String("manual".to_string()));
+        if map.contains_key("titleReviewState") {
+            map.insert(
+                "titleReviewState".to_string(),
+                Value::String("completed".to_string()),
+            );
+        }
+        let Ok(extra_json) = serde_json::to_string(&Value::Object(map)) else {
+            return false;
+        };
+        con.execute(
+            "UPDATE local_runtime_sessions SET title = ?1, extra_data_json = ?2 WHERE session_id = ?3",
+            params![title, extra_json, sid],
+        )
+        .is_ok_and(|n| n > 0)
+    } else {
+        con.execute(
+            "UPDATE local_runtime_sessions SET title = ?1 WHERE session_id = ?2",
+            params![title, sid],
+        )
+        .is_ok_and(|n| n > 0)
+    }
+}
+
+fn rename_mcode(paths: &StorePaths, sid: &str, title: &str) -> bool {
+    let mut updated = false;
+    for db in mcode::writable_state_dbs(paths) {
+        if rename_mcode_db(&db, sid, title) {
+            updated = true;
+        }
+    }
+    updated
+}
+
 pub fn apply_rename(paths: &StorePaths, r: &LightRecord, title: &str) -> bool {
     if r.extra_home.is_some() {
         return false;
@@ -626,6 +696,7 @@ pub fn apply_rename(paths: &StorePaths, r: &LightRecord, title: &str) -> bool {
         "step" | "pi" => rename_step(title, r.path.as_deref()),
         "kimi" => rename_kimi(r.dir.as_deref(), title),
         "kiro" => rename_kiro(r.path.as_deref(), title),
+        "mcode" => rename_mcode(paths, &r.id, title),
         _ => false,
     }
 }
@@ -1593,5 +1664,59 @@ mod tests {
         );
         assert_eq!(request_text("好的"), "");
         assert_eq!(request_text("<system-reminder>hi</system-reminder>"), "");
+    }
+
+    #[test]
+    fn rename_mcode_updates_db_and_marks_manual() {
+        let tmp = std::env::temp_dir().join(format!(
+            "cw-rename-mcode-{}-{}",
+            std::process::id(),
+            next_random_u64()
+        ));
+        let paths = StorePaths::for_home(&tmp);
+        let db_path = tmp
+            .join(".minimax")
+            .join("v2")
+            .join("sqlite")
+            .join("runtime-state.sqlite");
+        fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let con = Connection::open(&db_path).unwrap();
+        con.execute_batch(
+            "CREATE TABLE local_runtime_sessions (
+                session_id TEXT PRIMARY KEY,
+                title TEXT,
+                updated_at_ms INTEGER,
+                extra_data_json TEXT NOT NULL DEFAULT '{}'
+            );
+            INSERT INTO local_runtime_sessions VALUES (
+                'mvs_1234', 'Old title', 1700000000000,
+                '{\"titleSource\":\"auto\",\"titleReviewState\":\"pending\",\"origin\":\"user\"}'
+            );",
+        )
+        .unwrap();
+        drop(con);
+
+        assert!(!mcode::has_custom_title(&paths, "mvs_1234"));
+        let rec = LightRecord::new("mcode", "mvs_1234", 1700000000.0);
+        assert!(apply_rename(&paths, &rec, "New mcode title"));
+        assert!(mcode::has_custom_title(&paths, "mvs_1234"));
+
+        let con = Connection::open(&db_path).unwrap();
+        let (title, updated_at_ms, extra_raw): (String, i64, String) = con
+            .query_row(
+                "SELECT title, updated_at_ms, extra_data_json FROM local_runtime_sessions WHERE session_id = 'mvs_1234'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        drop(con);
+        assert_eq!(title, "New mcode title");
+        assert_eq!(updated_at_ms, 1700000000000);
+        let extra: Value = serde_json::from_str(&extra_raw).unwrap();
+        assert_eq!(extra["titleSource"], "manual");
+        assert_eq!(extra["titleReviewState"], "completed");
+        assert_eq!(extra["origin"], "user");
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

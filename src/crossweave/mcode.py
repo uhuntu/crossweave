@@ -174,6 +174,34 @@ def _session_rows(root):
     return out
 
 
+def mcode_has_custom_title(sid):
+    """True when `sid` carries `titleSource == 'manual'` in `extra_data_json`."""
+    if not sid:
+        return False
+    for root, _extra in _roots():
+        con = _connect(_state_db(root))
+        if con is None:
+            continue
+        try:
+            row = con.execute(
+                "SELECT extra_data_json FROM local_runtime_sessions WHERE session_id = ?",
+                (sid,),
+            ).fetchone()
+        except sqlite3.Error:
+            continue
+        if row is None:
+            continue
+        raw = row[0]
+        if isinstance(raw, str) and raw.strip():
+            try:
+                extra = json.loads(raw)
+            except Exception:
+                extra = None
+            if isinstance(extra, dict) and extra.get("titleSource") == "manual":
+                return True
+    return False
+
+
 def _epoch(ms):
     """The store keeps times as epoch milliseconds; the listing works in
     seconds. A missing or unparseable stamp reads as 0, which

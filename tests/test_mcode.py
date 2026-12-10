@@ -403,13 +403,40 @@ def test_cmd_delete_names_why_it_refuses(store, tmp_path, monkeypatch, capsys):
     assert "runtime" in capsys.readouterr().err
 
 
-def test_rename_refuses_a_mcode_row(store, capsys):
+def test_rename_mcode_updates_state_db_and_marks_manual(store):
     write_session(store, SID)
+    db = write_db(store, [{"session_id": SID, "title": "Old title", "updated_at_ms": 1700000000000}])
+    con = sqlite3.connect(db)
+    con.execute("ALTER TABLE local_runtime_sessions ADD COLUMN extra_data_json TEXT NOT NULL DEFAULT '{}'")
+    con.execute(
+        "UPDATE local_runtime_sessions SET extra_data_json = ? WHERE session_id = ?",
+        (json.dumps({"titleSource": "auto", "titleReviewState": "pending", "origin": "user"}), SID),
+    )
+    con.commit()
+    con.close()
+
     record = next(r for r in mcode.mcode_light_records(show_all=True))
-    assert "mcode" not in rename._RENAMABLE
-    assert rename._apply(record, "New name") is False
-    rename._not_renamable(record)
-    assert "runtime" in capsys.readouterr().err
+    assert "mcode" in rename._RENAMABLE
+    assert mcode.mcode_has_custom_title(SID) is False
+    assert rename._apply(record, "PN722x Android host setup") is True
+
+    con = sqlite3.connect(db)
+    title, updated_at_ms, extra_raw = con.execute(
+        "SELECT title, updated_at_ms, extra_data_json FROM local_runtime_sessions WHERE session_id = ?",
+        (SID,),
+    ).fetchone()
+    con.close()
+    assert title == "PN722x Android host setup"
+    assert updated_at_ms == 1700000000000
+    extra = json.loads(extra_raw)
+    assert extra["titleSource"] == "manual"
+    assert extra["titleReviewState"] == "completed"
+    assert extra["origin"] == "user"
+    assert mcode.mcode_has_custom_title(SID) is True
+    assert mcode.mcode_light_records()[0]["title"] == "PN722x Android host setup"
+
+    # Extra-home (read-only) rows are still refused.
+    assert rename._apply({**record, "extra_home": "/mnt/win"}, "Blocked") is False
 
 
 def test_doctor_reports_the_store(store, capsys):
