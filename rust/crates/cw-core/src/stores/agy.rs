@@ -9,7 +9,8 @@ use serde_json::Value;
 use crate::common::{
     as_title_str, flatten_whitespace, is_image_only, is_injected_or_pasted, is_trivial_title,
     join_with_fair_budget, list_field, parse_iso_ts, read_json, read_jsonl, sample_stride,
-    title_or_placeholder, truncate_chars, StorePaths, JUDGE_SESSION_TITLE,
+    title_or_placeholder, truncate_chars, StorePaths, AGY_APPROVAL_SESSION_TITLE,
+    JUDGE_SESSION_TITLE,
 };
 use crate::model::LightRecord;
 
@@ -321,6 +322,30 @@ fn tool_call_text(call: &Value) -> String {
     truncate_chars(&joined, 400)
 }
 
+fn is_approval_prompt(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if !trimmed.starts_with("Operation: ") {
+        return false;
+    }
+    let needle = "<untrusted_data_";
+    let mut rest = trimmed;
+    while let Some(idx) = rest.find(needle) {
+        let after = &rest[idx + needle.len()..];
+        let hex_len = after
+            .bytes()
+            .take_while(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            .count();
+        if hex_len > 0 {
+            let next = after.as_bytes().get(hex_len).copied();
+            if next.is_none_or(|b| !(b.is_ascii_alphanumeric() || b == b'_')) {
+                return true;
+            }
+        }
+        rest = after;
+    }
+    false
+}
+
 fn first_prompt(
     paths: &StorePaths,
     sid: &str,
@@ -333,6 +358,10 @@ fn first_prompt(
         }
         if text.trim().is_empty() {
             continue;
+        }
+        if fallback.is_none() && is_approval_prompt(&text) {
+            let label = AGY_APPROVAL_SESSION_TITLE.to_string();
+            return (Some(label.clone()), Some(label));
         }
         let stripped = flatten_whitespace(&text);
         if is_image_only(&stripped) {
@@ -348,7 +377,12 @@ fn first_prompt(
     if fallback.is_none() {
         if let Some(prev) = preview {
             if !prev.trim().is_empty() {
-                let stripped = flatten_whitespace(&clean_user_text(prev));
+                let cleaned = clean_user_text(prev);
+                if is_approval_prompt(&cleaned) {
+                    let label = AGY_APPROVAL_SESSION_TITLE.to_string();
+                    return (Some(label.clone()), Some(label));
+                }
+                let stripped = flatten_whitespace(&cleaned);
                 if !stripped.is_empty() {
                     let fb = truncate_chars(&stripped, 70);
                     if !is_trivial_title(&stripped) {
@@ -889,4 +923,23 @@ pub fn agy_schema(paths: &StorePaths) -> Option<&'static str> {
         }
     }
     Some("")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_agy_acp_approval_prompts() {
+        assert!(is_approval_prompt(
+            "Operation: Execute shell command\nCommand:\n<untrusted_data_20b72cab89c8e446 type=\"command\">\nls\n</untrusted_data_20b72cab89c8e446>"
+        ));
+        assert!(is_approval_prompt(
+            "Operation: write file\nPath: /home/hunt/work/FactoryTestTool/app/build.gradle\nType: executable files\nDiff:\n<untrusted_data_cb50ec694f1a2d6b type=\"diff\">\n+mavenCentral()\n</untrusted_data_cb50ec694f1a2d6b>"
+        ));
+        assert!(!is_approval_prompt("Operation: explain this error"));
+        assert!(!is_approval_prompt(
+            "Please inspect <untrusted_data_20b72cab89c8e446>"
+        ));
+    }
 }

@@ -27,6 +27,7 @@ pub const CONTINUATION_PROMPT_PREFIX: &str =
     "This session is being continued from a previous conversation";
 pub const CODEX_APPROVAL_PROMPT_PREFIX: &str = "The following is the Codex agent history";
 pub const CODEX_APPROVAL_SESSION_TITLE: &str = "codex approval review";
+pub const AGY_APPROVAL_SESSION_TITLE: &str = "agy approval review";
 
 pub const SEED_PREFIXES: &[&str] = &[
     JUDGE_PROMPT_PREFIX,
@@ -37,6 +38,7 @@ pub const SEED_PREFIXES: &[&str] = &[
 pub const TOOL_STARTED_TITLES: &[&str] = &[
     JUDGE_SESSION_TITLE,
     CODEX_APPROVAL_SESSION_TITLE,
+    AGY_APPROVAL_SESSION_TITLE,
     "ai search judge",
     "Guardian review",
 ];

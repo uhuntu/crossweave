@@ -660,13 +660,19 @@ CONTINUATION_PROMPT_PREFIX = "This session is being continued from a previous co
 CODEX_APPROVAL_PROMPT_PREFIX = "The following is the Codex agent history"
 CODEX_APPROVAL_SESSION_TITLE = "codex approval review"
 
+# Antigravity ACP (e.g. Android Studio / IDE integration) similarly starts a
+# one-turn safety-evaluation session per command or file write, with a user
+# message shaped like "Operation: Execute shell command\nCommand:\n<untrusted_data_...>"
+# or "Operation: write file\nPath: ...\nDiff:\n<untrusted_data_...>".
+AGY_APPROVAL_SESSION_TITLE = "agy approval review"
+
 # Every kind of opening message that identifies a session as one a machine
 # started, for itself, with no request of its own in it (see
 # _title_or_placeholder).
 SEED_PREFIXES = (JUDGE_PROMPT_PREFIX, HANDOFF_PROMPT_PREFIX, CODEX_APPROVAL_PROMPT_PREFIX)
 
 # The labels that say a session holds nothing but such an opening -- i.e.
-# that it is a byproduct rather than a conversation: codex reviewing
+# that it is a byproduct rather than a conversation: codex/agy reviewing
 # whether a command is safe to run, crossweave asking a model to filter
 # search results. They aren't work of yours, so listings and search leave
 # them out (they stay reachable by id). A handoff session is NOT one of
@@ -679,7 +685,7 @@ SEED_PREFIXES = (JUDGE_PROMPT_PREFIX, HANDOFF_PROMPT_PREFIX, CODEX_APPROVAL_PROM
 # But a store that ever quoted an old listing row carries the literal
 # string, and one tuple entry is cheaper than being wrong about that.
 TOOL_STARTED_TITLES = (JUDGE_SESSION_TITLE, CODEX_APPROVAL_SESSION_TITLE,
-                       "ai search judge", "Guardian review")
+                       AGY_APPROVAL_SESSION_TITLE, "ai search judge", "Guardian review")
 
 # First messages that are not the user asking anything: what Claude Code
 # injects (scheduled-task reminders that woke the session, system reminders,

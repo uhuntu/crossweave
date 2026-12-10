@@ -37,6 +37,7 @@ AGY_ACP_BRAIN = os.path.join(AGY_ACP_DIR, "brain")
 AGY_TITLES_FILE = os.path.join(common.HOME, ".config", "crossweave", "agy_titles.json")
 
 _USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
+_UNTRUSTED_DATA_RE = re.compile(r"<untrusted_data_[0-9a-f]+\b")
 _TRAILING_TAGS_RE = re.compile(
     r"\s*<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>.*?</(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>\s*",
     re.S,
@@ -258,6 +259,12 @@ def _tool_call_text(call):
     return " ".join(p for p in (name, body) if p)[:400]
 
 
+def _is_approval_prompt(text):
+    """True for Antigravity ACP internal safety-evaluation prompts."""
+    stripped = text.lstrip()
+    return stripped.startswith("Operation: ") and bool(_UNTRUSTED_DATA_RE.search(stripped))
+
+
 def _first_prompt(sid, preview=None):
     """(genuine_title, fallback) from transcript or DB preview."""
     fallback = None
@@ -266,6 +273,8 @@ def _first_prompt(sid, preview=None):
             continue
         if not text.strip():
             continue
+        if fallback is None and _is_approval_prompt(text):
+            return common.AGY_APPROVAL_SESSION_TITLE, common.AGY_APPROVAL_SESSION_TITLE
         stripped = " ".join(text.split())
         if common.is_image_only(stripped):
             continue
@@ -274,7 +283,10 @@ def _first_prompt(sid, preview=None):
         if not common._is_injected_or_pasted(text) and not common.is_trivial_title(stripped):
             return stripped[:70], fallback
     if fallback is None and isinstance(preview, str) and preview.strip():
-        stripped = " ".join(_clean_user_text(preview).split())
+        cleaned = _clean_user_text(preview)
+        if _is_approval_prompt(cleaned):
+            return common.AGY_APPROVAL_SESSION_TITLE, common.AGY_APPROVAL_SESSION_TITLE
+        stripped = " ".join(cleaned.split())
         if stripped:
             fallback = stripped[:70]
             if not common.is_trivial_title(stripped):

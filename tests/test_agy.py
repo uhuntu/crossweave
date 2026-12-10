@@ -417,3 +417,58 @@ def test_agy_acp_discovery_resolve_rename_and_delete(store, monkeypatch, tmp_pat
     assert delete.cmd_delete(["1", "-y"]) == 0
     assert agy.agy_light_records() == []
     assert agy.agy_resolve("1a74a1ec") == []
+
+
+def test_agy_acp_approval_reviews_are_hidden_tool_started_rows(store, monkeypatch, tmp_path):
+    acp_dir = tmp_path / "antigravity-acp"
+    acp_brain = acp_dir / "brain"
+    acp_conv = acp_dir / "conversations"
+    acp_conv.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(agy, "AGY_ACP_DIR", str(acp_dir))
+    monkeypatch.setattr(agy, "AGY_ACP_DB", str(acp_dir / "conversation_summaries.db"))
+    monkeypatch.setattr(agy, "AGY_ACP_BRAIN", str(acp_brain))
+    monkeypatch.setattr(agy, "AGY_CLI_DIR", str(tmp_path / "antigravity-cli"))
+    monkeypatch.setattr(agy, "AGY_CLI_DB", str(tmp_path / "antigravity-cli" / "conversation_summaries.db"))
+    monkeypatch.setattr(agy, "AGY_CLI_BRAIN", str(tmp_path / "antigravity-cli" / "brain"))
+
+    def write_acp(sid, prompts):
+        (acp_conv / f"{sid}.meta").write_text(
+            json.dumps({"cwd": "/home/hunt/work/FactoryTestTool"}),
+            encoding="utf-8",
+        )
+        logs = acp_brain / sid / ".system_generated" / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        lines = [
+            json.dumps({
+                "step_index": i,
+                "type": "USER_INPUT",
+                "created_at": f"2026-12-10T05:0{i}:00Z",
+                "content": f"<USER_REQUEST>\n{p}\n</USER_REQUEST>",
+            })
+            for i, p in enumerate(prompts)
+        ]
+        (logs / "transcript.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    cmd_sid = "069f4087-ddf5-4d1d-80bb-8e1388bb4a04"
+    write_acp(cmd_sid, [
+        'Operation: Execute shell command\nCommand:\n<untrusted_data_20b72cab89c8e446 type="command" shell="bash">\nls -lh\n</untrusted_data_20b72cab89c8e446>',
+    ])
+    file_sid = "4432a754-231e-47ef-a257-12c51c82f227"
+    write_acp(file_sid, [
+        'Operation: write file\nPath: /home/hunt/work/FactoryTestTool/app/build.gradle\nType: executable files\nIn Project: true\nDiff:\n<untrusted_data_cb50ec694f1a2d6b type="diff">\n-jcenter()\n+mavenCentral()\n</untrusted_data_cb50ec694f1a2d6b>',
+    ])
+    real_sid = "603cbff1-0000-4000-8000-000000000001"
+    write_acp(real_sid, [
+        "Fix Gradle NDK download stall",
+        'Operation: Execute shell command\n<untrusted_data_deadbeef>\necho hi\n</untrusted_data_deadbeef>',
+    ])
+
+    by_id = {r["id"]: r for r in agy.agy_light_records()}
+    assert by_id[cmd_sid]["title"] == common.AGY_APPROVAL_SESSION_TITLE
+    assert by_id[file_sid]["title"] == common.AGY_APPROVAL_SESSION_TITLE
+    assert by_id[real_sid]["title"] == "Fix Gradle NDK download stall"
+
+    assert sessions.is_tool_started_row(sessions.resolve_row(by_id[cmd_sid])) is True
+    assert sessions.is_tool_started_row(sessions.resolve_row(by_id[file_sid])) is True
+    assert sessions.is_tool_started_row(sessions.resolve_row(by_id[real_sid])) is False
+
