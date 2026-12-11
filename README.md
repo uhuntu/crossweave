@@ -637,10 +637,10 @@ Install and manage `cw mcp` as a user-level background service (Linux `systemd -
 
 ```bash
 cw mcp service install --root /path/to/workspace --port 8788 --public-url https://your-host.ts.net:8443
-cw mcp service status
-cw mcp service restart
-cw mcp service logs -f
-cw mcp service uninstall        # add --purge to also remove ~/.config/crossweave/mcp.env
+cw mcp status                   # shorthand for `cw mcp service status` (same for start/stop/restart/logs/install/uninstall)
+cw mcp restart
+cw mcp logs -f
+cw mcp uninstall                # add --purge to also remove ~/.config/crossweave/mcp.env
 ```
 
 ## What this isn't

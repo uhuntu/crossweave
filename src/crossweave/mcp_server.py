@@ -271,12 +271,19 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+_SERVICE_ACTIONS = ("install", "uninstall", "status", "start", "stop", "restart", "logs")
+
+
 def cmd_mcp(argv: list[str]) -> int:
     """CLI entry point for `cw mcp`."""
     if argv and argv[0] == "service":
         from . import mcp_service
 
         return mcp_service.cmd_mcp_service(argv[1:])
+    if argv and argv[0] in _SERVICE_ACTIONS:
+        from . import mcp_service
+
+        return mcp_service.cmd_mcp_service(argv)
 
     args = _parse_args(argv)
 

@@ -106,7 +106,24 @@ fn main() -> ExitCode {
         "context" => return ExitCode::from(cmd_context(&paths, rest) as u8),
         "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
         "ask" => return ExitCode::from(cmd_ask(&paths, rest) as u8),
-        "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
+        "mcp" => {
+            if matches!(
+                rest.first().map(String::as_str),
+                Some(
+                    "service"
+                        | "install"
+                        | "uninstall"
+                        | "status"
+                        | "start"
+                        | "stop"
+                        | "restart"
+                        | "logs"
+                )
+            ) {
+                return delegate_to_python(argv);
+            }
+            return ExitCode::from(cmd_mcp(&paths, rest) as u8);
+        }
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
             ResumeAction::Exec(cmd) => return exec_or_die(&cmd),

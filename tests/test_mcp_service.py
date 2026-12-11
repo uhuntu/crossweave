@@ -171,6 +171,29 @@ def test_mcp_server_parse_env_flags(monkeypatch):
     assert args.no_sessions is True
 
 
+def test_cmd_mcp_service_shorthand_actions(monkeypatch):
+    monkeypatch.setattr(mcp_service.sys, "platform", "linux")
+    monkeypatch.setattr(mcp_service.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls: list[list[str]] = []
+    monkeypatch.setattr(mcp_service, "_run", lambda cmd, check=False: calls.append(cmd) or _ok_proc())
+
+    assert mcp_server.cmd_mcp(["status"]) == 0
+    assert mcp_server.cmd_mcp(["restart"]) == 0
+    assert mcp_server.cmd_mcp(["logs", "-n", "15"]) == 0
+
+    assert calls[0] == ["systemctl", "--user", "status", mcp_service.SERVICE_NAME, "--no-pager"]
+    assert calls[1] == ["systemctl", "--user", "restart", mcp_service.SERVICE_NAME]
+    assert calls[2] == [
+        "journalctl",
+        "--user",
+        "-u",
+        mcp_service.SERVICE_NAME,
+        "-n",
+        "15",
+        "--no-pager",
+    ]
+
+
 def test_unsupported_platform(tmp_path, monkeypatch, capsys):
     ws = tmp_path / "repo"
     ws.mkdir()

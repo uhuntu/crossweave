@@ -852,7 +852,10 @@ options:
   --bearer BEARER       Optional static Bearer token for local/CLI testing
   --no-auth             Disable OAuth (ONLY for local trusted testing)
   --no-sessions         Disable crossweave session history tools (expose only --root files)
-  --allow-write         Enable controlled edit_file and git_commit/git_push tools inside --root (default: disabled)"
+  --allow-write         Enable controlled edit_file and git_commit/git_push tools inside --root (default: disabled)
+
+service subcommands:
+  cw mcp [service] install|status|start|stop|restart|logs|uninstall"
     );
 }
 
@@ -866,8 +869,8 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
     let mut public_url = env::var("CW_MCP_PUBLIC_URL").unwrap_or_default();
     let mut password = env::var("CW_MCP_PASSWORD").unwrap_or_default();
     let mut bearer = env::var("CW_MCP_BEARER").unwrap_or_default();
-    let mut no_auth = false;
-    let mut no_sessions = false;
+    let mut no_auth = env_flag("CW_MCP_NO_AUTH");
+    let mut no_sessions = env_flag("CW_MCP_NO_SESSIONS");
     let mut allow_write = env_flag("CW_MCP_ALLOW_WRITE");
 
     let mut i = 0;
@@ -960,6 +963,11 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
         Ok(s) => Arc::new(s),
         Err(e) => {
             eprintln!("cw mcp: failed to bind {bind_addr}: {e}");
+            if e.to_string().to_ascii_lowercase().contains("in use") {
+                eprintln!(
+                    "  hint: a cw mcp service may already be running; check 'cw mcp status' or pass --port <PORT>"
+                );
+            }
             return 1;
         }
     };

@@ -353,6 +353,28 @@ fn mcp_cli_help_runs_natively_without_python() {
 }
 
 #[test]
+fn mcp_service_and_shorthand_subcommands_delegate_cleanly() {
+    let bin = env!("CARGO_BIN_EXE_cw");
+    for args in [
+        vec!["mcp", "service", "--help"],
+        vec!["mcp", "status", "--help"],
+        vec!["mcp", "logs", "--help"],
+    ] {
+        let out = Command::new(bin).args(&args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "args={args:?} failed: stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("cw mcp service"),
+            "args={args:?} stdout={stdout:?}"
+        );
+    }
+}
+
+#[test]
 fn mcp_git_tools_end_to_end_and_guards() {
     let tmp = temp_dir("git");
     let root = tmp.join("ws");
