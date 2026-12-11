@@ -1,10 +1,12 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use regex::Regex;
 
 use crate::common::{StorePaths, TOOLS};
+use crate::mcp_auth::token_urlsafe;
 use crate::search;
 use crate::stores;
 
@@ -75,6 +77,128 @@ pub fn resolve_safe_path(root: &Path, user_path: &str) -> Result<PathBuf, String
         ));
     }
     Ok(candidate)
+}
+
+pub fn resolve_safe_write_path(
+    root: &Path,
+    user_path: &str,
+    create_dirs: bool,
+) -> Result<PathBuf, String> {
+    let trimmed = user_path.trim();
+    if trimmed.is_empty() {
+        return Err("Path must not be empty".to_string());
+    }
+    let root_real = fs::canonicalize(root)
+        .map_err(|e| format!("Failed to resolve root {}: {e}", root.display()))?;
+
+    let req = Path::new(trimmed);
+    let rel_path: &Path = if req.is_absolute() {
+        if let Ok(stripped) = req.strip_prefix(&root_real) {
+            stripped
+        } else if let Ok(stripped) = req.strip_prefix(root) {
+            stripped
+        } else {
+            return Err(format!(
+                "Access denied: path escapes root directory ({user_path})"
+            ));
+        }
+    } else {
+        req
+    };
+
+    let mut cur = root_real.clone();
+    let mut existing_prefix_broken = false;
+    for comp in rel_path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "Access denied: path escapes root directory ({user_path})"
+                ));
+            }
+            Component::ParentDir => {
+                if cur == root_real {
+                    return Err(format!(
+                        "Access denied: path escapes root directory ({user_path})"
+                    ));
+                }
+                cur.pop();
+                if !cur.starts_with(&root_real) {
+                    return Err(format!(
+                        "Access denied: path escapes root directory ({user_path})"
+                    ));
+                }
+            }
+            Component::Normal(seg) => {
+                let next = cur.join(seg);
+                if !existing_prefix_broken && fs::symlink_metadata(&next).is_ok() {
+                    let real = fs::canonicalize(&next).map_err(|_| {
+                        format!("Access denied: broken or unreadable symlink ({user_path})")
+                    })?;
+                    if !real.starts_with(&root_real) {
+                        return Err(format!(
+                            "Access denied: path escapes root directory ({user_path})"
+                        ));
+                    }
+                    cur = real;
+                } else {
+                    existing_prefix_broken = true;
+                    cur = next;
+                }
+            }
+        }
+    }
+
+    if !cur.starts_with(&root_real) {
+        return Err(format!(
+            "Access denied: path escapes root directory ({user_path})"
+        ));
+    }
+    if cur == root_real {
+        return Err(format!("Target path is a directory, not a file: {user_path}"));
+    }
+    if cur.is_dir() {
+        return Err(format!("Target path is a directory, not a file: {user_path}"));
+    }
+    if contains_git_component(&cur) {
+        return Err("Access denied: modifying .git internals is forbidden".to_string());
+    }
+    if is_sensitive_path(&cur) {
+        let name = cur
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        return Err(format!(
+            "Access denied: sensitive credential file ({name})"
+        ));
+    }
+
+    let parent = cur
+        .parent()
+        .ok_or_else(|| format!("Invalid target path: {user_path}"))?;
+    if parent.exists() {
+        let parent_real = fs::canonicalize(parent)
+            .map_err(|e| format!("Failed to resolve parent directory for {user_path}: {e}"))?;
+        if !parent_real.starts_with(&root_real) {
+            return Err(format!(
+                "Access denied: path escapes root directory ({user_path})"
+            ));
+        }
+        if !parent_real.is_dir() {
+            return Err(format!(
+                "Parent path is not a directory for {user_path}"
+            ));
+        }
+        if contains_git_component(&parent_real) {
+            return Err("Access denied: modifying .git internals is forbidden".to_string());
+        }
+    } else if !create_dirs {
+        return Err(format!(
+            "Parent directory does not exist for {user_path} (set create_dirs=true to create it)"
+        ));
+    }
+
+    Ok(cur)
 }
 
 pub fn slice_lines(text: &str, label: &str, start_line: i64, end_line: i64) -> String {
@@ -469,6 +593,85 @@ pub fn read_session(
     ))
 }
 
+pub fn write_file(
+    root: &Path,
+    path: &str,
+    content: &str,
+    create_dirs: bool,
+) -> Result<String, String> {
+    let byte_len = content.len() as u64;
+    if byte_len > MAX_FILE_BYTES {
+        return Err(format!(
+            "Content too large ({byte_len} bytes; max {MAX_FILE_BYTES} bytes)"
+        ));
+    }
+    let root_real = fs::canonicalize(root)
+        .map_err(|e| format!("Failed to resolve root {}: {e}", root.display()))?;
+    let target = resolve_safe_write_path(&root_real, path, create_dirs)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| format!("Invalid target path: {path}"))?;
+
+    if !parent.exists() {
+        if !create_dirs {
+            return Err(format!(
+                "Parent directory does not exist for {path} (set create_dirs=true to create it)"
+            ));
+        }
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create parent directories for {path}: {e}"))?;
+    }
+    let parent_real = fs::canonicalize(parent)
+        .map_err(|e| format!("Failed to resolve parent directory for {path}: {e}"))?;
+    if !parent_real.starts_with(&root_real) || contains_git_component(&parent_real) {
+        return Err(format!(
+            "Access denied: path escapes root directory ({path})"
+        ));
+    }
+
+    let file_name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("Invalid file name in path: {path}"))?;
+    let nonce = token_urlsafe(6);
+    let tmp_path = parent_real.join(format!(
+        ".{file_name}.{}.{nonce}.cwtmp",
+        std::process::id()
+    ));
+
+    let existing_perms = fs::metadata(&target).ok().map(|m| m.permissions());
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut fh = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        fh.write_all(content.as_bytes())?;
+        fh.flush()?;
+        fh.sync_all()?;
+        drop(fh);
+        if let Some(perms) = existing_perms {
+            let _ = fs::set_permissions(&tmp_path, perms);
+        }
+        #[cfg(windows)]
+        {
+            if target.exists() {
+                let _ = fs::remove_file(&target);
+            }
+        }
+        fs::rename(&tmp_path, &target)?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to write {path}: {err}"));
+    }
+
+    let lines = content.lines().count();
+    Ok(format!("Wrote {path} ({byte_len} bytes, {lines} lines)"))
+}
+
 pub fn edit_file(root: &Path, path: &str, old_text: &str, new_text: &str) -> Result<String, String> {
     if old_text.is_empty() {
         return Err("old_text must not be empty".to_string());
@@ -513,7 +716,7 @@ pub fn edit_file(root: &Path, path: &str, old_text: &str, new_text: &str) -> Res
     Ok(format!("Updated {path} (replaced 1 occurrence)"))
 }
 
-fn contains_git_component(path: &Path) -> bool {
+pub(crate) fn contains_git_component(path: &Path) -> bool {
     path.components()
         .any(|c| matches!(c, Component::Normal(s) if s == ".git"))
 }
@@ -786,4 +989,101 @@ pub fn git_push(
     };
 
     run_git_cmd(&repo_root, &["push", &remote_name, &branch_name])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_ws(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "cw_mcp_tools_{tag}_{}_{}",
+            std::process::id(),
+            token_urlsafe(4)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn write_file_creates_overwrites_and_handles_create_dirs() {
+        let root = temp_ws("write_ok");
+
+        // Parent does not exist -> rejected when create_dirs=false
+        let err = write_file(&root, "nested/sub/hello.txt", "a\nb\n", false).unwrap_err();
+        assert!(err.contains("create_dirs"));
+
+        // create_dirs=true creates nested directories and writes atomically
+        let ok = write_file(&root, "nested/sub/hello.txt", "line1\nline2\n", true).unwrap();
+        assert!(ok.contains("12 bytes"));
+        assert!(ok.contains("2 lines"));
+        assert_eq!(
+            fs::read_to_string(root.join("nested/sub/hello.txt")).unwrap(),
+            "line1\nline2\n"
+        );
+
+        // Overwrite existing file cleanly
+        let ok2 = write_file(&root, "nested/sub/hello.txt", "replaced\n", false).unwrap();
+        assert!(ok2.contains("9 bytes"));
+        assert_eq!(
+            fs::read_to_string(root.join("nested/sub/hello.txt")).unwrap(),
+            "replaced\n"
+        );
+
+        // Ensure no leftover temp files remain
+        let entries: Vec<_> = fs::read_dir(root.join("nested/sub"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .collect();
+        assert_eq!(entries.len(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn write_file_blocks_escapes_sensitive_git_and_oversize() {
+        let tmp = temp_ws("write_guards");
+        let root = tmp.join("root");
+        let outside = tmp.join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(root.join(".git")).unwrap();
+
+        // Escapes via ..
+        assert!(write_file(&root, "../outside/evil.txt", "x", true).is_err());
+        assert!(write_file(&root, "a/../../outside/evil.txt", "x", true).is_err());
+
+        // Sensitive files & directories
+        for bad in [
+            ".env",
+            ".env.local",
+            "sub/.env.prod",
+            "certs/server.pem",
+            "private.key",
+            ".ssh/authorized_keys",
+            ".git/HEAD",
+            ".git/hooks/pre-commit",
+        ] {
+            assert!(
+                write_file(&root, bad, "secret", true).is_err(),
+                "expected error for {bad}"
+            );
+        }
+
+        // Symlink escaping root
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("link_out")).unwrap();
+            assert!(write_file(&root, "link_out/new.txt", "x", true).is_err());
+            assert!(write_file(&root, "link_out/deep/new.txt", "x", true).is_err());
+        }
+
+        // Size limit (512 KB + 1)
+        let big = "a".repeat(MAX_FILE_BYTES as usize + 1);
+        let err = write_file(&root, "big.txt", &big, false).unwrap_err();
+        assert!(err.contains("Content too large"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

@@ -182,6 +182,10 @@ fn mcp_end_to_end_oauth_pkce_and_jsonrpc() {
         enable_auth: true,
         enable_sessions: true,
         allow_write: true,
+        allow_exec: false,
+        exec_allow: Vec::new(),
+        allow_agent: false,
+        agent_allow: Vec::new(),
         state_path: Some(tmp.join("state.json")),
     };
     let mut srv = spawn_server(empty_paths(&tmp), &cfg).unwrap();
@@ -191,6 +195,8 @@ fn mcp_end_to_end_oauth_pkce_and_jsonrpc() {
     assert_eq!(health.status, 200);
     let hjson: Value = serde_json::from_str(&health.body).unwrap();
     assert_eq!(hjson["allow_write"], true);
+    assert_eq!(hjson["allow_exec"], false);
+    assert_eq!(hjson["allow_agent"], false);
 
     let unauth = send_http(&addr, "POST", "/mcp", &[("Content-Type", "application/json")], "{}");
     assert_eq!(unauth.status, 401);
@@ -304,7 +310,11 @@ fn mcp_end_to_end_oauth_pkce_and_jsonrpc() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     assert!(tool_names.contains(&"read_file"));
+    assert!(tool_names.contains(&"write_file"));
     assert!(tool_names.contains(&"edit_file"));
+    assert!(!tool_names.contains(&"exec_start"));
+    assert!(!tool_names.contains(&"agent_run"));
+    assert!(!tool_names.contains(&"job_poll"));
     assert!(tool_names.contains(&"git_status"));
     assert!(tool_names.contains(&"git_diff"));
     assert!(tool_names.contains(&"git_commit"));
@@ -350,6 +360,10 @@ fn mcp_cli_help_runs_natively_without_python() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("usage: cw mcp"));
     assert!(stdout.contains("--allow-write"));
+    assert!(stdout.contains("--allow-exec"));
+    assert!(stdout.contains("--exec-allow"));
+    assert!(stdout.contains("--allow-agent"));
+    assert!(stdout.contains("--agent-allow"));
 }
 
 #[test]
@@ -472,5 +486,202 @@ fn mcp_git_tools_end_to_end_and_guards() {
     let log_str = String::from_utf8_lossy(&log_out.stdout);
     assert!(log_str.contains("chore: update readme"));
 
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn mcp_write_exec_and_agent_jobs_end_to_end() {
+    let tmp = temp_dir("dev_mcp");
+    let ws = tmp.join("ws");
+    let outside = tmp.join("outside");
+    fs::create_dir_all(&ws).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::create_dir_all(ws.join(".git")).unwrap();
+
+    let exec_allow = if cfg!(unix) {
+        vec!["git".to_string(), "sleep".to_string()]
+    } else {
+        vec!["git".to_string()]
+    };
+
+    let cfg = McpConfig {
+        root_dir: ws.clone(),
+        host: "127.0.0.1".to_string(),
+        port: 0,
+        public_url: String::new(),
+        password: None,
+        static_bearer: None,
+        enable_auth: false,
+        enable_sessions: false,
+        allow_write: true,
+        allow_exec: true,
+        exec_allow,
+        allow_agent: true,
+        agent_allow: vec!["claude".to_string(), "agy".to_string()],
+        state_path: None,
+    };
+    let mut srv = spawn_server(empty_paths(&tmp), &cfg).unwrap();
+    let addr = srv.addr.clone();
+
+    let health = send_http(&addr, "GET", "/health", &[], "");
+    assert_eq!(health.status, 200);
+    let hjson: Value = serde_json::from_str(&health.body).unwrap();
+    assert_eq!(hjson["allow_write"], true);
+    assert_eq!(hjson["allow_exec"], true);
+    assert_eq!(hjson["allow_agent"], true);
+
+    let rpc = |id: u64, method: &str, params: Value| -> Value {
+        let resp = send_http(
+            &addr,
+            "POST",
+            "/mcp",
+            &[("Content-Type", "application/json")],
+            &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string(),
+        );
+        assert_eq!(resp.status, 200);
+        serde_json::from_str(&resp.body).unwrap()
+    };
+
+    // tools/list exposes all enabled tools with expected annotations
+    let list_json = rpc(1, "tools/list", json!({}));
+    let tools = list_json["result"]["tools"].as_array().unwrap();
+    let find_tool = |name: &str| -> &Value {
+        tools
+            .iter()
+            .find(|t| t["name"].as_str() == Some(name))
+            .unwrap_or_else(|| panic!("tool {name} missing from tools/list"))
+    };
+    assert_eq!(find_tool("write_file")["annotations"]["readOnlyHint"], false);
+    assert_eq!(find_tool("exec_start")["annotations"]["readOnlyHint"], false);
+    assert_eq!(find_tool("agent_run")["annotations"]["readOnlyHint"], false);
+    assert_eq!(find_tool("job_cancel")["annotations"]["readOnlyHint"], false);
+    assert_eq!(find_tool("job_poll")["annotations"]["readOnlyHint"], true);
+    assert_eq!(find_tool("job_list")["annotations"]["readOnlyHint"], true);
+
+    // write_file: creates nested file, blocks sensitive & escape paths
+    let w_ok = rpc(
+        2,
+        "tools/call",
+        json!({
+            "name": "write_file",
+            "arguments": {
+                "path": "src/hello.txt",
+                "content": "hello\nworld\n",
+                "create_dirs": true
+            }
+        }),
+    );
+    assert_eq!(w_ok["result"]["isError"], false);
+    assert_eq!(
+        fs::read_to_string(ws.join("src/hello.txt")).unwrap(),
+        "hello\nworld\n"
+    );
+
+    for bad in [".env", ".git/config", "../outside/evil.txt"] {
+        let w_bad = rpc(
+            3,
+            "tools/call",
+            json!({
+                "name": "write_file",
+                "arguments": {"path": bad, "content": "x", "create_dirs": true}
+            }),
+        );
+        assert_eq!(w_bad["result"]["isError"], true, "expected error for {bad}");
+    }
+
+    // exec_start: short command completes directly; unlisted/path-injected/escaped rejected
+    let ex_ok = rpc(
+        4,
+        "tools/call",
+        json!({
+            "name": "exec_start",
+            "arguments": {"program": "git", "args": ["--version"], "cwd": ".", "wait_secs": 5}
+        }),
+    );
+    assert_eq!(ex_ok["result"]["isError"], false);
+    let ex_payload: Value =
+        serde_json::from_str(ex_ok["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(ex_payload["status"], "succeeded");
+    assert_eq!(ex_payload["exit_code"], 0);
+
+    for bad_args in [
+        json!({"program": "rm", "args": ["-rf", "."]}),
+        json!({"program": "/usr/bin/git", "args": ["--version"]}),
+        json!({"program": "git", "args": ["--version"], "cwd": "../outside"}),
+    ] {
+        let ex_bad = rpc(
+            5,
+            "tools/call",
+            json!({"name": "exec_start", "arguments": bad_args}),
+        );
+        assert_eq!(ex_bad["result"]["isError"], true);
+    }
+
+    // Long-running job -> poll -> list -> cancel
+    #[cfg(unix)]
+    {
+        let long_res = rpc(
+            6,
+            "tools/call",
+            json!({
+                "name": "exec_start",
+                "arguments": {"program": "sleep", "args": ["30"], "cwd": ".", "wait_secs": 0}
+            }),
+        );
+        assert_eq!(long_res["result"]["isError"], false);
+        let long_payload: Value =
+            serde_json::from_str(long_res["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(long_payload["status"], "running");
+        let job_id = long_payload["job_id"].as_str().unwrap().to_string();
+
+        let poll_res = rpc(
+            7,
+            "tools/call",
+            json!({
+                "name": "job_poll",
+                "arguments": {"job_id": job_id, "tail_lines": 20, "wait_secs": 0}
+            }),
+        );
+        assert_eq!(poll_res["result"]["isError"], false);
+        let poll_payload: Value =
+            serde_json::from_str(poll_res["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(poll_payload["status"], "running");
+
+        let list_jobs = rpc(8, "tools/call", json!({"name": "job_list", "arguments": {}}));
+        assert_eq!(list_jobs["result"]["isError"], false);
+        let list_payload: Value =
+            serde_json::from_str(list_jobs["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert!(list_payload["jobs"].as_array().unwrap().len() >= 2);
+
+        let cancel_res = rpc(
+            9,
+            "tools/call",
+            json!({"name": "job_cancel", "arguments": {"job_id": job_id}}),
+        );
+        assert_eq!(cancel_res["result"]["isError"], false);
+        let cancel_payload: Value =
+            serde_json::from_str(cancel_res["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(cancel_payload["status"], "cancelled");
+    }
+
+    // agent_run: rejects disallowed tool, empty prompt, and cwd escape
+    for bad_agent in [
+        json!({"tool": "codex", "prompt": "hi"}),
+        json!({"tool": "claude", "prompt": "   "}),
+        json!({"tool": "agy", "prompt": "hi", "cwd": "../outside"}),
+    ] {
+        let ag_bad = rpc(
+            10,
+            "tools/call",
+            json!({"name": "agent_run", "arguments": bad_agent}),
+        );
+        assert_eq!(ag_bad["result"]["isError"], true);
+    }
+
+    srv.shutdown();
     let _ = fs::remove_dir_all(&tmp);
 }

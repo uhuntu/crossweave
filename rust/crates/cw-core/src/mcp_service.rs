@@ -344,8 +344,9 @@ fn print_install_help() {
         "usage: cw mcp service install [-h] [--root ROOT] [--host HOST] [--port PORT]
                               [--public-url PUBLIC_URL] [--password PASSWORD]
                               [--rotate-password] [--bearer BEARER]
-                              [--allow-write] [--no-sessions] [--no-auth]
-                              [--no-start]
+                              [--allow-write] [--allow-exec] [--exec-allow CSV]
+                              [--allow-agent] [--agent-allow CSV]
+                              [--no-sessions] [--no-auth] [--no-start]
 
 options:
   -h, --help            show this help message and exit
@@ -357,7 +358,11 @@ options:
   --password PASSWORD   OAuth login password (reuses existing mcp.env password or auto-generates if omitted)
   --rotate-password     Generate a new random OAuth login password even if mcp.env already has one
   --bearer BEARER       Optional static Bearer token
-  --allow-write         Enable controlled edit_file tool inside --root
+  --allow-write         Enable controlled write_file, edit_file, git_commit, git_push tools inside --root
+  --allow-exec          Enable allowlisted exec_start and job_* tools inside --root
+  --exec-allow CSV      Comma-separated allowed programs for exec_start
+  --allow-agent         Enable local coding agent dispatch (agent_run and job_*) inside --root
+  --agent-allow CSV     Comma-separated allowed agent tools for agent_run
   --no-sessions         Disable crossweave session history tools
   --no-auth             Disable OAuth (ONLY for local trusted testing)
   --no-start            Write and enable service files without starting immediately"
@@ -403,6 +408,10 @@ struct InstallArgs {
     rotate_password: bool,
     bearer: String,
     allow_write: bool,
+    allow_exec: bool,
+    exec_allow: String,
+    allow_agent: bool,
+    agent_allow: String,
     no_sessions: bool,
     no_auth: bool,
     no_start: bool,
@@ -421,6 +430,10 @@ fn parse_install_args(argv: &[String]) -> Result<Option<InstallArgs>, i32> {
         rotate_password: false,
         bearer: env::var("CW_MCP_BEARER").unwrap_or_default(),
         allow_write: false,
+        allow_exec: false,
+        exec_allow: env::var("CW_MCP_EXEC_ALLOW").unwrap_or_default(),
+        allow_agent: false,
+        agent_allow: env::var("CW_MCP_AGENT_ALLOW").unwrap_or_default(),
         no_sessions: false,
         no_auth: false,
         no_start: false,
@@ -440,10 +453,19 @@ fn parse_install_args(argv: &[String]) -> Result<Option<InstallArgs>, i32> {
             }
             "--rotate-password" => cfg.rotate_password = true,
             "--allow-write" => cfg.allow_write = true,
+            "--allow-exec" => cfg.allow_exec = true,
+            "--allow-agent" => cfg.allow_agent = true,
             "--no-sessions" => cfg.no_sessions = true,
             "--no-auth" => cfg.no_auth = true,
             "--no-start" => cfg.no_start = true,
-            "--root" | "--host" | "--port" | "--public-url" | "--password" | "--bearer" => {
+            "--root"
+            | "--host"
+            | "--port"
+            | "--public-url"
+            | "--password"
+            | "--bearer"
+            | "--exec-allow"
+            | "--agent-allow" => {
                 let val = if let Some(v) = inline_val {
                     v.to_string()
                 } else {
@@ -467,6 +489,8 @@ fn parse_install_args(argv: &[String]) -> Result<Option<InstallArgs>, i32> {
                     "--public-url" => cfg.public_url = val,
                     "--password" => cfg.password = val,
                     "--bearer" => cfg.bearer = val,
+                    "--exec-allow" => cfg.exec_allow = val,
+                    "--agent-allow" => cfg.agent_allow = val,
                     _ => {}
                 }
             }
@@ -536,6 +560,20 @@ fn install_service(home: &Path, args: InstallArgs) -> i32 {
     }
     if args.allow_write {
         env_vars.push(("CW_MCP_ALLOW_WRITE".into(), "1".into()));
+    }
+    if args.allow_exec {
+        env_vars.push(("CW_MCP_ALLOW_EXEC".into(), "1".into()));
+    }
+    let exec_allow = args.exec_allow.trim().to_string();
+    if !exec_allow.is_empty() {
+        env_vars.push(("CW_MCP_EXEC_ALLOW".into(), exec_allow));
+    }
+    if args.allow_agent {
+        env_vars.push(("CW_MCP_ALLOW_AGENT".into(), "1".into()));
+    }
+    let agent_allow = args.agent_allow.trim().to_string();
+    if !agent_allow.is_empty() {
+        env_vars.push(("CW_MCP_AGENT_ALLOW".into(), agent_allow));
     }
     if args.no_sessions {
         env_vars.push(("CW_MCP_NO_SESSIONS".into(), "1".into()));

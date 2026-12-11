@@ -12,8 +12,9 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 use crate::mcp_auth::{
     parse_form_urlencoded, percent_decode, token_urlsafe, PasswordOAuthProvider,
 };
+use crate::mcp_jobs::{self, JobManager, DEFAULT_TAIL_LINES, DEFAULT_WAIT_SECS};
 use crate::mcp_tools;
-use crate::common::StorePaths;
+use crate::common::{StorePaths, TOOLS};
 use crate::VERSION;
 
 #[derive(Debug, Clone)]
@@ -27,6 +28,10 @@ pub struct McpConfig {
     pub enable_auth: bool,
     pub enable_sessions: bool,
     pub allow_write: bool,
+    pub allow_exec: bool,
+    pub exec_allow: Vec<String>,
+    pub allow_agent: bool,
+    pub agent_allow: Vec<String>,
     pub state_path: Option<PathBuf>,
 }
 
@@ -38,6 +43,9 @@ pub struct McpState {
     pub enable_auth: bool,
     pub enable_sessions: bool,
     pub allow_write: bool,
+    pub allow_exec: bool,
+    pub allow_agent: bool,
+    pub jobs: JobManager,
     pub provider: Mutex<Option<PasswordOAuthProvider>>,
 }
 
@@ -149,6 +157,45 @@ pub fn build_state(paths: StorePaths, cfg: &McpConfig) -> Result<Arc<McpState>, 
         None
     };
 
+    let eff_exec_allow = if cfg.allow_exec {
+        let list = if cfg.exec_allow.is_empty() {
+            mcp_jobs::default_exec_allow()
+        } else {
+            cfg.exec_allow.clone()
+        };
+        for prog in &list {
+            mcp_jobs::validate_program_name(prog, &list)?;
+        }
+        list
+    } else {
+        Vec::new()
+    };
+
+    let eff_agent_allow = if cfg.allow_agent {
+        let list: Vec<String> = if cfg.agent_allow.is_empty() {
+            mcp_jobs::default_agent_allow()
+        } else {
+            cfg.agent_allow
+                .iter()
+                .map(|t| t.trim().to_ascii_lowercase())
+                .filter(|t| !t.is_empty())
+                .collect()
+        };
+        for tool in &list {
+            if !TOOLS.contains(&tool.as_str()) {
+                return Err(format!(
+                    "cw mcp: unknown agent tool '{tool}' in --agent-allow (expected one of {})",
+                    TOOLS.join(", ")
+                ));
+            }
+        }
+        list
+    } else {
+        Vec::new()
+    };
+
+    let jobs = JobManager::new(root_real.clone(), eff_exec_allow, eff_agent_allow);
+
     Ok(Arc::new(McpState {
         root_real,
         paths,
@@ -157,6 +204,9 @@ pub fn build_state(paths: StorePaths, cfg: &McpConfig) -> Result<Arc<McpState>, 
         enable_auth: cfg.enable_auth,
         enable_sessions: cfg.enable_sessions,
         allow_write: cfg.allow_write,
+        allow_exec: cfg.allow_exec,
+        allow_agent: cfg.allow_agent,
+        jobs,
         provider: Mutex::new(provider),
     }))
 }
@@ -272,6 +322,10 @@ fn handle_request(mut req: Request, state: &McpState) {
                     "auth": state.enable_auth,
                     "sessions": state.enable_sessions,
                     "allow_write": state.allow_write,
+                    "allow_exec": state.allow_exec,
+                    "allow_agent": state.allow_agent,
+                    "exec_allow": state.jobs.exec_allow(),
+                    "agent_allow": state.jobs.agent_allow(),
                 }),
             );
             let _ = req.respond(resp);
@@ -477,16 +531,31 @@ fn handle_jsonrpc(msg: &Value, state: &McpState) -> Option<Value> {
                 .get("protocolVersion")
                 .and_then(|v| v.as_str())
                 .unwrap_or("2025-03-26");
-            let server_title = if state.allow_write {
+            let has_mutating = state.allow_write || state.allow_exec || state.allow_agent;
+            let server_title = if has_mutating {
                 "Crossweave Workspace MCP"
             } else {
                 "Crossweave Read-Only MCP"
             };
-            let instructions = if state.allow_write {
-                "Workspace and crossweave session history server. Use list_dir/search_text/read_file and git_status/git_diff to inspect files, edit_file and git_commit/git_push for controlled in-place edits and commits inside the root directory, and list_sessions/read_session for past agent conversations."
+            let mut caps = vec!["Use list_dir/search_text/read_file and git_status/git_diff to inspect files".to_string()];
+            if state.allow_write {
+                caps.push("write_file/edit_file and git_commit/git_push for controlled writes and commits inside the root directory".to_string());
+            }
+            if state.allow_exec {
+                caps.push("exec_start with job_poll/job_cancel/job_list to run allowlisted commands inside the root directory".to_string());
+            }
+            if state.allow_agent {
+                caps.push("agent_run with job_poll/job_cancel/job_list to dispatch local coding agents inside the root directory".to_string());
+            }
+            if state.enable_sessions {
+                caps.push("list_sessions/read_session for past agent conversations".to_string());
+            }
+            let prefix = if has_mutating {
+                "Workspace and crossweave session history server."
             } else {
-                "Read-only workspace and crossweave session history server. Use list_dir/search_text/read_file and git_status/git_diff for files, and list_sessions/read_session for past agent conversations."
+                "Read-only workspace and crossweave session history server."
             };
+            let instructions = format!("{prefix} {}.", caps.join("; "));
             Some(json!({
                 "jsonrpc": "2.0",
                 "id": id_val,
@@ -660,6 +729,20 @@ fn build_tool_list(state: &McpState) -> Vec<Value> {
 
     if state.allow_write {
         tools.push(json!({
+            "name": "write_file",
+            "description": "Create or overwrite a UTF-8 text file atomically inside the allowed root (max 512 KiB; blocks .git and sensitive credential files).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "content": { "type": "string" },
+                    "create_dirs": { "type": "boolean", "default": false }
+                },
+                "required": ["path", "content"]
+            },
+            "annotations": write_annotations()
+        }));
+        tools.push(json!({
             "name": "edit_file",
             "description": "Replace an exact unique text block in a UTF-8 file inside the allowed root.",
             "inputSchema": {
@@ -703,6 +786,88 @@ fn build_tool_list(state: &McpState) -> Vec<Value> {
                 }
             },
             "annotations": write_annotations()
+        }));
+    }
+
+    if state.allow_exec {
+        let allow_desc = state.jobs.exec_allow().join(", ");
+        tools.push(json!({
+            "name": "exec_start",
+            "description": format!("Run an allowlisted command directly (no shell) inside the allowed root, waiting up to wait_secs (default 5, max 12) before returning a running job_id for job_poll. Allowed programs: {allow_desc}."),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "program": { "type": "string" },
+                    "args": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "default": []
+                    },
+                    "cwd": { "type": "string", "default": "." },
+                    "wait_secs": { "type": "integer", "default": DEFAULT_WAIT_SECS, "minimum": 0, "maximum": 12 }
+                },
+                "required": ["program"]
+            },
+            "annotations": write_annotations()
+        }));
+    }
+
+    if state.allow_agent {
+        let allow_desc = state.jobs.agent_allow().join(", ");
+        tools.push(json!({
+            "name": "agent_run",
+            "description": format!("Dispatch a non-interactive local coding agent (-p) inside the allowed root, waiting up to wait_secs (default 5, max 12) before returning a running job_id for job_poll. Allowed tools: {allow_desc}."),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "tool": { "type": "string" },
+                    "prompt": { "type": "string" },
+                    "cwd": { "type": "string", "default": "." },
+                    "model": { "type": ["string", "null"], "default": null },
+                    "yolo": { "type": "boolean", "default": false },
+                    "wait_secs": { "type": "integer", "default": DEFAULT_WAIT_SECS, "minimum": 0, "maximum": 12 }
+                },
+                "required": ["tool", "prompt"]
+            },
+            "annotations": write_annotations()
+        }));
+    }
+
+    if state.allow_exec || state.allow_agent {
+        tools.push(json!({
+            "name": "job_poll",
+            "description": "Poll a background exec_start or agent_run job, waiting up to wait_secs (default 5, max 12) for completion and returning status plus stdout/stderr tails.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string" },
+                    "tail_lines": { "type": "integer", "default": DEFAULT_TAIL_LINES, "minimum": 1, "maximum": 2000 },
+                    "wait_secs": { "type": "integer", "default": DEFAULT_WAIT_SECS, "minimum": 0, "maximum": 12 }
+                },
+                "required": ["job_id"]
+            },
+            "annotations": read_only_annotations()
+        }));
+        tools.push(json!({
+            "name": "job_cancel",
+            "description": "Terminate a running background exec_start or agent_run job.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string" }
+                },
+                "required": ["job_id"]
+            },
+            "annotations": write_annotations()
+        }));
+        tools.push(json!({
+            "name": "job_list",
+            "description": "List active and recently completed exec_start / agent_run jobs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
+            },
+            "annotations": read_only_annotations()
         }));
     }
 
@@ -779,6 +944,21 @@ fn call_tool(name: &str, args: &Value, state: &McpState) -> Result<String, Strin
             let end_line = args.get("end_line").and_then(|v| v.as_i64()).unwrap_or(200);
             mcp_tools::read_session(&state.paths, tool, session_id, start_line, end_line)
         }
+        "write_file" if state.allow_write => {
+            let path = args
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: path".to_string())?;
+            let content = args
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: content".to_string())?;
+            let create_dirs = args
+                .get("create_dirs")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            mcp_tools::write_file(&state.root_real, path, content, create_dirs)
+        }
         "edit_file" if state.allow_write => {
             let path = args
                 .get("path")
@@ -825,6 +1005,73 @@ fn call_tool(name: &str, args: &Value, state: &McpState) -> Result<String, Strin
             let branch = args.get("branch").and_then(|v| v.as_str());
             mcp_tools::git_push(&state.root_real, repo_path, remote, branch)
         }
+        "exec_start" if state.allow_exec => {
+            let program = args
+                .get("program")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: program".to_string())?;
+            let mut cmd_args = Vec::new();
+            if let Some(arr) = args.get("args") {
+                let items = arr
+                    .as_array()
+                    .ok_or_else(|| "Parameter 'args' must be an array of strings".to_string())?;
+                for item in items {
+                    let s = item
+                        .as_str()
+                        .ok_or_else(|| "Each item in 'args' must be a string".to_string())?;
+                    cmd_args.push(s.to_string());
+                }
+            }
+            let cwd = args.get("cwd").and_then(|v| v.as_str()).unwrap_or(".");
+            let wait_secs = args
+                .get("wait_secs")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(DEFAULT_WAIT_SECS);
+            state.jobs.exec_start(program, &cmd_args, cwd, wait_secs)
+        }
+        "agent_run" if state.allow_agent => {
+            let tool = args
+                .get("tool")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: tool".to_string())?;
+            let prompt = args
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: prompt".to_string())?;
+            let cwd = args.get("cwd").and_then(|v| v.as_str()).unwrap_or(".");
+            let model = args.get("model").and_then(|v| v.as_str());
+            let yolo = args.get("yolo").and_then(|v| v.as_bool()).unwrap_or(false);
+            let wait_secs = args
+                .get("wait_secs")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(DEFAULT_WAIT_SECS);
+            state
+                .jobs
+                .agent_run(tool, prompt, cwd, model, yolo, wait_secs)
+        }
+        "job_poll" if state.allow_exec || state.allow_agent => {
+            let job_id = args
+                .get("job_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: job_id".to_string())?;
+            let tail_lines = args
+                .get("tail_lines")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(DEFAULT_TAIL_LINES);
+            let wait_secs = args
+                .get("wait_secs")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(DEFAULT_WAIT_SECS);
+            state.jobs.job_poll(job_id, tail_lines, wait_secs)
+        }
+        "job_cancel" if state.allow_exec || state.allow_agent => {
+            let job_id = args
+                .get("job_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter: job_id".to_string())?;
+            state.jobs.job_cancel(job_id)
+        }
+        "job_list" if state.allow_exec || state.allow_agent => state.jobs.job_list(),
         _ => Err(format!("Unknown tool: {name}")),
     }
 }
@@ -838,13 +1085,15 @@ fn env_flag(name: &str) -> bool {
 fn print_help() {
     println!(
         "usage: cw mcp [-h] [--root ROOT] [--host HOST] [--port PORT] [--public-url URL]
-              [--password PASSWORD] [--bearer BEARER] [--no-auth] [--no-sessions] [--allow-write]
+              [--password PASSWORD] [--bearer BEARER] [--no-auth] [--no-sessions]
+              [--allow-write] [--allow-exec] [--exec-allow CSV]
+              [--allow-agent] [--agent-allow CSV]
 
 Serve read-only workspace files and crossweave session history over MCP.
 
 options:
   -h, --help            show this help message and exit
-  --root ROOT           Root directory to expose read-only (default: current directory)
+  --root ROOT           Root directory to expose (default: current directory)
   --host HOST           Bind host (default: 127.0.0.1)
   --port PORT           Bind port (default: 8788)
   --public-url URL      Public HTTPS base URL (e.g. https://xxx.ts.net:8443) for OAuth metadata
@@ -852,7 +1101,11 @@ options:
   --bearer BEARER       Optional static Bearer token for local/CLI testing
   --no-auth             Disable OAuth (ONLY for local trusted testing)
   --no-sessions         Disable crossweave session history tools (expose only --root files)
-  --allow-write         Enable controlled edit_file and git_commit/git_push tools inside --root (default: disabled)
+  --allow-write         Enable controlled write_file, edit_file, git_commit, git_push tools inside --root (default: disabled)
+  --allow-exec          Enable allowlisted exec_start and job_* tools inside --root (default: disabled)
+  --exec-allow CSV      Comma-separated allowed programs for exec_start (default: cargo,pytest,ruff,git,uv,npm)
+  --allow-agent         Enable local coding agent dispatch (agent_run and job_*) inside --root (default: disabled)
+  --agent-allow CSV     Comma-separated allowed agent tools for agent_run (default: all cw tools)
 
 service subcommands:
   cw mcp [service] install|status|start|stop|restart|logs|uninstall"
@@ -881,11 +1134,19 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
     let mut no_auth = env_flag("CW_MCP_NO_AUTH");
     let mut no_sessions = env_flag("CW_MCP_NO_SESSIONS");
     let mut allow_write = env_flag("CW_MCP_ALLOW_WRITE");
+    let mut allow_exec = env_flag("CW_MCP_ALLOW_EXEC");
+    let mut exec_allow_raw = env::var("CW_MCP_EXEC_ALLOW").unwrap_or_default();
+    let mut allow_agent = env_flag("CW_MCP_ALLOW_AGENT");
+    let mut agent_allow_raw = env::var("CW_MCP_AGENT_ALLOW").unwrap_or_default();
 
     let mut i = 0;
     while i < argv.len() {
         let arg = &argv[i];
-        match arg.as_str() {
+        let (flag, inline_val) = match arg.split_once('=') {
+            Some((f, v)) if f.starts_with("--") => (f, Some(v)),
+            _ => (arg.as_str(), None),
+        };
+        match flag {
             "-h" | "--help" => {
                 print_help();
                 return 0;
@@ -893,16 +1154,29 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
             "--no-auth" => no_auth = true,
             "--no-sessions" => no_sessions = true,
             "--allow-write" => allow_write = true,
-            "--root" | "--host" | "--port" | "--public-url" | "--password" | "--bearer" => {
-                i += 1;
-                if i >= argv.len() {
-                    eprintln!("cw mcp: option {arg} requires a value");
-                    return 2;
-                }
-                let val = &argv[i];
-                match arg.as_str() {
-                    "--root" => root = val.clone(),
-                    "--host" => host = val.clone(),
+            "--allow-exec" => allow_exec = true,
+            "--allow-agent" => allow_agent = true,
+            "--root"
+            | "--host"
+            | "--port"
+            | "--public-url"
+            | "--password"
+            | "--bearer"
+            | "--exec-allow"
+            | "--agent-allow" => {
+                let val = if let Some(v) = inline_val {
+                    v.to_string()
+                } else {
+                    i += 1;
+                    if i >= argv.len() {
+                        eprintln!("cw mcp: option {flag} requires a value");
+                        return 2;
+                    }
+                    argv[i].clone()
+                };
+                match flag {
+                    "--root" => root = val,
+                    "--host" => host = val,
                     "--port" => match val.parse::<u16>() {
                         Ok(p) => port = p,
                         Err(_) => {
@@ -910,9 +1184,11 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
                             return 2;
                         }
                     },
-                    "--public-url" => public_url = val.clone(),
-                    "--password" => password = val.clone(),
-                    "--bearer" => bearer = val.clone(),
+                    "--public-url" => public_url = val,
+                    "--password" => password = val,
+                    "--bearer" => bearer = val,
+                    "--exec-allow" => exec_allow_raw = val,
+                    "--agent-allow" => agent_allow_raw = val,
                     _ => {}
                 }
             }
@@ -956,6 +1232,10 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
         enable_auth: !no_auth,
         enable_sessions: !no_sessions,
         allow_write,
+        allow_exec,
+        exec_allow: mcp_jobs::parse_csv_list(&exec_allow_raw),
+        allow_agent,
+        agent_allow: mcp_jobs::parse_csv_list(&agent_allow_raw),
         state_path: Some(default_oauth_state_path()),
     };
 
@@ -992,8 +1272,24 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
         if no_sessions { "disabled" } else { "enabled" }
     );
     println!(
-        "Write tools (edit_file, git_commit, git_push): {}",
+        "Write tools (write_file, edit_file, git_commit, git_push): {}",
         if allow_write { "ENABLED" } else { "disabled" }
+    );
+    println!(
+        "Exec tools (exec_start, job_*): {}",
+        if allow_exec {
+            format!("ENABLED (allow: {})", state.jobs.exec_allow().join(", "))
+        } else {
+            "disabled".to_string()
+        }
+    );
+    println!(
+        "Agent tools (agent_run, job_*): {}",
+        if allow_agent {
+            format!("ENABLED (allow: {})", state.jobs.agent_allow().join(", "))
+        } else {
+            "disabled".to_string()
+        }
     );
     println!("Public issuer URL: {effective_public}");
     if no_auth {
