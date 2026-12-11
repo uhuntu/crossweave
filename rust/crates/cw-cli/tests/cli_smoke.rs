@@ -129,3 +129,36 @@ fn ui_help_and_non_tty_are_handled_natively_without_python() {
         String::from_utf8_lossy(&non_tty.stderr)
     );
 }
+
+#[test]
+fn web_and_gui_help_are_handled_natively_without_python() {
+    for sub in ["web", "gui"] {
+        let help = Command::new(cw_bin())
+            .args([sub, "--help"])
+            .env("CW_PY_BIN", "/nonexistent/python")
+            .output()
+            .unwrap();
+        assert!(
+            help.status.success(),
+            "sub={sub} stderr={}",
+            String::from_utf8_lossy(&help.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&help.stdout);
+        assert!(
+            stdout.starts_with("Usage: cw web"),
+            "sub={sub} stdout={stdout}"
+        );
+    }
+
+    let bad = Command::new(cw_bin())
+        .args(["web", "--port", "99999"])
+        .env("CW_PY_BIN", "/nonexistent/python")
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("between 0 and 65535"),
+        "stderr: {}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+}

@@ -941,7 +941,7 @@ pub fn parse_titles(output: &str, count: usize) -> HashMap<usize, String> {
     titles
 }
 
-fn propose_titles(
+pub fn propose_titles(
     paths: &StorePaths,
     rows: &[&LightRecord],
     snippets: &[String],

@@ -34,6 +34,7 @@ pub mod stores;
 pub mod ui;
 pub mod update;
 pub mod vault_index;
+pub mod web;
 pub mod wiki;
 pub mod zcode;
 

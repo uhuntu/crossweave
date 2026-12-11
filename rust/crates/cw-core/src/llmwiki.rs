@@ -83,7 +83,7 @@ pub fn excerpt(body: &str) -> String {
     format!("{sliced}\n…")
 }
 
-fn page_title(text: &str, stem: &str) -> String {
+pub fn page_title(text: &str, stem: &str) -> String {
     let (title, body) = split_frontmatter(text);
     if let Some(t) = title {
         return t;

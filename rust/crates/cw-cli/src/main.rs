@@ -29,6 +29,7 @@ use cw_core::stats::cmd_stats;
 use cw_core::stores::{resolve_any_id, without_inherited_mark};
 use cw_core::ui::cmd_ui;
 use cw_core::update::cmd_update;
+use cw_core::web::cmd_web;
 use cw_core::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
 
@@ -108,6 +109,13 @@ fn main() -> ExitCode {
         "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
         "ask" => return ExitCode::from(cmd_ask(&paths, rest) as u8),
         "ui" => return ExitCode::from(cmd_ui(&paths, rest) as u8),
+        "web" => return ExitCode::from(cmd_web(&paths, rest) as u8),
+        "gui" => {
+            let mut gargs = Vec::with_capacity(1 + rest.len());
+            gargs.push("--app".to_string());
+            gargs.extend(rest.iter().cloned());
+            return ExitCode::from(cmd_web(&paths, &gargs) as u8);
+        }
         "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
