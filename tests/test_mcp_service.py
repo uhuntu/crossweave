@@ -194,6 +194,41 @@ def test_cmd_mcp_service_shorthand_actions(monkeypatch):
     ]
 
 
+def test_resolve_cw_command_prefers_native_rust_binary_over_venv_script(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    # Fake venv Python launcher script on PATH and next to sys.executable
+    venv_bin = tmp_path / "venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    fake_py = venv_bin / "python"
+    fake_py.write_text("#!/bin/sh\n")
+    fake_py.chmod(0o755)
+    venv_cw = venv_bin / "cw"
+    venv_cw.write_text("#!/usr/bin/env python3\nprint('py')\n")
+    venv_cw.chmod(0o755)
+
+    # Native ELF binary installed at ~/.local/bin/cw
+    local_bin = tmp_path / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    native_cw = local_bin / "cw"
+    native_cw.write_bytes(b"\x7fELF\x02\x01\x01\x00")
+    native_cw.chmod(0o755)
+
+    monkeypatch.setattr(mcp_service.sys, "executable", str(fake_py))
+    monkeypatch.setattr(mcp_service.shutil, "which", lambda _name: str(venv_cw))
+
+    assert mcp_service.resolve_cw_command() == [str(native_cw)]
+
+    # Without any native binary (e.g. pure pip install), falls back to venv script.
+    native_cw.unlink()
+    fake_pkg = tmp_path / "site-packages" / "crossweave" / "mcp_service.py"
+    fake_pkg.parent.mkdir(parents=True)
+    fake_pkg.write_text("")
+    monkeypatch.setattr(mcp_service, "__file__", str(fake_pkg))
+
+    assert mcp_service.resolve_cw_command() == [str(venv_cw)]
+
+
 def test_unsupported_platform(tmp_path, monkeypatch, capsys):
     ws = tmp_path / "repo"
     ws.mkdir()

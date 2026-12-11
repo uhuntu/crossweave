@@ -37,15 +37,65 @@ def default_log_path() -> Path:
     return Path.home() / ".local" / "share" / "crossweave" / "mcp.log"
 
 
+_NATIVE_BIN_MAGICS = (
+    b"\x7fELF",  # Linux ELF
+    b"\xfe\xed\xfa\xce",  # Mach-O 32-bit BE
+    b"\xfe\xed\xfa\xcf",  # Mach-O 64-bit BE
+    b"\xce\xfa\xed\xfe",  # Mach-O 32-bit LE
+    b"\xcf\xfa\xed\xfe",  # Mach-O 64-bit LE
+    b"\xca\xfe\xba\xbe",  # Mach-O fat BE
+    b"\xbe\xba\xfe\xca",  # Mach-O fat LE
+    b"MZ",  # Windows PE
+)
+
+
+def _is_native_binary(path: Path) -> bool:
+    if not path.is_file() or not os.access(path, os.X_OK):
+        return False
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(4)
+    except OSError:
+        return False
+    return any(head.startswith(magic) for magic in _NATIVE_BIN_MAGICS)
+
+
 def resolve_cw_command() -> list[str]:
-    """Return an executable command prefix that invokes `cw` in the active environment."""
+    """Return an executable command prefix that invokes `cw` in the active environment.
+
+    Prefers the native Rust `cw` binary when available (so `cw mcp` exposes the
+    full native toolset including git_status/git_diff without Python runtime
+    dependencies), falling back to the Python CLI launcher otherwise.
+    """
+    exe_name = "cw.exe" if os.name == "nt" else "cw"
+    native_candidates: list[Path] = []
+
+    try:
+        found = shutil.which("cw")
+    except (AttributeError, OSError):
+        found = None
+    if found:
+        native_candidates.append(Path(found))
+
+    home = Path.home()
+    native_candidates.append(home / ".local" / "bin" / exe_name)
+    parents = Path(__file__).resolve().parents
+    if len(parents) > 2:
+        native_candidates.append(parents[2] / "rust" / "target" / "release" / exe_name)
+    native_candidates.append(
+        home / ".local" / "share" / "crossweave" / "rust" / "target" / "release" / exe_name
+    )
+
+    for candidate in native_candidates:
+        if _is_native_binary(candidate):
+            return [str(candidate)]
+
     venv_cw = Path(sys.executable).resolve().parent / "cw"
     if venv_cw.is_file() and os.access(venv_cw, os.X_OK):
         return [str(venv_cw)]
     sibling_cw = Path(sys.executable).parent / "cw"
     if sibling_cw.is_file() and os.access(sibling_cw, os.X_OK):
         return [str(sibling_cw)]
-    found = shutil.which("cw")
     if found:
         return [found]
     return [sys.executable, "-c", "from crossweave.cli import main; main()"]
