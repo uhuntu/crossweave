@@ -161,4 +161,16 @@ fn web_and_gui_help_are_handled_natively_without_python() {
         "stderr: {}",
         String::from_utf8_lossy(&bad.stderr)
     );
+
+    let tray_help = Command::new(cw_bin())
+        .args(["tray", "--help"])
+        .env("CW_PY_BIN", "/nonexistent/python")
+        .output()
+        .unwrap();
+    assert!(tray_help.status.success());
+    assert!(
+        String::from_utf8_lossy(&tray_help.stdout).starts_with("Usage: cw tray"),
+        "stdout: {}",
+        String::from_utf8_lossy(&tray_help.stdout)
+    );
 }

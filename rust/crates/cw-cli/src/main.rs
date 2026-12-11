@@ -27,6 +27,7 @@ use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
 use cw_core::stats::cmd_stats;
 use cw_core::stores::{resolve_any_id, without_inherited_mark};
+use cw_core::tray::cmd_tray;
 use cw_core::ui::cmd_ui;
 use cw_core::update::cmd_update;
 use cw_core::web::cmd_web;
@@ -116,6 +117,7 @@ fn main() -> ExitCode {
             gargs.extend(rest.iter().cloned());
             return ExitCode::from(cmd_web(&paths, &gargs) as u8);
         }
+        "tray" => return ExitCode::from(cmd_tray(&paths, rest) as u8),
         "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
