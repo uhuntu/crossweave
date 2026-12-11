@@ -248,6 +248,7 @@ struct PersistedState {
 
 pub struct PasswordOAuthProvider {
     pub issuer_url: String,
+    access_label: String,
     password: String,
     static_bearer_token: Option<String>,
     state_path: Option<PathBuf>,
@@ -267,6 +268,7 @@ impl PasswordOAuthProvider {
     ) -> Self {
         let mut provider = Self {
             issuer_url: issuer_url.trim_end_matches('/').to_string(),
+            access_label: "read-only access".to_string(),
             password: password.to_string(),
             static_bearer_token,
             state_path,
@@ -278,6 +280,11 @@ impl PasswordOAuthProvider {
         };
         provider.load_state();
         provider
+    }
+
+    pub fn with_access_label(mut self, label: impl Into<String>) -> Self {
+        self.access_label = label.into();
+        self
     }
 
     fn load_state(&mut self) {
@@ -513,9 +520,16 @@ impl PasswordOAuthProvider {
                 "<h3>Authorization request is invalid or expired.</h3>".to_string(),
             );
         };
+        let action = format!("{}/login", self.issuer_url);
         (
             200,
-            render_login_html(req_id, pending.client.client_name.as_deref(), None),
+            render_login_html_with(
+                req_id,
+                pending.client.client_name.as_deref(),
+                None,
+                &action,
+                &self.access_label,
+            ),
         )
     }
 
@@ -532,12 +546,15 @@ impl PasswordOAuthProvider {
         };
 
         if !constant_time_eq(password.as_bytes(), self.password.as_bytes()) {
+            let action = format!("{}/login", self.issuer_url);
             return Err((
                 403,
-                render_login_html(
+                render_login_html_with(
                     req_id,
                     pending.client.client_name.as_deref(),
                     Some("Invalid password. Please try again."),
+                    &action,
+                    &self.access_label,
                 ),
             ));
         }
@@ -705,8 +722,20 @@ impl PasswordOAuthProvider {
 }
 
 pub fn render_login_html(req_id: &str, client_name: Option<&str>, error: Option<&str>) -> String {
+    render_login_html_with(req_id, client_name, error, "/login", "read-only access")
+}
+
+pub fn render_login_html_with(
+    req_id: &str,
+    client_name: Option<&str>,
+    error: Option<&str>,
+    form_action: &str,
+    access_label: &str,
+) -> String {
     let safe_req = html_escape(req_id);
     let safe_client = html_escape(client_name.unwrap_or("MCP Client"));
+    let safe_action = html_escape(form_action);
+    let safe_access = html_escape(access_label);
     let error_block = match error {
         Some(err) => format!(
             r#"<p style="color:#b91c1c;margin:0 0 12px 0;">{}</p>"#,
@@ -733,9 +762,9 @@ pub fn render_login_html(req_id: &str, client_name: Option<&str>, error: Option<
 <body>
   <div class="card">
     <h2>Authorize Crossweave MCP</h2>
-    <p class="sub">Client <strong>{safe_client}</strong> requests read-only access.</p>
+    <p class="sub">Client <strong>{safe_client}</strong> requests {safe_access}.</p>
     {error_block}
-    <form method="post" action="/login">
+    <form method="post" action="{safe_action}">
       <input type="hidden" name="req" value="{safe_req}">
       <input type="password" name="password" placeholder="Authorization password" autofocus required>
       <button type="submit">Approve</button>

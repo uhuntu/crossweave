@@ -147,12 +147,20 @@ pub fn build_state(paths: StorePaths, cfg: &McpConfig) -> Result<Arc<McpState>, 
             .as_deref()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| "Password is required when auth is enabled".to_string())?;
-        Some(PasswordOAuthProvider::new(
-            &base_url,
-            pw,
-            cfg.static_bearer.clone(),
-            cfg.state_path.clone(),
-        ))
+        let access_label = if cfg.allow_write || cfg.allow_exec || cfg.allow_agent {
+            "workspace (read-write / dev) access"
+        } else {
+            "read-only access"
+        };
+        Some(
+            PasswordOAuthProvider::new(
+                &base_url,
+                pw,
+                cfg.static_bearer.clone(),
+                cfg.state_path.clone(),
+            )
+            .with_access_label(access_label),
+        )
     } else {
         None
     };
