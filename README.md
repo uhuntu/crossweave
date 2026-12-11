@@ -71,7 +71,7 @@ cw update all    # both
 
 `cw update tools` runs each CLI's own update command (`claude update`, `codex update`, `kimi update --yes`), skipping any that aren't installed. If one fails, the others still run; the exit code reflects the worst failure. ZCode is not attempted; its desktop app manages updates.
 
-MiniMax Code is checked but never installed by cw. `mcode update` takes no flags at all, and with no terminal to confirm in it reports the available version, installs nothing, and exits 0 -- the same exit code it uses when it is already up to date. cw therefore reads its output instead of its exit code: when a newer version exists it says so and tells you to run `mcode update` in an interactive terminal, and the run fails rather than reporting a successful update that installed nothing. When a staged update is already waiting for mcode to restart, cw skips it entirely -- running the updater then would activate that update, and that is an installation rather than a report.
+MiniMax Code's updater (`mcode update`) accepts no `--yes` flag and only installs after an interactive TTY `[y/N]` prompt. On Linux and macOS, `cw update` runs `mcode update` inside a pseudo-terminal and answers the confirmation prompt automatically so `cw update tools` / `cw update all` stays unattended. Where a PTY is unavailable (such as Windows), `cw` inherits the interactive terminal when one is attached, or captures output in non-interactive runs and fails with instructions rather than mistaking mcode's zero exit code for a completed install.
 
 Two fallbacks exist for flaky networks, both confirmed live on 2026-09-24:
 

@@ -150,8 +150,8 @@ Examples:
   cw resume 2 --cwd /path/to/other-project   # can't relocate row 2 in place -- hands off to a fresh session there
   cw 3 codex          # continue row 3 in a new Codex session with context
   cw update           # update crossweave itself
-  cw update tools     # update claude, codex, kimi, step, pi and opencode (whichever are
-                      #   installed; zcode and mcode update themselves -- `mcode update`)
+  cw update tools     # update claude, codex, kimi, step, pi, opencode, agy, kiro-cli and mcode
+                      #   (whichever are installed; zcode updates itself)
   cw update all       # both of the above
   cw search "the nfc frequency lock issue"   # asks step (the default judge)
   cw search "katago" --judge codex   # judge with a different tool

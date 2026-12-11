@@ -6,14 +6,19 @@ zcode and workbuddy are desktop apps that update themselves, and codebuddy is
 an npm package the user updates through their package manager -- and
 `cw update tools` only iterates this dict.
 
-mcode is in the dict but is never actually updated by cw: its updater has no
-non-interactive mode, so cw only detects that a new version exists and tells
-the user to run it from a terminal.  See TOOL_UPDATE_MANUAL below."""
+mcode has no --yes flag and requires a TTY "[y/N]" confirmation; on POSIX cw
+drives it through a pseudo-terminal and answers the confirmation automatically
+(falling back to an interactive terminal or a manual-upgrade report where PTYs
+are unavailable).  See TOOL_UPDATE_PTY_CONFIRM and TOOL_UPDATE_MANUAL below."""
+import codecs
+import errno
 import importlib
 import json
 import os
 import re
+import select
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -40,35 +45,30 @@ TOOL_UPDATE_CMD = {
     # keyed by the CLI name: a plain "kiro" on PATH is the Kiro IDE launcher.
     # `kiro-cli update --check` reports the version without prompting.
     "kiro-cli": ["kiro-cli", "update"],
-    # mcode's updater accepts no flags at all (`mcode update --check` errors
-    # with "unknown option"), and it only installs after a "[y/N]" prompt that
-    # it refuses to answer without a TTY.  Under cw it therefore never
-    # updates anything -- it is run purely to REPORT whether a new version
-    # exists, and the user is pointed at a terminal to install it.
+    # mcode's updater accepts no flags at all (`mcode update --check` /
+    # `--yes` error with "unknown option") and prompts "Install the update now?
+    # [y/N] " only when `process.stdin.isTTY && process.stdout.isTTY` (verified
+    # in chunks/update-*.js).  TOOL_UPDATE_PTY_CONFIRM drives it in a POSIX PTY
+    # so `cw update` completes unattended.
     "mcode": ["mcode", "update"],
 }
 
-# Tools whose updater cw cannot drive to completion, only report on.
-#
-# `mcode update` decides interactivity from `process.stdin.isTTY &&
-# process.stdout.isTTY` (verified in the 0.8.7 bundle,
-# chunks/update-*.js).  With no TTY it prints the available version and then
-# "No interactive confirmation is available. Run: <command>", installs
-# nothing, and exits 0 -- the SAME exit code it uses when it is already up
-# to date.  So the exit code cannot distinguish "up to date" from "an update
-# exists but was not applied", and cw has to read stdout to tell them apart.
-#
-# That is the whole reason this tool is handled apart from the rest: running
-# it and believing the exit code would report a successful update while
-# nothing was installed.
+# Tools whose updater requires an interactive TTY confirmation prompt and has
+# no non-interactive flag.  On POSIX cw spawns them attached to a PTY and
+# writes the confirmation reply once the prompt appears.
+TOOL_UPDATE_PTY_CONFIRM = {
+    "mcode": ("Install the update now? [y/N]", "y\n"),
+}
+
+# Markers emitted when an updater refuses to install automatically (for example
+# on Windows without a TTY, when PTY allocation is unavailable, or when mcode
+# cannot identify the installation owner) and still exits 0.  Do NOT match
+# "is available on" here -- mcode also prints that line right before a
+# successful PTY-confirmed install.
 TOOL_UPDATE_MANUAL = {
     "mcode": (
-        # "MCode X is available on @latest (current Y, installed through Z)."
-        # -- printed by the updater when a newer version exists.
-        "is available on",
-        # The instruction mcode prints instead of installing.  Both this and
-        # the line above appear only on the "an update exists" path.
         "No interactive confirmation is available",
+        "Update manually with:",
     ),
 }
 
@@ -282,41 +282,6 @@ TOOL_UPDATE_NOPROXY_DROP = {
                  "registry.npmjs.org", ".npmjs.org", ".npmjs.com", ".yarnpkg.com"),
 }
 
-# mcode's updater does one thing beyond checking for a new version: when a
-# staged update is waiting (".mcode-update-pending.json" beside the install),
-# it spawns a detached activator that swaps the active package once the
-# current process exits.  That is a real installation, not a report -- and
-# it is exactly what cw must not trigger behind a live session's back.
-#
-# So cw checks for that file itself and skips mcode entirely when one is
-# there, rather than letting the updater activate it.  The prefix comes from
-# the install.json that ships next to the mcode launcher.
-MCODE_PENDING_UPDATE_FILE = ".mcode-update-pending.json"
-
-
-def mcode_has_pending_update(executable):
-    """True when mcode has a staged update waiting to be activated.
-
-    The updater resolves this the same way: the install.json next to the
-    launcher names the prefix, and the pending file sits in that prefix.
-    """
-    if not executable:
-        return False
-    path = Path(executable).resolve()
-    for parent in path.parents:
-        manifest = parent / "install.json"
-        try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if data.get("updateOwner") == "npm-prefix":
-            prefix = data.get("prefix")
-            if isinstance(prefix, str) and prefix:
-                return (Path(prefix) / MCODE_PENDING_UPDATE_FILE).exists()
-            return False
-    return False
-
-
 def _release_host_env(tool):
     """os.environ minus the release-host no_proxy entries for `tool`, or None
     when there is nothing to drop -- the caller then inherits the environment
@@ -365,13 +330,171 @@ def detect_repo_dir(package_dir):
     return None
 
 
+def _is_interactive_tty():
+    """True when both stdin and stdout are attached to an interactive TTY."""
+    try:
+        return bool(sys.stdin.isatty() and sys.stdout.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def _run_pty_confirm(command, env, prompt, reply):
+    """Run `command` inside a POSIX PTY and send `reply` once `prompt` appears.
+
+    Returns `(exit_code, output)`, or `None` when PTY execution is unavailable
+    (non-POSIX or PTY allocation error) so the caller can fall back.
+    """
+    if _platform_name() != "posix":
+        return None
+    try:
+        import fcntl
+        import pty
+        import termios
+    except ImportError:
+        return None
+    try:
+        master_fd, slave_fd = pty.openpty()
+    except OSError:
+        return None
+
+    try:
+        ws = struct.pack("HHHH", 24, 80, 0, 0)
+        if sys.stdout.isatty():
+            cur = fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, ws)
+            rows, cols = struct.unpack("HHHH", cur)[:2]
+            if rows > 0 and cols > 0:
+                ws = cur
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, ws)
+    except (AttributeError, OSError, ValueError):
+        pass
+
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            env=env,
+            close_fds=True,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        os.close(master_fd)
+        os.close(slave_fd)
+        print(f"cw update: could not run {command[0]}: {exc}", file=sys.stderr)
+        return 127, ""
+    except ValueError as exc:
+        os.close(master_fd)
+        os.close(slave_fd)
+        print(f"cw update: invalid command for {command[0]}: {exc}", file=sys.stderr)
+        return 127, ""
+
+    os.close(slave_fd)
+
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    chunks = []
+    output_so_far = ""
+    confirmed = False
+    reply_bytes = reply.encode("utf-8")
+
+    def _write_reply():
+        view = memoryview(reply_bytes)
+        written = 0
+        while written < len(reply_bytes):
+            try:
+                n = os.write(master_fd, view[written:])
+            except OSError as exc:
+                if exc.errno == errno.EINTR:
+                    continue
+                break
+            if n <= 0:
+                break
+            written += n
+
+    def _handle_bytes(data):
+        nonlocal output_so_far, confirmed
+        text = decoder.decode(data).replace("\r\n", "\n")
+        if not text:
+            return
+        print(text, end="", flush=True)
+        chunks.append(text)
+        output_so_far += text
+        if not confirmed and prompt in output_so_far:
+            _write_reply()
+            confirmed = True
+
+    try:
+        while True:
+            try:
+                ready, _, _ = select.select([master_fd], [], [], 0.1)
+            except InterruptedError:
+                continue
+            if ready:
+                try:
+                    data = os.read(master_fd, 4096)
+                except OSError as exc:
+                    if exc.errno == errno.EINTR:
+                        continue
+                    if exc.errno == errno.EIO:
+                        break
+                    raise
+                if not data:
+                    break
+                _handle_bytes(data)
+            elif proc.poll() is not None:
+                while True:
+                    try:
+                        ready, _, _ = select.select([master_fd], [], [], 0)
+                    except InterruptedError:
+                        continue
+                    if not ready:
+                        break
+                    try:
+                        data = os.read(master_fd, 4096)
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    _handle_bytes(data)
+                break
+        tail = decoder.decode(b"", final=True).replace("\r\n", "\n")
+        if tail:
+            print(tail, end="", flush=True)
+            chunks.append(tail)
+    finally:
+        os.close(master_fd)
+
+    rc = proc.wait()
+    output = "".join(chunks)
+    if output and not output.endswith("\n"):
+        print(flush=True)
+    return rc, output
+
+
+def _check_false_success(tool_cmd, code, output, failure_markers, recovery_markers):
+    if (
+        code == 0
+        and any(marker in output for marker in failure_markers)
+        and not any(rec in output for rec in recovery_markers)
+    ):
+        print(
+            f"cw update: {tool_cmd} reported success after its installer failed",
+            file=sys.stderr,
+        )
+        return 1
+    return code
+
+
 def run_update_command(argv, env=None, failure_markers=(), recovery_markers=(),
-                       capture=False):
+                       capture=False, pty_confirm=None):
     """Run one updater, returning (exit code, captured output).
 
     Output is only captured when a caller needs to read it (failure markers,
     or `capture`): piped output can't be interactive, and these updaters own
-    the terminal otherwise.
+    the terminal otherwise.  When `pty_confirm=(prompt, reply)` is given, on
+    POSIX the updater runs inside a PTY that auto-answers `prompt`; if PTYs are
+    unavailable (Windows), an interactive terminal is inherited so the user can
+    confirm directly, while non-TTY runs fall back to piped capture.
 
     A Windows npm/global shim (claude.cmd, codex.cmd, kimi.cmd) passes
     `shutil.which` but cannot be spawned directly -- PATH search only appends
@@ -383,6 +506,17 @@ def run_update_command(argv, env=None, failure_markers=(), recovery_markers=(),
         found = (shutil.which(argv[0]) or "").lower()
         if found.endswith((".cmd", ".bat")):
             command = [os.environ.get("COMSPEC", "cmd.exe"), "/c", *command]
+    if pty_confirm is not None:
+        prompt, reply = pty_confirm
+        pty_result = _run_pty_confirm(command, env, prompt, reply)
+        if pty_result is not None:
+            code, output = pty_result
+            code = _check_false_success(
+                argv[0], code, output, failure_markers, recovery_markers,
+            )
+            return code, output
+        if not failure_markers and _is_interactive_tty():
+            capture = False
     try:
         if not failure_markers and not capture:
             return subprocess.run(command, env=env).returncode, ""
@@ -393,17 +527,10 @@ def run_update_command(argv, env=None, failure_markers=(), recovery_markers=(),
         )
         output = getattr(result, "stdout", "") or ""
         print(output, end="" if output.endswith("\n") or not output else "\n", flush=True)
-        if (
-            result.returncode == 0
-            and any(marker in output for marker in failure_markers)
-            and not any(rec in output for rec in recovery_markers)
-        ):
-            print(
-                f"cw update: {argv[0]} reported success after its installer failed",
-                file=sys.stderr,
-            )
-            return 1, output
-        return result.returncode, output
+        code = _check_false_success(
+            argv[0], result.returncode, output, failure_markers, recovery_markers,
+        )
+        return code, output
     except OSError as exc:
         print(f"cw update: could not run {argv[0]}: {exc}", file=sys.stderr)
         return 127, ""
@@ -413,7 +540,7 @@ def run_update_command(argv, env=None, failure_markers=(), recovery_markers=(),
 
 
 def run_with_retries(argv, retries, proxy, failure_markers=(), give_up_markers=(),
-                     recovery_markers=(), capture=False, env=None):
+                     recovery_markers=(), capture=False, env=None, pty_confirm=None):
     """Run one updater, retrying up to `retries` times. Returns
     (exit code, gave_up, output) -- `gave_up` marks a failure that a retry
     cannot fix, so callers don't dress it up as something a proxy would help
@@ -446,6 +573,7 @@ def run_with_retries(argv, retries, proxy, failure_markers=(), give_up_markers=(
             argv, env=attempt_env, failure_markers=failure_markers,
             recovery_markers=recovery_markers,
             capture=capture or bool(give_up_markers),
+            pty_confirm=pty_confirm,
         )
         if last_code == 0:
             break
@@ -735,13 +863,6 @@ def update_tools():
             print(f"{tool}: managed by {manager} ({package}), skipping")
             continue
 
-        if tool in TOOL_UPDATE_MANUAL and mcode_has_pending_update(executable):
-            # A staged update is waiting, and running the updater now would
-            # activate it -- an installation, not a report.  Leave it alone.
-            print(f"  {tool} has a staged update waiting for it to restart; "
-                  f"skipping so a running session is not disturbed", flush=True)
-            continue
-
         retries = TOOL_UPDATE_RETRIES.get(tool, 0)
         if retries == 0 and proxy and tool not in TOOL_UPDATE_FALLBACK_CMD:
             # No per-tool retry policy, but the proxy fallback still earns one
@@ -754,10 +875,12 @@ def update_tools():
         print(f"Updating {tool} ...", flush=True)
         # Tools with fallback markers get their output captured even with no
         # retry policy, so known updater defects can be routed to the official
-        # platform installer.  Tools that cw only reports on need their output
-        # captured too: their exit code cannot say whether an update exists.
+        # platform installer.  Tools with manual markers also capture output
+        # when not running interactively so a zero-exit "no TTY" message is not
+        # mistaken for a completed install.
         fallback_markers = TOOL_UPDATE_FALLBACK_MARKERS.get(tool, ())
         manual_markers = TOOL_UPDATE_MANUAL.get(tool, ())
+        pty_confirm = TOOL_UPDATE_PTY_CONFIRM.get(tool)
         env = _release_host_env(tool)
         last_code, _gave_up, output = run_with_retries(
             argv, retries, proxy,
@@ -765,6 +888,7 @@ def update_tools():
             recovery_markers=TOOL_UPDATE_RECOVERY_MARKERS.get(tool, ()),
             capture=bool(fallback_markers) or bool(manual_markers),
             env=env,
+            pty_confirm=pty_confirm,
         )
 
         if manual_markers and any(marker in output for marker in manual_markers):

@@ -8,9 +8,11 @@ from crossweave import update
 
 @pytest.fixture(autouse=True)
 def _no_real_system_package_manager(monkeypatch, request):
-    if "system_package_manager" in request.node.name:
-        return
-    monkeypatch.setattr(update, "system_package_manager", lambda _exe: None)
+    if "system_package_manager" not in request.node.name:
+        monkeypatch.setattr(update, "system_package_manager", lambda _exe: None)
+    if "run_update_command_pty" not in request.node.name:
+        monkeypatch.setattr(update, "_run_pty_confirm", lambda *a, **kw: None)
+        monkeypatch.setattr(update, "_is_interactive_tty", lambda: False)
 
 
 def test_detect_repo_dir_finds_git_root(tmp_path):
@@ -1336,11 +1338,11 @@ def test_update_tools_reports_available_pacman_updates(monkeypatch, capsys):
     assert "sudo pacman -Syu" in out
 
 
-# ---------- mcode: reported, never installed ----------
+# ---------- mcode: PTY auto-confirm with manual fallback ----------
 
-# Verbatim from the 0.8.7 bundle (chunks/update-*.js): what mcode prints
+# Verbatim from the 0.8.7/0.8.8 bundle (chunks/update-*.js): what mcode prints
 # when it finds a newer version but has no TTY to confirm in.
-MCODE_AVAILABLE_OUTPUT = (
+MCODE_NON_INTERACTIVE_OUTPUT = (
     "MCode 0.8.8 is available on @latest (current 0.8.7, "
     "installed through npm).\n"
     "Command: npm install -g @minimax-ai/code@latest\n"
@@ -1348,15 +1350,23 @@ MCODE_AVAILABLE_OUTPUT = (
     "npm install -g @minimax-ai/code@latest\n"
 )
 
-# What it prints when there is nothing to do -- the same exit code (0) as
-# the line above, which is why the exit code cannot be trusted here.
+# What mcode prints when it completes an interactive / PTY-confirmed install.
+# Notice it still contains "is available on" -- manual_markers must NOT trigger.
+MCODE_INSTALLED_OUTPUT = (
+    "MCode 0.8.8 is available on @latest (current 0.8.7, "
+    "installed through npm-prefix).\n"
+    "Command: /usr/bin/npm install ...\n"
+    "Install the update now? [y/N] y\n"
+    "MCode 0.8.8 is installed.\n"
+)
+
 MCODE_CURRENT_OUTPUT = "MCode 0.8.7 is current on @latest.\n"
 
 
-def test_update_tools_mcode_available_reports_manual_upgrade(monkeypatch, capsys):
-    """mcode's updater cannot install without a TTY: it reports the new
-    version, installs nothing, and still exits 0.  cw must not read that
-    exit code as success -- it has to say a manual upgrade is pending."""
+def test_update_tools_mcode_non_interactive_fallback_reports_manual_upgrade(monkeypatch, capsys):
+    """When PTY is unavailable and stdout is not a TTY, mcode prints 'No
+    interactive confirmation is available' and exits 0.  cw must report the
+    manual upgrade and return non-zero rather than claiming success."""
     monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}")
     monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
 
@@ -1367,7 +1377,7 @@ def test_update_tools_mcode_available_reports_manual_upgrade(monkeypatch, capsys
 
     def fake_run(argv, **kwargs):
         if argv[0] == "mcode":
-            return FakeResult(0, MCODE_AVAILABLE_OUTPUT)
+            return FakeResult(0, MCODE_NON_INTERACTIVE_OUTPUT)
         return FakeResult(0)
 
     monkeypatch.setattr(update.subprocess, "run", fake_run)
@@ -1376,6 +1386,29 @@ def test_update_tools_mcode_available_reports_manual_upgrade(monkeypatch, capsys
     out = capsys.readouterr().out
     assert "mcode has a newer version available" in out
     assert "mcode update" in out
+
+
+def test_update_tools_mcode_pty_success_is_not_flagged_as_manual(monkeypatch, capsys):
+    """After PTY auto-confirmation succeeds, mcode's output still contained
+    'is available on' from the announcement line -- cw must treat exit 0 as
+    success."""
+    monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
+    monkeypatch.setattr(
+        update,
+        "_run_pty_confirm",
+        lambda cmd, env, prompt, reply: (0, MCODE_INSTALLED_OUTPUT),
+    )
+
+    class FakeResult:
+        returncode = 0
+        stdout = ""
+
+    monkeypatch.setattr(update.subprocess, "run", lambda argv, **kw: FakeResult())
+
+    assert update.update_tools() == 0
+    out = capsys.readouterr().out
+    assert "has a newer version available" not in out
 
 
 def test_update_tools_mcode_current_is_not_reported_as_pending(monkeypatch, capsys):
@@ -1401,19 +1434,45 @@ def test_update_tools_mcode_current_is_not_reported_as_pending(monkeypatch, caps
     assert "has a newer version available" not in out
 
 
-def test_update_tools_mcode_output_is_captured(monkeypatch, capsys):
-    """mcode's output has to be piped, and that piping is what keeps it
-    non-interactive: mcode decides interactivity from
-    process.stdin.isTTY && process.stdout.isTTY, so an inherited terminal
-    stdout would put it in the "[y/N]" prompt and hang cw."""
+def test_update_tools_mcode_non_pty_tty_fallback_inherits_terminal(monkeypatch):
+    """When PTY is unavailable (e.g. Windows) but cw is attached to a real
+    interactive TTY, mcode update inherits the terminal so the user can answer
+    [y/N] directly instead of being forced into piped non-interactive mode."""
     monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}")
     monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
+    monkeypatch.setattr(update, "_run_pty_confirm", lambda *a, **kw: None)
+    monkeypatch.setattr(update, "_is_interactive_tty", lambda: True)
 
     captured = {}
 
     class FakeResult:
         returncode = 0
-        stdout = MCODE_AVAILABLE_OUTPUT
+        stdout = ""
+
+    def fake_run(argv, **kwargs):
+        if argv[0] == "mcode":
+            captured.update(kwargs)
+        return FakeResult()
+
+    monkeypatch.setattr(update.subprocess, "run", fake_run)
+
+    assert update.update_tools() == 0
+    assert "stdout" not in captured
+
+
+def test_update_tools_mcode_non_pty_non_tty_captures_output(monkeypatch):
+    """When neither PTY nor an interactive TTY is available, mcode's output is
+    piped so cw can detect 'No interactive confirmation is available'."""
+    monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
+    monkeypatch.setattr(update, "_run_pty_confirm", lambda *a, **kw: None)
+    monkeypatch.setattr(update, "_is_interactive_tty", lambda: False)
+
+    captured = {}
+
+    class FakeResult:
+        returncode = 0
+        stdout = MCODE_NON_INTERACTIVE_OUTPUT
 
     def fake_run(argv, **kwargs):
         if argv[0] == "mcode":
@@ -1423,90 +1482,50 @@ def test_update_tools_mcode_output_is_captured(monkeypatch, capsys):
     monkeypatch.setattr(update.subprocess, "run", fake_run)
 
     update.update_tools()
-
     assert captured.get("stdout") is update.subprocess.PIPE
 
 
-def test_update_tools_mcode_is_never_installed_by_cw(monkeypatch, capsys):
-    """cw must not install mcode itself -- the whole point is that the
-    updater only installs from a terminal the user drives."""
-    monkeypatch.setattr(update.shutil, "which", lambda tool: f"/usr/bin/{tool}")
-    monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
+@pytest.mark.skipif(os.name != "posix", reason="POSIX PTY required")
+def test_run_update_command_pty_auto_confirms_mcode_prompt(capsys):
+    """Real POSIX PTY integration test: child verifies stdin & stdout are TTYs,
+    prints the mcode confirmation prompt, receives 'y' automatically, and exits 0."""
+    import sys
 
-    commands = []
-
-    class FakeResult:
-        returncode = 0
-        stdout = MCODE_AVAILABLE_OUTPUT
-
-    def fake_run(argv, **kwargs):
-        commands.append(argv)
-        return FakeResult()
-
-    monkeypatch.setattr(update.subprocess, "run", fake_run)
-
-    update.update_tools()
-
-    mcode_commands = [argv for argv in commands if argv[0] == "mcode"]
-    assert mcode_commands == [["mcode", "update"]]
-    assert not any("install" in " ".join(argv) for argv in commands)
-
-
-def test_mcode_has_pending_update_detects_staged_file(tmp_path):
-    prefix = tmp_path / "mcode-prefix"
-    bin_dir = prefix / "bin"
-    bin_dir.mkdir(parents=True)
-    launcher = bin_dir / "mcode"
-    launcher.write_text("")
-    (prefix / "install.json").write_text(
-        json.dumps({"updateOwner": "npm-prefix", "prefix": str(prefix)})
+    script = (
+        "import sys\n"
+        "assert sys.stdin.isatty() and sys.stdout.isatty(), 'not a tty'\n"
+        "print('MCode 0.8.8 is available on @latest (current 0.8.7, installed through npm-prefix).')\n"
+        "ans = input('Install the update now? [y/N] ').strip().lower()\n"
+        "if ans in ('y', 'yes'):\n"
+        "    print('MCode 0.8.8 is installed.')\n"
+        "    sys.exit(0)\n"
+        "print('Update cancelled.')\n"
+        "sys.exit(2)\n"
     )
-
-    assert update.mcode_has_pending_update(str(launcher)) is False
-
-    (prefix / update.MCODE_PENDING_UPDATE_FILE).write_text("{}")
-    assert update.mcode_has_pending_update(str(launcher)) is True
-
-
-def test_mcode_has_pending_update_false_without_install_manifest(tmp_path):
-    launcher = tmp_path / "bin" / "mcode"
-    launcher.parent.mkdir(parents=True)
-    launcher.write_text("")
-
-    assert update.mcode_has_pending_update(str(launcher)) is False
-
-
-def test_update_tools_mcode_skipped_when_update_is_staged(monkeypatch, capsys, tmp_path):
-    """A staged mcode update would be ACTIVATED by the updater -- that is an
-    installation, not a report, so cw must not trigger it."""
-    prefix = tmp_path / "mcode-prefix"
-    bin_dir = prefix / "bin"
-    bin_dir.mkdir(parents=True)
-    launcher = bin_dir / "mcode"
-    launcher.write_text("")
-    (prefix / "install.json").write_text(
-        json.dumps({"updateOwner": "npm-prefix", "prefix": str(prefix)})
+    code, output = update.run_update_command(
+        [sys.executable, "-c", script],
+        capture=True,
+        pty_confirm=update.TOOL_UPDATE_PTY_CONFIRM["mcode"],
     )
-    (prefix / update.MCODE_PENDING_UPDATE_FILE).write_text("{}")
+    assert code == 0, f"unexpected exit {code}, output={output!r}"
+    assert "MCode 0.8.8 is installed." in output
+    assert not any(m in output for m in update.TOOL_UPDATE_MANUAL["mcode"])
 
-    calls = []
 
-    class FakeResult:
-        returncode = 0
-        stdout = MCODE_AVAILABLE_OUTPUT
+@pytest.mark.skipif(os.name != "posix", reason="POSIX PTY required")
+def test_run_update_command_pty_already_current_exits_cleanly(capsys):
+    """When mcode is already up to date, no prompt appears and PTY exits 0."""
+    import sys
 
-    def fake_run(argv, **kwargs):
-        calls.append(argv)
-        return FakeResult()
-
-    monkeypatch.setattr(update.shutil, "which",
-                       lambda tool: str(launcher) if tool == "mcode"
-                       else f"/usr/bin/{tool}")
-    monkeypatch.setattr(update.subprocess, "run", fake_run)
-    monkeypatch.delenv(update.UPDATE_PROXY_ENV, raising=False)
-
-    assert update.update_tools() == 0
-    assert not any(argv[0] == "mcode" for argv in calls)
-    out = capsys.readouterr().out
-    assert "staged update waiting" in out
-    assert "has a newer version available" not in out
+    script = (
+        "import sys\n"
+        "assert sys.stdin.isatty() and sys.stdout.isatty()\n"
+        "print('MCode 0.8.8 is current on @latest.')\n"
+    )
+    code, output = update.run_update_command(
+        [sys.executable, "-c", script],
+        capture=True,
+        pty_confirm=update.TOOL_UPDATE_PTY_CONFIRM["mcode"],
+    )
+    assert code == 0
+    assert "MCode 0.8.8 is current on @latest." in output

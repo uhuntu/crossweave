@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -26,29 +26,29 @@ pub const TOOL_UPDATE_CMD: &[(&str, &[&str])] = &[
     ("mcode", &["mcode", "update"]),
 ];
 
-/// Tools whose updater cw cannot drive to completion, only report on.
-///
-/// `mcode update` decides interactivity from `process.stdin.isTTY &&
-/// process.stdout.isTTY` (verified in the 0.8.7 bundle,
-/// chunks/update-*.js).  With no TTY it prints the available version and
-/// then "No interactive confirmation is available. Run: <command>",
-/// installs nothing, and exits 0 -- the SAME exit code it uses when it is
-/// already up to date.  So the exit code cannot distinguish "up to date"
-/// from "an update exists but was not applied", and cw has to read stdout to
-/// tell them apart.
-///
-/// That is the whole reason this tool is handled apart from the rest:
-/// running it and believing the exit code would report a successful update
-/// while nothing was installed.
+/// Tools whose updater requires an interactive TTY confirmation prompt and
+/// has no `--yes` flag.  On Unix cw spawns them inside a pseudo-terminal and
+/// answers the prompt automatically so `cw update` completes unattended.
+pub const TOOL_UPDATE_PTY_CONFIRM: &[(&str, (&str, &str))] =
+    &[("mcode", ("Install the update now? [y/N]", "y\n"))];
+
+pub fn pty_confirm_for(tool: &str) -> Option<(&'static str, &'static str)> {
+    TOOL_UPDATE_PTY_CONFIRM
+        .iter()
+        .find(|(name, _)| *name == tool)
+        .map(|(_, pair)| *pair)
+}
+
+/// Markers emitted when an updater refuses to install automatically (for
+/// example on Windows without a TTY, when PTY allocation is unavailable, or
+/// when mcode cannot identify the installation owner) and still exits 0.
+/// Do NOT match "is available on" here -- mcode also prints that line right
+/// before a successful PTY-confirmed install.
 pub const TOOL_UPDATE_MANUAL: &[(&str, &[&str])] = &[(
     "mcode",
     &[
-        // "MCode X is available on @latest (current Y, installed through Z)."
-        // -- printed by the updater when a newer version exists.
-        "is available on",
-        // The instruction mcode prints instead of installing.  Both this and
-        // the line above appear only on the "an update exists" path.
         "No interactive confirmation is available",
+        "Update manually with:",
     ],
 )];
 
@@ -58,44 +58,6 @@ pub fn manual_markers_for(tool: &str) -> &'static [&'static str] {
         .find(|(name, _)| *name == tool)
         .map(|(_, markers)| *markers)
         .unwrap_or(&[])
-}
-
-/// mcode's updater does one thing beyond checking for a new version: when a
-/// staged update is waiting (".mcode-update-pending.json" beside the
-/// install), it spawns a detached activator that swaps the active package
-/// once the current process exits.  That is a real installation, not a
-/// report -- and it is exactly what cw must not trigger behind a live
-/// session's back.
-///
-/// So cw checks for that file itself and skips mcode entirely when one is
-/// there, rather than letting the updater activate it.  The prefix comes
-/// from the install.json that ships next to the mcode launcher.
-pub const MCODE_PENDING_UPDATE_FILE: &str = ".mcode-update-pending.json";
-
-pub fn mcode_has_pending_update(executable: &Path) -> bool {
-    if executable.as_os_str().is_empty() {
-        return false;
-    }
-    let Ok(resolved) = fs::canonicalize(executable) else {
-        return false;
-    };
-    for parent in resolved.ancestors() {
-        let manifest = parent.join("install.json");
-        let Ok(raw) = fs::read_to_string(&manifest) else {
-            continue;
-        };
-        let Ok(data) = serde_json::from_str::<Value>(&raw) else {
-            continue;
-        };
-        if data.get("updateOwner").and_then(Value::as_str) != Some("npm-prefix") {
-            continue;
-        }
-        let Some(prefix) = data.get("prefix").and_then(Value::as_str) else {
-            return false;
-        };
-        return Path::new(prefix).join(MCODE_PENDING_UPDATE_FILE).exists();
-    }
-    false
 }
 
 pub const GIT_FATAL_MARKERS: &[&str] = &[
@@ -302,18 +264,311 @@ fn build_spawn_command(argv: &[String]) -> Vec<String> {
     argv.to_vec()
 }
 
+fn check_false_success(
+    tool_cmd: &str,
+    code: i32,
+    output: &str,
+    failure_markers: &[&str],
+    recovery_markers: &[&str],
+) -> i32 {
+    if code == 0
+        && failure_markers.iter().any(|m| output.contains(m))
+        && !recovery_markers.iter().any(|r| output.contains(r))
+    {
+        eprintln!("cw update: {tool_cmd} reported success after its installer failed");
+        return 1;
+    }
+    code
+}
+
+#[cfg(unix)]
+fn open_pty_pair() -> Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    let master_raw = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
+    if master_raw < 0 {
+        return None;
+    }
+    let master = unsafe { OwnedFd::from_raw_fd(master_raw) };
+    unsafe {
+        let _ = libc::fcntl(master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
+        if libc::grantpt(master.as_raw_fd()) != 0 || libc::unlockpt(master.as_raw_fd()) != 0 {
+            return None;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    let slave_raw = {
+        let mut name_buf = [0 as libc::c_char; 256];
+        let rc = unsafe {
+            libc::ptsname_r(master.as_raw_fd(), name_buf.as_mut_ptr(), name_buf.len())
+        };
+        if rc != 0 {
+            return None;
+        }
+        unsafe { libc::open(name_buf.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) }
+    };
+
+    #[cfg(not(target_os = "linux"))]
+    let slave_raw = {
+        use std::ffi::CStr;
+        let ptr = unsafe { libc::ptsname(master.as_raw_fd()) };
+        if ptr.is_null() {
+            return None;
+        }
+        let name = unsafe { CStr::from_ptr(ptr) }.to_owned();
+        unsafe { libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) }
+    };
+
+    if slave_raw < 0 {
+        return None;
+    }
+    let slave = unsafe { OwnedFd::from_raw_fd(slave_raw) };
+    unsafe {
+        let _ = libc::fcntl(slave.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
+        let mut ws = libc::winsize {
+            ws_row: 24,
+            ws_col: 80,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        if libc::isatty(libc::STDOUT_FILENO) == 1 {
+            let mut cur: libc::winsize = std::mem::zeroed();
+            if libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut cur) == 0
+                && cur.ws_col > 0
+                && cur.ws_row > 0
+            {
+                ws = cur;
+            }
+        }
+        let _ = libc::ioctl(slave.as_raw_fd(), libc::TIOCSWINSZ, &ws);
+    }
+
+    Some((master, slave))
+}
+
+#[cfg(unix)]
+fn decode_utf8_streaming(pending: &mut Vec<u8>, incoming: &[u8]) -> String {
+    pending.extend_from_slice(incoming);
+    let mut out = String::new();
+    loop {
+        match std::str::from_utf8(pending) {
+            Ok(valid) => {
+                out.push_str(valid);
+                pending.clear();
+                break;
+            }
+            Err(err) => {
+                let valid_len = err.valid_up_to();
+                if valid_len > 0 {
+                    out.push_str(
+                        std::str::from_utf8(&pending[..valid_len]).unwrap_or_default(),
+                    );
+                }
+                match err.error_len() {
+                    Some(bad_len) => {
+                        out.push('\u{FFFD}');
+                        pending.drain(..valid_len + bad_len);
+                    }
+                    None => {
+                        if valid_len > 0 {
+                            pending.drain(..valid_len);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(unix)]
+fn write_all_fd(fd: i32, mut data: &[u8]) {
+    while !data.is_empty() {
+        let n = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };
+        if n > 0 {
+            data = &data[n as usize..];
+        } else if n < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        } else {
+            break;
+        }
+    }
+}
+
+#[cfg(unix)]
+fn run_pty_confirm(
+    command: &[String],
+    custom_env: Option<&HashMap<String, String>>,
+    prompt: &str,
+    reply: &str,
+) -> Option<(i32, String)> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+
+    let (master, slave) = open_pty_pair()?;
+    let slave_out = slave.try_clone().ok()?;
+    let slave_err = slave.try_clone().ok()?;
+
+    // Drop `cmd` (and its slave Stdio handles) immediately after spawn so the
+    // parent holds only `master` and sees EOF/EIO when the child exits.
+    let mut child = {
+        let mut cmd = Command::new(&command[0]);
+        cmd.args(&command[1..]);
+        if let Some(env_map) = custom_env {
+            cmd.env_clear();
+            cmd.envs(env_map);
+        }
+        cmd.stdin(Stdio::from(slave))
+            .stdout(Stdio::from(slave_out))
+            .stderr(Stdio::from(slave_err));
+        unsafe {
+            cmd.pre_exec(|| {
+                let _ = libc::setsid();
+                Ok(())
+            });
+        }
+        match cmd.spawn() {
+            Ok(c) => c,
+            Err(exc) => {
+                eprintln!("cw update: could not run {}: {exc}", command[0]);
+                return Some((127, String::new()));
+            }
+        }
+    };
+
+    let master_fd = master.as_raw_fd();
+    let mut pending_utf8 = Vec::new();
+    let mut output = String::new();
+    let mut confirmed = false;
+    let mut buf = [0u8; 4096];
+
+    let mut handle_chunk = |bytes: &[u8]| {
+        let decoded = decode_utf8_streaming(&mut pending_utf8, bytes).replace("\r\n", "\n");
+        if decoded.is_empty() {
+            return;
+        }
+        print!("{decoded}");
+        let _ = std::io::stdout().flush();
+        output.push_str(&decoded);
+        if !confirmed && output.contains(prompt) {
+            write_all_fd(master_fd, reply.as_bytes());
+            confirmed = true;
+        }
+    };
+
+    loop {
+        let mut pfd = libc::pollfd {
+            fd: master_fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ready = unsafe { libc::poll(&mut pfd, 1, 100) };
+        if ready < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        if ready > 0 && (pfd.revents & libc::POLLIN) != 0 {
+            let n = unsafe { libc::read(master_fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n > 0 {
+                handle_chunk(&buf[..n as usize]);
+            } else if n == 0 {
+                break;
+            } else {
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted
+                    || err.kind() == std::io::ErrorKind::WouldBlock
+                {
+                    continue;
+                }
+                break;
+            }
+        } else if ready > 0
+            && (pfd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0
+        {
+            break;
+        } else if matches!(child.try_wait(), Ok(Some(_))) {
+            // Drain any remaining buffered bytes without blocking.
+            loop {
+                let mut drain_pfd = libc::pollfd {
+                    fd: master_fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                if unsafe { libc::poll(&mut drain_pfd, 1, 0) } <= 0
+                    || (drain_pfd.revents & libc::POLLIN) == 0
+                {
+                    break;
+                }
+                let n = unsafe { libc::read(master_fd, buf.as_mut_ptr().cast(), buf.len()) };
+                if n <= 0 {
+                    break;
+                }
+                handle_chunk(&buf[..n as usize]);
+            }
+            break;
+        }
+    }
+
+    if !pending_utf8.is_empty() {
+        let tail = String::from_utf8_lossy(&pending_utf8).replace("\r\n", "\n");
+        print!("{tail}");
+        let _ = std::io::stdout().flush();
+        output.push_str(&tail);
+    }
+
+    let code = child.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+    if !output.is_empty() && !output.ends_with('\n') {
+        println!();
+        let _ = std::io::stdout().flush();
+    }
+    Some((code, output))
+}
+
+#[cfg(not(unix))]
+fn run_pty_confirm(
+    _command: &[String],
+    _custom_env: Option<&HashMap<String, String>>,
+    _prompt: &str,
+    _reply: &str,
+) -> Option<(i32, String)> {
+    None
+}
+
 pub fn run_update_command(
     argv: &[String],
     custom_env: Option<&HashMap<String, String>>,
     failure_markers: &[&str],
     recovery_markers: &[&str],
-    capture: bool,
+    mut capture: bool,
+    pty_confirm: Option<(&str, &str)>,
 ) -> (i32, String) {
     let command = build_spawn_command(argv);
     if command.is_empty() {
         eprintln!("cw update: invalid command");
         return (127, String::new());
     }
+
+    if let Some((prompt, reply)) = pty_confirm {
+        if let Some((code, output)) = run_pty_confirm(&command, custom_env, prompt, reply) {
+            let final_code =
+                check_false_success(&argv[0], code, &output, failure_markers, recovery_markers);
+            return (final_code, output);
+        }
+        if failure_markers.is_empty()
+            && std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal()
+        {
+            capture = false;
+        }
+    }
+
     let mut cmd = Command::new(&command[0]);
     cmd.args(&command[1..]);
     if let Some(env_map) = custom_env {
@@ -381,17 +636,9 @@ pub fn run_update_command(
         output.push_str(&err_output);
     }
 
-    if code == 0
-        && failure_markers.iter().any(|m| output.contains(m))
-        && !recovery_markers.iter().any(|r| output.contains(r))
-    {
-        eprintln!(
-            "cw update: {} reported success after its installer failed",
-            argv[0]
-        );
-        return (1, output);
-    }
-    (code, output)
+    let final_code =
+        check_false_success(&argv[0], code, &output, failure_markers, recovery_markers);
+    (final_code, output)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -404,6 +651,7 @@ pub fn run_with_retries(
     recovery_markers: &[&str],
     capture: bool,
     initial_env: Option<&HashMap<String, String>>,
+    pty_confirm: Option<(&str, &str)>,
 ) -> (i32, bool, String) {
     let mut last_code = 0;
     let mut output = String::new();
@@ -439,6 +687,7 @@ pub fn run_with_retries(
             failure_markers,
             recovery_markers,
             need_capture,
+            pty_confirm,
         );
         last_code = code;
         output = out;
@@ -500,6 +749,7 @@ pub fn update_self() -> i32 {
         &[],
         false,
         None,
+        None,
     );
     if code != 0 && gave_up {
         eprintln!(
@@ -533,6 +783,7 @@ pub fn update_self() -> i32 {
                         &[],
                         &[],
                         false,
+                        None,
                         None,
                     );
                     return bcode;
@@ -891,8 +1142,17 @@ pub fn update_tools() -> i32 {
             } else {
                 usize::from(proxy_ref.is_some())
             };
-            let (code, _, _) =
-                run_with_retries(&mise_argv, retries, proxy_ref, &[], &[], &[], false, None);
+            let (code, _, _) = run_with_retries(
+                &mise_argv,
+                retries,
+                proxy_ref,
+                &[],
+                &[],
+                &[],
+                false,
+                None,
+                None,
+            );
             worst = worst.max(code);
             continue;
         }
@@ -915,6 +1175,7 @@ pub fn update_tools() -> i32 {
                 &[],
                 false,
                 rel_env.as_ref(),
+                None,
             );
             worst = worst.max(code);
             continue;
@@ -933,21 +1194,12 @@ pub fn update_tools() -> i32 {
             retries = 1;
         }
 
-        if !manual_markers_for(tool).is_empty() && mcode_has_pending_update(&executable) {
-            // A staged update is waiting, and running the updater now would
-            // activate it -- an installation, not a report.  Leave it alone.
-            println!(
-                "  {tool} has a staged update waiting for it to restart; skipping so a running session is not disturbed"
-            );
-            let _ = std::io::stdout().flush();
-            continue;
-        }
-
         println!("Updating {tool} ...");
         let _ = std::io::stdout().flush();
 
         let rel_env = release_host_env(tool);
         let manual_markers = manual_markers_for(tool);
+        let pty_confirm = pty_confirm_for(tool);
         let (mut last_code, _, output) = run_with_retries(
             &argv,
             retries,
@@ -957,6 +1209,7 @@ pub fn update_tools() -> i32 {
             recovery_markers_for(tool),
             !fb_markers.is_empty() || !manual_markers.is_empty(),
             rel_env.as_ref(),
+            pty_confirm,
         );
 
         if !manual_markers.is_empty() && manual_markers.iter().any(|m| output.contains(m)) {
@@ -993,6 +1246,7 @@ pub fn update_tools() -> i32 {
                     recovery_markers_for(tool),
                     false,
                     rel_env.as_ref(),
+                    None,
                 );
                 last_code = c;
             } else if tool == "codex" {
@@ -1119,12 +1373,27 @@ mod tests {
     }
 
     #[test]
-    fn mcode_available_output_is_detected() {
-        // Verbatim from the 0.8.7 bundle: what mcode prints when it finds a
-        // newer version but has no TTY to confirm in.
+    fn pty_confirm_is_configured_for_mcode() {
+        let pair = pty_confirm_for("mcode").expect("mcode should use PTY confirmation");
+        assert_eq!(pair.0, "Install the update now? [y/N]");
+        assert_eq!(pair.1, "y\n");
+        assert!(pty_confirm_for("claude").is_none());
+    }
+
+    #[test]
+    fn mcode_non_interactive_fallback_is_detected() {
         let output = "MCode 0.8.8 is available on @latest (current 0.8.7, installed through npm).\nCommand: npm install -g @minimax-ai/code@latest\nNo interactive confirmation is available. Run: npm install -g @minimax-ai/code@latest\n";
         let markers = manual_markers_for("mcode");
         assert!(markers.iter().any(|m| output.contains(m)));
+    }
+
+    #[test]
+    fn mcode_successful_pty_install_output_is_not_flagged_as_manual() {
+        // After answering `y` in a PTY, mcode still printed "is available on"
+        // before installing -- manual_markers must NOT misread that as failure.
+        let output = "MCode 0.8.8 is available on @latest (current 0.8.7, installed through npm-prefix).\nCommand: npm install ...\nInstall the update now? [y/N] y\nMCode 0.8.8 is installed.\n";
+        let markers = manual_markers_for("mcode");
+        assert!(!markers.iter().any(|m| output.contains(m)));
     }
 
     #[test]
@@ -1140,43 +1409,46 @@ mod tests {
         let markers = manual_markers_for("mcode");
         assert!(!markers.iter().any(|m| output.contains(m)));
     }
+
+    #[cfg(unix)]
     #[test]
-    fn mcode_pending_update_is_detected_from_install_manifest() {
-        let root = env::temp_dir().join(format!("cw_mcode_pending_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let prefix = root.join("mcode-prefix");
-        let bin_dir = prefix.join("bin");
-        fs::create_dir_all(&bin_dir).unwrap();
-        let launcher = bin_dir.join("mcode");
-        fs::write(&launcher, "").unwrap();
-        fs::write(
-            prefix.join("install.json"),
-            format!(
-                r#"{{"updateOwner":"npm-prefix","prefix":"{}"}}"#,
-                prefix.display()
-            ),
-        )
-        .unwrap();
-
-        assert!(!mcode_has_pending_update(&launcher));
-
-        fs::write(prefix.join(MCODE_PENDING_UPDATE_FILE), "{}").unwrap();
-        assert!(mcode_has_pending_update(&launcher));
-
-        let _ = fs::remove_dir_all(&root);
+    fn run_update_command_pty_auto_confirms_interactive_prompt() {
+        let argv = vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            r#"test -t 0 && test -t 1 || exit 3; printf 'MCode 0.8.8 is available on @latest.
+Install the update now? [y/N] '; read ans; case "$ans" in y|yes) echo 'MCode 0.8.8 is installed.'; exit 0;; *) echo 'Update cancelled.'; exit 2;; esac"#.to_string(),
+        ];
+        let (code, output) = run_update_command(
+            &argv,
+            None,
+            &[],
+            &[],
+            true,
+            pty_confirm_for("mcode"),
+        );
+        assert_eq!(code, 0, "output was: {output:?}");
+        assert!(output.contains("MCode 0.8.8 is installed."));
+        assert!(!manual_markers_for("mcode").iter().any(|m| output.contains(m)));
     }
 
+    #[cfg(unix)]
     #[test]
-    fn mcode_pending_update_absent_without_install_manifest() {
-        let root = env::temp_dir().join(format!("cw_mcode_nomanifest_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let bin_dir = root.join("bin");
-        fs::create_dir_all(&bin_dir).unwrap();
-        let launcher = bin_dir.join("mcode");
-        fs::write(&launcher, "").unwrap();
-
-        assert!(!mcode_has_pending_update(&launcher));
-
-        let _ = fs::remove_dir_all(&root);
+    fn run_update_command_pty_handles_already_current_without_prompt() {
+        let argv = vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            "test -t 0 && test -t 1 || exit 3; echo 'MCode 0.8.8 is current on @latest.'".to_string(),
+        ];
+        let (code, output) = run_update_command(
+            &argv,
+            None,
+            &[],
+            &[],
+            true,
+            pty_confirm_for("mcode"),
+        );
+        assert_eq!(code, 0, "output was: {output:?}");
+        assert!(output.contains("MCode 0.8.8 is current on @latest."));
     }
 }
