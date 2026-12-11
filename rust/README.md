@@ -39,9 +39,8 @@ Both `cargo clippy` and `cargo test` run automatically in GitHub Actions via `.g
 
 ### Python Fallback Boundary
 
-**All non-GUI CLI subcommands — including `cw mcp`, `cw mcp service` (and shorthand `cw mcp install|uninstall|status|start|stop|restart|logs`), every `cw resume` path (cross-tool handoff, `--cwd` relocation, `extra_home`, desktop `agy`), and direct tool launches — execute natively in Rust** without invoking Python. Only the 4 GUI / web UI entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
+**All terminal CLI subcommands — including `cw ui`, `cw mcp`, `cw mcp service` (and shorthand `cw mcp install|uninstall|status|start|stop|restart|logs`), every `cw resume` path (cross-tool handoff, `--cwd` relocation, `extra_home`, desktop `agy`), and direct tool launches — execute natively in Rust** without invoking Python. Only the 3 browser / desktop-tray entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
 
-- `cw ui` (`src/crossweave/ui.py`)
 - `cw web` (`src/crossweave/web.py`)
 - `cw gui` (`src/crossweave/cli.py` / `web.py`)
 - `cw tray` (`src/crossweave/tray.py`)

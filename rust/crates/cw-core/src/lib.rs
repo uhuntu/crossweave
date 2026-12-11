@@ -31,6 +31,7 @@ pub mod search;
 pub mod show;
 pub mod stats;
 pub mod stores;
+pub mod ui;
 pub mod update;
 pub mod vault_index;
 pub mod wiki;

@@ -27,6 +27,7 @@ use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
 use cw_core::stats::cmd_stats;
 use cw_core::stores::{resolve_any_id, without_inherited_mark};
+use cw_core::ui::cmd_ui;
 use cw_core::update::cmd_update;
 use cw_core::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
@@ -106,6 +107,7 @@ fn main() -> ExitCode {
         "context" => return ExitCode::from(cmd_context(&paths, rest) as u8),
         "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
         "ask" => return ExitCode::from(cmd_ask(&paths, rest) as u8),
+        "ui" => return ExitCode::from(cmd_ui(&paths, rest) as u8),
         "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),

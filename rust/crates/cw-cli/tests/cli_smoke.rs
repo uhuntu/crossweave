@@ -93,3 +93,39 @@ fn print_mode_executes_tool_natively_without_python() {
         "FAKE_CLAUDE:-p --dangerously-skip-permissions hello"
     );
 }
+
+#[test]
+fn ui_help_and_non_tty_are_handled_natively_without_python() {
+    let help = Command::new(cw_bin())
+        .args(["ui", "--help"])
+        .env("CW_PY_BIN", "/nonexistent/python")
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let help_out = String::from_utf8_lossy(&help.stdout);
+    assert!(help_out.starts_with("Usage: cw ui"), "stdout: {help_out}");
+
+    let bad = Command::new(cw_bin())
+        .args(["ui", "extra"])
+        .env("CW_PY_BIN", "/nonexistent/python")
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("unexpected argument 'extra'"),
+        "stderr: {}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+
+    let non_tty = Command::new(cw_bin())
+        .arg("ui")
+        .env("CW_PY_BIN", "/nonexistent/python")
+        .output()
+        .unwrap();
+    assert_eq!(non_tty.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&non_tty.stderr).contains("interactive terminal"),
+        "stderr: {}",
+        String::from_utf8_lossy(&non_tty.stderr)
+    );
+}

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+crossterm = "0.28"
 libc = "0.2"
 rayon = "1.10"
 regex = "1"
