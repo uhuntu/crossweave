@@ -31,6 +31,7 @@ USAGE = f"""Usage: cw <{'|'.join(TOOLS)}> [common-options] [prompt] [-- extra na
        cw web [--port 8765] [--no-open]   # local browser workspace
        cw tray [--port 8765] [--open]     # system tray host for the local workspace
        cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write]  # MCP server (crossweave[mcp])
+       cw mcp service install|status|start|stop|restart|logs|uninstall   # manage cw mcp as a user service
        cw <N> <{'|'.join(TOOLS)}> [native-options]
        cw <N> delete [-y]      # remove session files, keeping a backup
        cw delete <N> [-y]

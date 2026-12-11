@@ -253,11 +253,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--no-auth",
         action="store_true",
+        default=os.environ.get("CW_MCP_NO_AUTH", "").strip().lower() in ("1", "true", "yes"),
         help="Disable OAuth (ONLY for local trusted testing)",
     )
     parser.add_argument(
         "--no-sessions",
         action="store_true",
+        default=os.environ.get("CW_MCP_NO_SESSIONS", "").strip().lower() in ("1", "true", "yes"),
         help="Disable crossweave session history tools (expose only --root files)",
     )
     parser.add_argument(
@@ -271,6 +273,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 def cmd_mcp(argv: list[str]) -> int:
     """CLI entry point for `cw mcp`."""
+    if argv and argv[0] == "service":
+        from . import mcp_service
+
+        return mcp_service.cmd_mcp_service(argv[1:])
+
     args = _parse_args(argv)
 
     try:

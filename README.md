@@ -633,6 +633,16 @@ Expose workspace files and session history over Streamable HTTP MCP (with option
 cw mcp --root /path/to/workspace --port 8788
 ```
 
+Install and manage `cw mcp` as a user-level background service (Linux `systemd --user` / macOS `launchd`):
+
+```bash
+cw mcp service install --root /path/to/workspace --port 8788 --public-url https://your-host.ts.net:8443
+cw mcp service status
+cw mcp service restart
+cw mcp service logs -f
+cw mcp service uninstall        # add --purge to also remove ~/.config/crossweave/mcp.env
+```
+
 ## What this isn't
 
 Not a TUI, not a worktree manager, not a multi-agent orchestrator. If you want any of that, look at [ccmanager](https://github.com/kbwo/ccmanager) (git-worktree-centric session manager, also supports Kimi CLI) or [claude-squad](https://github.com/smtg-ai/claude-squad).
