@@ -353,14 +353,19 @@ fn mcp_cli_help_runs_natively_without_python() {
 }
 
 #[test]
-fn mcp_service_and_shorthand_subcommands_delegate_cleanly() {
+fn mcp_service_and_shorthand_subcommands_run_natively_without_python() {
     let bin = env!("CARGO_BIN_EXE_cw");
     for args in [
         vec!["mcp", "service", "--help"],
         vec!["mcp", "status", "--help"],
+        vec!["mcp", "install", "--help"],
         vec!["mcp", "logs", "--help"],
     ] {
-        let out = Command::new(bin).args(&args).output().unwrap();
+        let out = Command::new(bin)
+            .args(&args)
+            .env("CW_PY_BIN", "/nonexistent/python")
+            .output()
+            .unwrap();
         assert!(
             out.status.success(),
             "args={args:?} failed: stderr={}",

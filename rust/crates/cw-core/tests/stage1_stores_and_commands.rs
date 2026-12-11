@@ -643,24 +643,42 @@ fn show_and_resume_actions_match_spec() {
         ])
     );
 
-    assert_eq!(
-        cmd_resume(&paths, &["1".into(), "codex".into()]),
-        ResumeAction::DelegateToPython
-    );
+    let orig_cwd = std::env::current_dir().unwrap();
+    match cmd_resume(&paths, &["1".into(), "codex".into()]) {
+        ResumeAction::Exec(cmd) => {
+            assert_eq!(cmd.len(), 2);
+            assert_eq!(cmd[0], "codex");
+            assert!(cmd[1].contains("Continue the work from this claude session"));
+            assert!(cmd[1].contains("22222222-2222-4222-8222-222222222222"));
+            let export = paths
+                .handoff_dir
+                .join("claude-22222222-2222-4222-8222-222222222222.md");
+            assert!(export.is_file());
+            let exported = fs::read_to_string(&export).unwrap();
+            assert!(exported.contains("# Crossweave handoff from claude"));
+        }
+        other => panic!("expected native handoff Exec, got {other:?}"),
+    }
 
     let other_dir = tmp.root.join("other");
     fs::create_dir_all(&other_dir).unwrap();
-    assert_eq!(
-        cmd_resume(
-            &paths,
-            &[
-                "1".into(),
-                "--cwd".into(),
-                other_dir.to_string_lossy().into_owned()
-            ]
-        ),
-        ResumeAction::DelegateToPython
-    );
+    match cmd_resume(
+        &paths,
+        &[
+            "1".into(),
+            "--cwd".into(),
+            other_dir.to_string_lossy().into_owned(),
+        ],
+    ) {
+        ResumeAction::Exec(cmd) => {
+            assert_eq!(cmd.len(), 2);
+            assert_eq!(cmd[0], "claude");
+            assert!(cmd[1].contains("Continue the work from this claude session"));
+            assert!(cmd[1].contains("claude-22222222-2222-4222-8222-222222222222.md"));
+        }
+        other => panic!("expected native --cwd relocation Exec, got {other:?}"),
+    }
+    let _ = std::env::set_current_dir(&orig_cwd);
 
     assert_eq!(cmd_resume(&paths, &["2".into()]), ResumeAction::Done(1));
 

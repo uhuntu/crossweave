@@ -860,6 +860,15 @@ service subcommands:
 }
 
 pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
+    if let Some((first, rest)) = argv.split_first() {
+        if first == "service" {
+            return crate::mcp_service::cmd_mcp_service(paths, rest);
+        }
+        if crate::mcp_service::SERVICE_ACTIONS.contains(&first.as_str()) {
+            return crate::mcp_service::cmd_mcp_service(paths, argv);
+        }
+    }
+
     let mut root = env::var("CW_MCP_ROOT").unwrap_or_else(|_| ".".to_string());
     let mut host = env::var("CW_MCP_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
     let mut port: u16 = env::var("CW_MCP_PORT")

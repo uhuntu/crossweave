@@ -427,3 +427,25 @@ pub fn last_message(paths: &StorePaths, sid: &str) -> Option<String> {
 pub fn record_by_id(paths: &StorePaths, sid: &str) -> Option<LightRecord> {
     light_records(paths, true).into_iter().find(|r| r.id == sid)
 }
+
+pub fn newest_session_since(paths: &StorePaths, started: f64, cwd: &Path) -> Option<String> {
+    let mut by_best: Option<(f64, String)> = None;
+    let cwd_real = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    for rec in light_records(paths, true) {
+        let Some(ref rcwd) = rec.cwd else {
+            continue;
+        };
+        let r_real = std::fs::canonicalize(rcwd).unwrap_or_else(|_| PathBuf::from(rcwd));
+        if r_real != cwd_real {
+            continue;
+        }
+        let ts = rec.started.unwrap_or(0.0);
+        if ts < started - 2.0 {
+            continue;
+        }
+        if by_best.as_ref().is_none_or(|(best_ts, _)| ts >= *best_ts) {
+            by_best = Some((ts, rec.id));
+        }
+    }
+    by_best.map(|(_, id)| id)
+}

@@ -4,9 +4,9 @@ Native Rust implementation of the `cw` CLI (`cw-core` + `cw-cli`), built using a
 
 ## Workspace Layout
 
-- `crates/cw-core/` — Core library: session store readers, rendering, search/judge, vault/wiki/note/lint/ask, export/autoexport/machines, and CLI/ops modules.
-- `crates/cw-cli/` — Binary entrypoint (`cw`) that dispatches natively implemented commands and delegates the remaining GUI/server commands to Python via `exec`.
-- `crates/cw-cli/tests/` — End-to-end smoke and differential Python-vs-Rust parity suites (`cli_smoke.rs`, `stage1_parity.rs` .. `stage5a_ops_parity.rs`).
+- `crates/cw-core/` — Core library: session store readers, rendering, search/judge, vault/wiki/note/lint/ask, export/autoexport/machines, MCP server & service manager, and CLI/ops modules.
+- `crates/cw-cli/` — Binary entrypoint (`cw`) that dispatches natively implemented commands and delegates only the GUI/web commands to Python via `exec`.
+- `crates/cw-cli/tests/` — End-to-end smoke and differential Python-vs-Rust parity suites (`cli_smoke.rs`, `stage1_parity.rs` .. `stage5b_mcp_parity.rs`).
 
 ## Build, Lint, and Test
 
@@ -23,7 +23,7 @@ cargo build --manifest-path rust/Cargo.toml --release
 
 Both `cargo clippy` and `cargo test` run automatically in GitHub Actions via `.github/workflows/lint.yml` (`rust-lint`) and `.github/workflows/test.yml` (`rust-test`).
 
-## Migration Status (Stages 0–5B Complete)
+## Migration Status (Stages 0–5C Complete)
 
 | Stage | Commit | Scope | Primary Modules |
 | --- | --- | --- | --- |
@@ -34,12 +34,12 @@ Both `cargo clippy` and `cargo test` run automatically in GitHub Actions via `.g
 | Stage 4A | `382f070` | `note`, `context`, `wiki`, `lint`, `ask`, LLM Wiki index & local API client | `note.rs`, `llmwiki.rs`, `vault_index.rs`, `wiki.rs`, `lint.rs`, `ask.rs` |
 | Stage 4B | `6cbd26f` | `export`, background `autoexport`, `machines` SSH/merge/update, launch hooks (`attach_context`, `steer_hint`) | `exporter.rs`, `autoexport.rs`, `machines.rs` |
 | Stage 5A | `38f3204` | `chat`, `herdr`, `update`, `codexpkg` standalone updater | `chat.rs`, `herdr.rs`, `update.rs`, `codexpkg.rs` |
-| Stage 5B | `3e0795b` | Native `cw mcp` Streamable HTTP server, OAuth 2.1 PKCE, filesystem & session tools | `mcp_server.rs`, `mcp_auth.rs`, `mcp_tools.rs` |
-| Stage 5C | (this change) | MiniMax Code store reader: 10th store, read-only (session walk, `manifest.json`, read-only join against the runtime's `runtime-state.sqlite`), plus `cw mcode` launch and `cw chat mcode` | `stores/mcode.rs`, `doctor.rs`, `chat.rs`, `cli.rs` |
+| Stage 5B | `3e0795b` | Native `cw mcp` Streamable HTTP server, OAuth 2.1 PKCE, filesystem/Git/session tools, native `cw mcp service` (systemd/launchd) | `mcp_server.rs`, `mcp_auth.rs`, `mcp_tools.rs`, `mcp_service.rs` |
+| Stage 5C | `main` | MiniMax Code store reader (10th store), native `cw resume` handoff/relocation/`extra_home`/desktop-`agy` paths | `stores/mcode.rs`, `resume.rs`, `doctor.rs`, `chat.rs`, `cli.rs` |
 
 ### Python Fallback Boundary
 
-As of Stage 5C, **all everyday CLI subcommands, `cw mcp`, and direct tool launches execute natively in Rust** without invoking Python. Only the heavy GUI / web UI entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
+**All non-GUI CLI subcommands — including `cw mcp`, `cw mcp service` (and shorthand `cw mcp install|uninstall|status|start|stop|restart|logs`), every `cw resume` path (cross-tool handoff, `--cwd` relocation, `extra_home`, desktop `agy`), and direct tool launches — execute natively in Rust** without invoking Python. Only the 4 GUI / web UI entrypoints remain delegated to Python (`delegate_to_python` in `crates/cw-cli/src/main.rs`):
 
 - `cw ui` (`src/crossweave/ui.py`)
 - `cw web` (`src/crossweave/web.py`)
@@ -50,7 +50,7 @@ Override environment variables respected by the fallback / update paths:
 - `CW_PY_BIN` — Override the Python interpreter used when delegating fallback commands (tests set `CW_PY_BIN=/nonexistent/python` to prove native paths never fall back).
 - `CW_PY_REPO` — Override repository root lookup (used by Python fallback and `cw update self` git-checkout detection).
 
-## Optional Follow-up Items (Post-Stage 5A)
+## Optional Follow-up Items (Post-Stage 5C)
 
 1. **Command alias symlinks**: Point compatibility command names (`crossweave`, `cx`, `aim`, `aimux`, `clisweave` in `~/.local/bin/`) to `rust/target/release/cw` alongside `cw`.
 2. **Installer & self-update integration**: Teach `install.sh`, `install.ps1`, and `update::update_self` to rebuild or install the Rust release binary automatically when a Rust toolchain is present.
