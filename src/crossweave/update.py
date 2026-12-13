@@ -659,7 +659,7 @@ def mise_upgrade_command(tool, executable):
             if version.get("active") and _is_relative_to(
                 resolved_path, Path(version["install_path"]).resolve()
             ):
-                return [mise, "upgrade", package]
+                return [mise, "upgrade", "--bump", package]
     return None
 
 

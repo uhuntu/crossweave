@@ -879,6 +879,7 @@ pub fn mise_upgrade_command(tool: &str, executable: &Path) -> Option<Vec<String>
                 return Some(vec![
                     mise.to_string_lossy().into_owned(),
                     "upgrade".into(),
+                    "--bump".into(),
                     package.clone(),
                 ]);
             }

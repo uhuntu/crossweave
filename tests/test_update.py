@@ -1091,7 +1091,7 @@ def test_mise_upgrade_command_resolves_active_mise_install(monkeypatch, tmp_path
     monkeypatch.setattr(update.subprocess, "check_output", fake_check_output)
 
     assert update.mise_upgrade_command("codex", str(exe)) == [
-        "/usr/bin/mise", "upgrade", "npm:@openai/codex"
+        "/usr/bin/mise", "upgrade", "--bump", "npm:@openai/codex"
     ]
 
 
