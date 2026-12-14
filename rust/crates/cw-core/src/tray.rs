@@ -566,7 +566,7 @@ pub fn install_shortcut(home: &Path, autostart: bool, extra_home: Option<&str>) 
         if let Some(parent) = icon_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        fs::write(&icon_path, ICON_SVG).map_err(|e| e.to_string())?;
+        fs::write(&icon_path, web::ICON_SVG).map_err(|e| e.to_string())?;
         let _ = extra_home;
 
         let mut installed = vec![start_menu.clone()];
