@@ -23,7 +23,7 @@ fn version_is_handled_natively() {
     assert!(out.status.success());
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
-        "crossweave 0.4.0"
+        "crossweave 0.4.2"
     );
 }
 

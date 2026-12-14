@@ -733,7 +733,7 @@ fn parity_alias_lifecycle_and_validation() {
     assert!(xx_ver.status.success());
     assert_eq!(
         String::from_utf8_lossy(&xx_ver.stdout).trim(),
-        "crossweave 0.4.0"
+        "crossweave 0.4.2"
     );
 
     // Put retired `cx` in manifest and run restore (`cw alias add` with no args)
