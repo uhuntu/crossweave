@@ -8,11 +8,11 @@ build-backend = "setuptools.build_meta"
 # mirrors crossweave's so `xweave==N` means "crossweave N" -- bump the two
 # together (see tests/test_xweave_pkg.py, which pins that contract).
 name = "xweave"
-version = "0.4.0"
+version = "0.4.2"
 description = "The XWeave spelling of crossweave -- installs it, holds the name"
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = ["crossweave>=0.4.0"]
+dependencies = ["crossweave>=0.4.2"]
 authors = [{ name = "Hunt Lin", email = "uhuntu@gmail.com" }]
 classifiers = [
     "Programming Language :: Python :: 3",
