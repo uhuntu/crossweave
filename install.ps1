@@ -17,6 +17,58 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
 
 $RepoUrl = if ($env:CROSSWEAVE_REPO_URL) { $env:CROSSWEAVE_REPO_URL } else { "https://github.com/uhuntu/crossweave.git" }
+# Prebuilt binaries come from GitHub Releases (see .github/workflows/release.yml).
+# CROSSWEAVE_RELEASE_BASE overrides the download base URL (mirror or test
+# server); CROSSWEAVE_NO_PREBUILT=1 skips this path entirely.
+function Get-PrebuiltExe {
+    if ($env:CROSSWEAVE_NO_PREBUILT) { return $null }
+    $arch = $env:PROCESSOR_ARCHITECTURE
+    # ARM64 Windows runs x64 binaries under emulation.
+    if ($arch -ne "AMD64" -and $arch -ne "ARM64") { return $null }
+    $base = if ($env:CROSSWEAVE_RELEASE_BASE) { $env:CROSSWEAVE_RELEASE_BASE.TrimEnd('/') } else { "https://github.com/uhuntu/crossweave/releases/latest/download" }
+    $asset = "cw-x86_64-pc-windows-msvc.exe"
+    $destDir = Join-Path $HOME ".local\share\crossweave-bin"
+    $dest = Join-Path $destDir "cw.exe"
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("cw-" + [Guid]::NewGuid().ToString("N") + ".exe")
+    $oldProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue"  # progress bar makes Windows PowerShell 5.1 downloads very slow
+    try {
+        try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+        Write-Host "Downloading prebuilt cw binary..."
+        $expected = $null
+        for ($i = 1; $i -le 3; $i++) {
+            try {
+                $raw = (Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset.sha256").Content
+                # served as application/octet-stream, so Content is byte[] rather than string
+                if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
+                $expected = ([string]$raw).Trim().Split()[0].ToLower()
+                Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $tmp
+                break
+            } catch {
+                $expected = $null
+                if ($i -lt 3) { Start-Sleep -Seconds (2 * $i) }  # connections to GitHub get reset now and then
+            }
+        }
+        if (-not $expected -or -not (Test-Path $tmp)) {
+            Write-Warning "crossweave: could not download a prebuilt binary; falling back to building from source."
+            return $null
+        }
+        $actual = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLower()
+        if ($actual -ne $expected) {
+            Write-Warning "crossweave: checksum mismatch for the downloaded binary; ignoring it."
+            return $null
+        }
+        New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+        Move-Item -Force -Path $tmp -Destination $dest
+        return $dest
+    } catch {
+        Write-Warning "crossweave: prebuilt install failed: $_"
+        return $null
+    } finally {
+        $ProgressPreference = $oldProgress
+        Remove-Item -Force -ErrorAction SilentlyContinue $tmp
+    }
+}
 $BinDir = if ($env:CROSSWEAVE_BIN_DIR) { $env:CROSSWEAVE_BIN_DIR } elseif ($env:CLISWEAVE_BIN_DIR) { $env:CLISWEAVE_BIN_DIR } elseif ($env:AIMUX_BIN_DIR) { $env:AIMUX_BIN_DIR } else { Join-Path $HOME ".local\bin" }
 
 # When run via `irm | iex` there's no script file on disk, so $PSCommandPath
@@ -45,8 +97,15 @@ if ($PSCommandPath -and (Test-Path (Join-Path (Split-Path $PSCommandPath -Parent
     $ScriptDir = $env:CROSSWEAVE_INSTALL_FROM
     Remove-Item Env:\CROSSWEAVE_INSTALL_FROM -ErrorAction SilentlyContinue
 } else {
+    # No clone yet. Prefer a prebuilt release binary: it needs no git, no
+    # Python and no Rust toolchain. Only when it cannot be fetched do we fall
+    # back to cloning (and then to cargo or Python).
+    $Prebuilt = Get-PrebuiltExe
+    if ($Prebuilt) {
+        $ScriptDir = $null
+    } else {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        throw "crossweave: git is required to fetch the repo. Install Git for Windows and re-run."
+        throw "crossweave: could not download a prebuilt binary and git is not installed to fetch the repo. Install Git for Windows and re-run."
     }
     $RepoDir = if ($env:CROSSWEAVE_REPO_DIR) { $env:CROSSWEAVE_REPO_DIR } elseif ($env:CLISWEAVE_REPO_DIR) { $env:CLISWEAVE_REPO_DIR } elseif ($env:AIMUX_REPO_DIR) { $env:AIMUX_REPO_DIR } else { Join-Path $HOME ".local\share\crossweave" }
     if (Test-Path (Join-Path $RepoDir ".git")) {
@@ -63,6 +122,7 @@ if ($PSCommandPath -and (Test-Path (Join-Path (Split-Path $PSCommandPath -Parent
     $env:CROSSWEAVE_INSTALL_FROM = $RepoDir
     Invoke-Expression (Get-Content -Raw (Join-Path $RepoDir "install.ps1"))
     return
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
@@ -88,8 +148,9 @@ function Get-WorkingPython {
 }
 
 $RustExe = $null
-$RustManifest = Join-Path $ScriptDir "rust\Cargo.toml"
-if (-not $env:CROSSWEAVE_NO_RUST -and (Test-Path $RustManifest)) {
+if ($Prebuilt) { $RustExe = $Prebuilt }
+$RustManifest = if ($ScriptDir) { Join-Path $ScriptDir "rust\Cargo.toml" } else { $null }
+if (-not $RustExe -and -not $env:CROSSWEAVE_NO_RUST -and $RustManifest -and (Test-Path $RustManifest)) {
     $CargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
     if ($CargoCmd) {
         Write-Host "Building native Rust binary (release)..."
@@ -101,6 +162,11 @@ if (-not $env:CROSSWEAVE_NO_RUST -and (Test-Path $RustManifest)) {
     }
 }
 
+# Running from a clone without a usable cargo build: a prebuilt binary still
+# beats requiring Python.
+if (-not $RustExe -and -not $env:CROSSWEAVE_NO_RUST) {
+    $RustExe = Get-PrebuiltExe
+}
 $Python = $null
 $PyArgsStr = ""
 if (-not $RustExe) {

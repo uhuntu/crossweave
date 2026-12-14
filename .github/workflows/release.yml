@@ -1,0 +1,72 @@
+name: release
+# Publishes prebuilt `cw` binaries so installers need neither Python nor a
+# Rust toolchain. Trigger: push a tag like v0.4.0 (or run manually against a
+# tag). Asset names are a contract with install.sh / install.ps1:
+#   cw-<target>[.exe] and cw-<target>[.exe].sha256
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: ".exe"
+          # Oldest runner on purpose: the binary links glibc dynamically, so
+          # building on an old image keeps it running on older distros.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            exe: ""
+          - os: macos-13
+            target: x86_64-apple-darwin
+            exe: ""
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            exe: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo build --manifest-path rust/Cargo.toml --release --locked
+      - name: stage asset and checksum
+        shell: bash
+        run: |
+          mkdir dist
+          src="rust/target/release/cw${{ matrix.exe }}"
+          dst="dist/cw-${{ matrix.target }}${{ matrix.exe }}"
+          cp "$src" "$dst"
+          "$dst" --version
+          cd dist
+          f="cw-${{ matrix.target }}${{ matrix.exe }}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$f" | awk '{print $1}' > "$f.sha256"
+          else
+            shasum -a 256 "$f" | awk '{print $1}' > "$f.sha256"
+          fi
+          cat "$f.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cw-${{ matrix.target }}
+          path: dist/*
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

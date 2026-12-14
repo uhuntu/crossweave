@@ -23,9 +23,65 @@ BIN_DIR="${CROSSWEAVE_BIN_DIR:-${CLISWEAVE_BIN_DIR:-${AIMUX_BIN_DIR:-$HOME/.loca
 # unset (not just non-matching) -- guard the lookup instead of dereferencing
 # it directly under `set -u`.
 SOURCE_PATH="${BASH_SOURCE[0]:-}"
+
+# Prebuilt binaries come from GitHub Releases (see .github/workflows/release.yml).
+# CROSSWEAVE_RELEASE_BASE overrides the download base URL (mirror or test
+# server); CROSSWEAVE_NO_PREBUILT=1 skips this path entirely. Prints the
+# installed path on success; prints nothing and returns 1 on any failure so
+# callers can fall back to cloning and building.
+fetch_prebuilt() {
+  [[ -z "${CROSSWEAVE_NO_PREBUILT:-}" ]] || return 1
+  local os arch target ext="" base dest_dir dest tmp expected actual
+  os="$(uname -s)"; arch="$(uname -m)"
+  case "$os/$arch" in
+    Linux/x86_64) target="x86_64-unknown-linux-gnu" ;;
+    Darwin/x86_64) target="x86_64-apple-darwin" ;;
+    Darwin/arm64|Darwin/aarch64) target="aarch64-apple-darwin" ;;
+    MINGW*/x86_64|MSYS*/x86_64|CYGWIN*/x86_64) target="x86_64-pc-windows-msvc"; ext=".exe" ;;
+    *) return 1 ;;
+  esac
+  base="${CROSSWEAVE_RELEASE_BASE:-https://github.com/uhuntu/crossweave/releases/latest/download}"
+  base="${base%/}"
+  dest_dir="$HOME/.local/share/crossweave-bin"
+  dest="$dest_dir/cw$ext"
+  tmp="$(mktemp)"
+  if command -v curl >/dev/null 2>&1; then
+    fetch() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1"; }
+  elif command -v wget >/dev/null 2>&1; then
+    fetch() { wget -q -t 3 -O "$2" "$1"; }
+  else
+    rm -f "$tmp"; return 1
+  fi
+  if ! fetch "$base/cw-$target$ext.sha256" "$tmp.sha" >&2 || ! fetch "$base/cw-$target$ext" "$tmp" >&2; then
+    rm -f "$tmp" "$tmp.sha"; return 1
+  fi
+  expected="$(tr -d '[:space:]' < "$tmp.sha" | cut -c1-64 | tr 'A-F' 'a-f')"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$tmp" | cut -d' ' -f1)"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "$tmp" | cut -d' ' -f1)"
+  else
+    rm -f "$tmp" "$tmp.sha"; return 1
+  fi
+  rm -f "$tmp.sha"
+  if [[ -z "$expected" || "$actual" != "$expected" ]]; then
+    echo "crossweave: checksum mismatch for the downloaded binary; ignoring it." >&2
+    rm -f "$tmp"; return 1
+  fi
+  mkdir -p "$dest_dir"
+  mv -f "$tmp" "$dest"
+  chmod +x "$dest"
+  printf '%s' "$dest"
+}
+
+PREBUILT_BIN=""
+SCRIPT_DIR=""
 if [[ -n "$SOURCE_PATH" && -f "$(dirname "$SOURCE_PATH")/bin/cw" ]]; then
   SCRIPT_DIR="$(cd "$(dirname "$SOURCE_PATH")" && pwd)"
+elif echo "Downloading prebuilt cw binary..." >&2 && PREBUILT_BIN="$(fetch_prebuilt)"; then
+  : # no clone needed; SCRIPT_DIR stays empty
 else
+  echo "crossweave: no prebuilt binary available; falling back to cloning the repo." >&2
   # Not running from inside a clone -- fetch one first, then re-run from there.
   REPO_DIR="${CROSSWEAVE_REPO_DIR:-${CLISWEAVE_REPO_DIR:-${AIMUX_REPO_DIR:-$HOME/.local/share/crossweave}}}"
   if [[ -d "$REPO_DIR/.git" ]]; then
@@ -108,9 +164,9 @@ link_or_launcher() {
   echo "linked $dst -> $src (launcher)"
 }
 
-RUST_BIN=""
+RUST_BIN="$PREBUILT_BIN"
 CARGO_BIN=""
-if [[ -z "${CROSSWEAVE_NO_RUST:-}" && -f "$SCRIPT_DIR/rust/Cargo.toml" ]]; then
+if [[ -z "$RUST_BIN" && -z "${CROSSWEAVE_NO_RUST:-}" && -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/rust/Cargo.toml" ]]; then
   if command -v cargo >/dev/null 2>&1; then
     CARGO_BIN="$(command -v cargo)"
   elif [[ -x "$HOME/.cargo/bin/cargo" ]]; then
@@ -127,6 +183,11 @@ if [[ -n "$CARGO_BIN" ]]; then
   fi
 fi
 
+# Running from a clone without a usable cargo build: a prebuilt binary still
+# beats requiring Python.
+if [[ -z "$RUST_BIN" && -z "${CROSSWEAVE_NO_RUST:-}" ]]; then
+  RUST_BIN="$(fetch_prebuilt || true)"
+fi
 CW_TARGET="${RUST_BIN:-$SCRIPT_DIR/bin/cw}"
 CX_TARGET="${RUST_BIN:-$SCRIPT_DIR/bin/cx}"
 
