@@ -306,7 +306,8 @@ def test_edit_file_and_guards(tmp_path):
         (True, "Crossweave Workspace MCP"),
     ],
 )
-def test_mcp_tool_annotations_and_server_title(tmp_path, allow_write, expected_title):
+@pytest.mark.parametrize("enable_mail", [False, True])
+def test_mcp_tool_annotations_and_server_title(tmp_path, allow_write, expected_title, enable_mail):
     pytest.importorskip("mcp")
     httpx = pytest.importorskip("httpx")
     uvicorn = pytest.importorskip("uvicorn")
@@ -321,6 +322,7 @@ def test_mcp_tool_annotations_and_server_title(tmp_path, allow_write, expected_t
         enable_auth=False,
         enable_sessions=True,
         allow_write=allow_write,
+        enable_mail=enable_mail,
     )
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
     server = uvicorn.Server(config)
@@ -357,6 +359,10 @@ def test_mcp_tool_annotations_and_server_title(tmp_path, allow_write, expected_t
                             "list_sessions",
                             "read_session",
                         )
+                        mail_names = ("mail_search", "mail_read", "mail_thread", "mail_status")
+                        assert all((name in by_name) == enable_mail for name in mail_names)
+                        if enable_mail:
+                            read_names += mail_names
                         for name in read_names:
                             ann = by_name[name].annotations
                             assert ann is not None

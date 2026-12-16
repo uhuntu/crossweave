@@ -1,0 +1,246 @@
+"""Local Thunderbird MBOX index. Only the CLI may update the database."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import html
+import json
+import os
+import re
+import sqlite3
+import sys
+from contextlib import closing
+from email import policy
+from email.parser import BytesParser
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+
+# Some malformed MIME messages expose wrapped attachment data as plain text.
+_ENCODED = re.compile(r"^(?:[A-Za-z0-9+/]{64,80}={0,2}\r?\n){8,}(?:[A-Za-z0-9+/]{2,80}={1,2}\r?$)?", re.M)
+_HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af]+")
+_CREATE_CONTENT = """CREATE VIRTUAL TABLE IF NOT EXISTS content USING
+    fts5(subject,sender,recipients,attachments,body,han)"""
+
+
+def database(write=False):
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "crossweave" / "mail"
+    path = folder.resolve() / "index.sqlite3"
+    if write:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    elif not path.is_file():
+        raise ValueError("Run cw mail add and cw mail index first")
+    db = sqlite3.connect(path.as_uri() + ("?mode=rwc" if write else "?mode=ro"), uri=True)
+    db.row_factory = sqlite3.Row
+    if write:
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS roots(path PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS boxes(path PRIMARY KEY, size, modified);
+            CREATE TABLE IF NOT EXISTS copies(path, offset, id, PRIMARY KEY(path, offset));
+            CREATE INDEX IF NOT EXISTS by_id ON copies(id);
+            CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, stamp, date, parent);
+            CREATE INDEX IF NOT EXISTS replies ON messages(parent);
+        """)
+        db.execute(_CREATE_CONTENT)
+    return db
+
+
+def records(stream):
+    offset = 0
+    data = bytearray()
+    for line in stream:
+        if line.startswith(b"From "):
+            if data:
+                yield offset, data
+            offset = stream.tell() - len(line)
+            data = bytearray()
+        else:
+            data.extend(line)
+    if data:
+        yield offset, data
+
+
+def insert(db, path, offset, data):
+    msg = BytesParser(policy=policy.default).parsebytes(bytes(data))
+    def header(key):
+        return str(msg.get(key, ""))
+
+    mid = header("Message-ID").strip() or hashlib.sha256(data).hexdigest()
+    db.execute("INSERT INTO copies VALUES(?,?,?)", (path, offset, mid))
+    if db.execute("SELECT 1 FROM messages WHERE id=?", (mid,)).fetchone():
+        return
+    refs = re.findall(r"<[^<>]+>", header("In-Reply-To") or header("References"))
+    date = header("Date")
+    try:
+        stamp = parsedate_to_datetime(date).timestamp()
+    except (ValueError, OverflowError, OSError, TypeError):
+        stamp = 0
+    part = msg.get_body(preferencelist=("plain", "html"))
+    body = ""
+    if part:
+        try:
+            body = part.get_content()
+        except (LookupError, UnicodeError):
+            body = (part.get_payload(decode=True) or b"").decode(errors="replace")
+        if part.get_content_type() == "text/html":
+            body = html.unescape(re.sub(r"<[^>]*>", " ", body))
+    names = [p.get_filename() for p in msg.walk() if p.get_filename()]
+    row = db.execute("INSERT INTO messages VALUES(?,?,?,?)",
+                     (mid, stamp, date, refs[-1] if refs else None))
+    fields = (header("Subject"), header("From"), header("To") + " " + header("Cc"),
+              "\n".join(names), _ENCODED.sub("[encoded block omitted]\n", body))
+    # unicode61 treats a whole Han run as one word. Index individual characters
+    # for phrase matching, then verify literal substrings against the fields.
+    han = " ".join(" ".join(run) for field in fields for run in _HAN.findall(field))
+    mixed = " ".join(word for field in fields for word in re.findall(
+        r"(?<=[\u3400-\u9fff])[a-zA-Z0-9]+|(?<![a-zA-Z0-9])[a-zA-Z0-9]+(?=[\u3400-\u9fff])", field))
+    db.execute("INSERT INTO content(rowid,subject,sender,recipients,attachments,body,han) VALUES(?,?,?,?,?,?,?)",
+               (row.lastrowid, *fields, han + " " + mixed))
+
+
+def boxes(root):
+    if root.is_file():
+        with root.open("rb") as stream:
+            if stream.read(5) != b"From ":
+                raise ValueError("Expected an MBOX file")
+        yield str(root)
+        return
+    for item in root.iterdir():
+        if item.is_symlink():
+            continue
+        if item.is_dir() and item.suffix == ".sbd":
+            yield from boxes(item)
+        elif item.is_file() and item.suffix.lower() != ".msf":
+            with item.open("rb") as stream:
+                if stream.read(5) == b"From ":
+                    yield str(item)
+
+
+def index(db):
+    roots = db.execute("SELECT path FROM roots").fetchall()
+    if not roots:
+        raise ValueError("Register a directory with cw mail add first")
+    paths = {path for root in roots for path in boxes(Path(root[0]))}
+    if "han" not in {row[1] for row in db.execute("PRAGMA table_info(content)")}:
+        # Rebuild the original, unversioned cache while retaining registered sources.
+        db.execute("DELETE FROM boxes")
+        db.execute("DELETE FROM copies")
+        db.execute("DELETE FROM messages")
+        db.execute("DROP TABLE content")
+        db.execute(_CREATE_CONTENT)
+    old = {r[0]: tuple(r)[1:] for r in db.execute("SELECT * FROM boxes")}
+    changed = 0
+    for path in sorted(paths | old.keys()):
+        if path in paths:
+            stat = os.stat(path)
+            signature = stat.st_size, stat.st_mtime_ns
+            if old.get(path) == signature:
+                continue
+        changed += 1
+        # Refresh edited messages even when Thunderbird retains their Message-ID.
+        db.execute("""DELETE FROM content WHERE rowid IN (
+            SELECT m.rowid FROM copies c JOIN messages m ON m.id=c.id
+            WHERE c.path=? AND NOT EXISTS
+            (SELECT 1 FROM copies other WHERE other.id=c.id AND other.path<>c.path))""", (path,))
+        db.execute("""DELETE FROM messages WHERE id IN
+            (SELECT id FROM copies WHERE path=?) AND rowid NOT IN (SELECT rowid FROM content)""", (path,))
+        db.execute("DELETE FROM copies WHERE path=?", (path,))
+        db.execute("DELETE FROM boxes WHERE path=?", (path,))
+        if path in paths:
+            with open(path, "rb") as stream:
+                for offset, data in records(stream):
+                    insert(db, path, offset, data)
+            end = os.stat(path)
+            if signature != (end.st_size, end.st_mtime_ns):
+                raise ValueError(f"Mailbox changed during indexing: {path}. Retry.")
+            db.execute("INSERT INTO boxes VALUES(?,?,?)", (path, *signature))
+    return {"changed_mailboxes": changed, **status(db)}
+
+
+def status(db):
+    return {"messages": db.execute("SELECT count(*) FROM messages").fetchone()[0],
+            "mailboxes": db.execute("SELECT count(*) FROM boxes").fetchone()[0]}
+
+
+def query(action, value="", limit=20, offset=0):
+    with closing(database()) as db:
+        if action == "status":
+            return status(db)
+        args = [value]
+        prefix = ""
+        condition = "id=?"
+        order = "stamp DESC,id"
+        if action == "search":
+            terms = value.split()
+            if not terms or len(value) > 512:
+                raise ValueError("Enter 1–512 characters")
+            clauses, args = [], []
+            if "han" not in {row[1] for row in db.execute("PRAGMA table_info(content)")}:
+                raise ValueError("Run cw mail index to upgrade the mail index")
+            for term in terms:
+                if term.isascii() and term.isalnum():
+                    clauses.append("content MATCH ?")
+                    args.append('"' + term + '"')
+                else:
+                    run = max(_HAN.findall(term), key=len, default="")
+                    if run:
+                        clauses.append("content MATCH ?")
+                        args.append('han : "' + " ".join(run) + '"')
+                    clauses.append("instr(lower(subject||' '||sender||' '||recipients||' '||attachments||' '||body),lower(?))>0")
+                    args.append(term)
+            condition = " AND ".join(clauses)
+        elif action == "thread":
+            prefix = """WITH RECURSIVE chain(key) AS (
+                SELECT ? UNION SELECT parent FROM messages JOIN chain ON id=key WHERE parent IS NOT NULL
+                UNION SELECT id FROM messages JOIN chain ON parent=key) """
+            condition = "id IN (SELECT key FROM chain)"
+            order = "stamp,id"
+        length = 12000 if action == "read" else 400
+        start = max(0, offset) if action == "read" else 0
+        if action == "read":
+            offset = 0
+        sql = prefix + f"""SELECT id,date,subject,sender,recipients,attachments,
+            substr(body,?,{length}) AS body,length(body) AS body_length,
+            (SELECT path FROM copies WHERE copies.id=messages.id LIMIT 1) AS mailbox
+            FROM messages JOIN content ON messages.rowid=content.rowid
+            WHERE {condition} ORDER BY {order} LIMIT ? OFFSET ?"""
+        args.insert(1 if prefix else 0, start + 1)
+        args.extend([max(1, min(limit, 50)), max(0, offset)])
+        return [dict(r) for r in db.execute(sql, args)]
+
+
+def cmd_mail(argv):
+    parser = argparse.ArgumentParser(prog="cw mail")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("serve", help="Run the mail-only MCP server on stdio")
+    commands.add_parser("add").add_argument("source", type=Path, help="MBOX file or Thunderbird directory")
+    for action in ("index", "status", "search", "read", "thread"):
+        sub = commands.add_parser(action)
+        if action in ("search", "read", "thread"):
+            sub.add_argument("value", metavar="QUERY" if action == "search" else "ID")
+            sub.add_argument("--limit", type=int, default=20)
+            sub.add_argument("--offset", type=int, default=0)
+    args = vars(parser.parse_args(argv))
+    try:
+        if args["action"] == "serve":
+            from .mcp_server import serve_mail
+            return serve_mail()
+        if args["action"] in ("add", "index"):
+            with closing(database(True)) as db, db:
+                if args["action"] == "add":
+                    root = args["source"].resolve(strict=True)
+                    if root.is_file():
+                        next(boxes(root))
+                    elif not root.is_dir():
+                        raise ValueError("Expected a Thunderbird directory")
+                    db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root),))
+                    result = {"registered": str(root)}
+                else:
+                    result = index(db)
+        else:
+            result = query(**args)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(f"cw mail: {exc}", file=sys.stderr)
+        return 1

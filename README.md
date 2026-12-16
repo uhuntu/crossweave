@@ -669,3 +669,49 @@ rows are currently unsupported. MiniMax Code sessions are refused too: that
 store belongs to the runtime, which may still be writing it, so delete the
 session from the app or the CLI. Tool-owned database and index entries are
 not removed, so a tool's own history UI may still show the session.
+
+### Thunderbird mail (Python CLI)
+
+Use the Python checkout with SQLite FTS5 and the MCP extra installed. The native
+binary does not implement these commands.
+
+```bash
+.venv/bin/python bin/cw mail add /path/to/ThunderBird
+.venv/bin/python bin/cw mail index
+.venv/bin/python bin/cw mail status
+.venv/bin/python bin/cw mail search "MT7 Rain Mode"
+.venv/bin/python bin/cw mail read '<message-id@example.org>'
+.venv/bin/python bin/cw mail thread '<message-id@example.org>'
+.venv/bin/python bin/cw mcp --mail
+```
+
+Register individual MBOX files or directories containing them. Indexing reads those files and nested
+`.sbd` folders, skips symlinks, and rebuilds changed mailboxes on each run.
+Keep Thunderbird idle during indexing. Duplicate Message-IDs share one record.
+Search combines terms with AND. Chinese queries use indexed character phrases
+and a literal substring check. Punctuation-only queries can require a scan.
+The index replaces long blocks of wrapped Base64-like lines with an omission
+marker. This heuristic may also omit similarly formatted text. The original
+MBOX stays intact. Run `mail index` to rebuild older caches after upgrading.
+Attachment names are searchable. Threads follow reply
+headers. Use `--offset` to page through results or to resume a 12,000-character read.
+
+The plaintext index in `$XDG_CACHE_HOME/crossweave/mail` (default
+`~/.cache/crossweave/mail`) contains private messages. Keep it outside any
+shared workspace. With `--mail`, every authorized MCP client can query **all**
+registered mailboxes independently of `--root` via `mail_search`, `mail_read`,
+`mail_thread`, and `mail_status`. Results may reach a cloud model. Treat message
+contents as untrusted. Mail tools are disabled by default.
+
+For a local Codex connection limited to the four mail tools, run this from
+the checkout after indexing. Codex launches the server over stdio without
+opening a network port. The registration gives Codex access to the entire
+mail index. Keep this checkout and its virtual environment in place.
+
+```bash
+codex mcp add crossweave-mail -- "$PWD/.venv/bin/python" "$PWD/bin/cw" mail serve
+```
+
+Run `.venv/bin/python bin/cw mail index` again after receiving or archiving
+mail. The server reads the latest committed index on each call. To disconnect,
+run `codex mcp remove crossweave-mail`. This leaves the local index intact.
