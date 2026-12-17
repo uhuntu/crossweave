@@ -670,10 +670,22 @@ store belongs to the runtime, which may still be writing it, so delete the
 session from the app or the CLI. Tool-owned database and index entries are
 not removed, so a tool's own history UI may still show the session.
 
-### Thunderbird mail (Python CLI)
+### Thunderbird mail
 
-Use the Python checkout with SQLite FTS5 and the MCP extra installed. The native
-binary does not implement these commands.
+The Rust CLI reads the SQLite index directly for `status`, `search`, `read`,
+`thread` and `attachments`. For `add`, `index` and `serve`, it uses the Python
+checkout. Set `CW_PY_REPO` to its absolute path when installed separately.
+The backend uses the checkout virtual environment or `CW_PY_BIN`. Install
+the MCP extra for serving. The Python CLI also supports all commands.
+
+```bash
+cw mail search "MT7 Rain Mode" --since 2026-01-01 --before 2027-01-01
+cw mail search "测试" --sender example.com --recipient team --attachment-type pdf
+```
+
+Dates use local midnight, inclusive for `--since` and exclusive for `--before`.
+Address filters match substrings of From and To/Cc. The MCP tool `mail_search`
+accepts `since`, `before`, `sender`, `recipient`, and `attachment_type`.
 
 ```bash
 .venv/bin/python bin/cw mail add /path/to/ThunderBird
@@ -686,7 +698,11 @@ binary does not implement these commands.
 ```
 
 Register individual MBOX files or directories containing them. Indexing reads those files and nested
-`.sbd` folders, skips symlinks, and rebuilds changed mailboxes on each run.
+`.sbd` folders, skips symlinks and skips unchanged files. The first run after
+upgrade reads each mailbox to establish SHA-256 fingerprints. On growth, the
+indexer reads the previous byte range to verify it, then parses only appended
+messages at an MBOX boundary. Rewrites and truncations trigger a full rebuild
+of the affected mailbox. Keep the WAL database on local storage.
 Keep Thunderbird idle during indexing. Duplicate Message-IDs share one record.
 Search combines terms with AND. Chinese queries use indexed character phrases
 and a literal substring check. Punctuation-only queries can require a scan.
@@ -736,7 +752,7 @@ and legacy DOC/XLS files may only be searchable by name via `mail_search`.
 The sample Linux user units assume this checkout is at `~/work/crossweave`.
 Adjust both service paths for other locations. They check registered sources
 five minutes after user manager startup and 30 minutes after each run ends.
-Changed MBOX files are reprocessed in full. Keep the source disk mounted.
+Keep the source disk mounted.
 The service also indexes attachments. Use the same flag for manual refreshes.
 
 ```bash

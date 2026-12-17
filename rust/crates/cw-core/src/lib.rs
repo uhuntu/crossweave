@@ -15,6 +15,7 @@ pub mod lint;
 pub mod list;
 pub mod llmwiki;
 pub mod machines;
+pub mod mail;
 pub mod mcp_auth;
 pub mod mcp_jobs;
 pub mod mcp_server;

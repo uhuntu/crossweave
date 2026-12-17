@@ -10,7 +10,7 @@ pub const TOOLS: &[&str] = &[
 
 pub const SUBCOMMANDS: &[&str] = &[
     "herdr", "sessions", "full", "search", "resume", "show", "export", "chat", "web", "gui",
-    "tray", "mcp", "update", "stats", "doctor", "alias", "machines", "rename", "delete", "note",
+    "tray", "mail", "mcp", "update", "stats", "doctor", "alias", "machines", "rename", "delete", "note",
     "context", "wiki", "ask", "ui",
 ];
 
@@ -48,6 +48,7 @@ pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|a
        cw herdr [cw-args...]    # run cw in a new herdr pane beside this one (inside herdr only)
        cw web [--port 8765] [--no-open]   # local browser workspace
        cw tray [--port 8765] [--open]     # system tray host for the local workspace
+       cw mail add|index|search|read|thread|status|serve|attachments  # local Thunderbird index
        cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write]  # MCP server (crossweave[mcp])
        cw mcp [service] install|status|start|stop|restart|logs|uninstall # manage cw mcp as a user service
        cw <N> <claude|codex|kimi|step|pi|opencode|zcode|agy|kiro|mcode> [native-options]

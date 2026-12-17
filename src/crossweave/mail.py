@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import html
 import json
@@ -33,8 +34,11 @@ def database(write=False):
     db = sqlite3.connect(path.as_uri() + ("?mode=rwc" if write else "?mode=ro"), uri=True)
     db.row_factory = sqlite3.Row
     if write:
+        # Long mailbox updates should not block CLI and MCP readers.
+        db.execute("PRAGMA journal_mode=WAL")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS roots(path PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS fingerprints(path PRIMARY KEY, digest BLOB);
             CREATE TABLE IF NOT EXISTS boxes(path PRIMARY KEY, size, modified);
             CREATE TABLE IF NOT EXISTS copies(path, offset, id, PRIMARY KEY(path, offset));
             CREATE INDEX IF NOT EXISTS by_id ON copies(id);
@@ -150,6 +154,46 @@ def repair_headers(db):
             raise ValueError(f"Mailbox changed during repair: {path}")
 
 
+def fingerprint(path, length):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        while length:
+            chunk = stream.read(min(length, 1024 * 1024))
+            if not chunk:
+                raise ValueError(f"Mailbox truncated while indexing: {path}")
+            digest.update(chunk)
+            length -= len(chunk)
+    return digest
+
+
+def append_records(db, path, previous, signature, expected):
+    size = previous[0]
+    if not expected or not 0 < size < signature[0]:
+        return False
+    digest = fingerprint(path, size)
+    if digest.digest() != expected:
+        return False
+    with open(path, "rb") as stream:
+        stream.seek(size - 1)
+        if stream.read(6) != b"\nFrom ":
+            return False
+        stream.seek(size)
+        for offset, data in records(stream):
+            insert(db, path, offset, data)
+        stream.seek(size)
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    db.execute("UPDATE fingerprints SET digest=? WHERE path=?", (digest.digest(), path))
+    db.execute("UPDATE boxes SET size=?,modified=? WHERE path=?", (*signature, path))
+    return True
+
+
+def verify_signature(path, signature):
+    current = os.stat(path)
+    if signature != (current.st_size, current.st_mtime_ns):
+        raise ValueError(f"Mailbox changed during indexing: {path}. Retry.")
+
+
 def index(db, attachments=False):
     roots = db.execute("SELECT path FROM roots").fetchall()
     if not roots:
@@ -164,14 +208,25 @@ def index(db, attachments=False):
         db.execute(_CREATE_CONTENT)
     old = {r[0]: tuple(r)[1:] for r in db.execute("SELECT * FROM boxes")}
     upgrade = old and db.execute("PRAGMA user_version").fetchone()[0] == 0
-    changed = 0
+    changed = appended = 0
+    hashes = dict(db.execute("SELECT path,digest FROM fingerprints"))
     for path in sorted(paths | old.keys()):
         if path in paths:
             stat = os.stat(path)
             signature = stat.st_size, stat.st_mtime_ns
             if old.get(path) == signature:
+                if path not in hashes:
+                    digest = fingerprint(path, stat.st_size)
+                    verify_signature(path, signature)
+                    db.execute("INSERT INTO fingerprints VALUES(?,?)", (path, digest.digest()))
+                continue
+            if path in old and append_records(db, path, old[path], signature, hashes.get(path)):
+                verify_signature(path, signature)
+                changed += 1
+                appended += 1
                 continue
         changed += 1
+        db.execute("DELETE FROM fingerprints WHERE path=?", (path,))
         # Refresh edited messages even when Thunderbird retains their Message-ID.
         db.execute("""DELETE FROM content WHERE rowid IN (
             SELECT m.rowid FROM copies c JOIN messages m ON m.id=c.id
@@ -185,14 +240,14 @@ def index(db, attachments=False):
             with open(path, "rb") as stream:
                 for offset, data in records(stream):
                     insert(db, path, offset, data)
-            end = os.stat(path)
-            if signature != (end.st_size, end.st_mtime_ns):
-                raise ValueError(f"Mailbox changed during indexing: {path}. Retry.")
+            digest = fingerprint(path, stat.st_size)
+            verify_signature(path, signature)
+            db.execute("INSERT INTO fingerprints VALUES(?,?)", (path, digest.digest()))
             db.execute("INSERT INTO boxes VALUES(?,?,?)", (path, *signature))
     if upgrade:
         repair_headers(db)
     db.execute("PRAGMA user_version=1")
-    result = {"changed_mailboxes": changed, **status(db)}
+    result = {"changed_mailboxes": changed, "appended_mailboxes": appended, **status(db)}
     if attachments:
         from .mail_documents import update
         result.update(update(db))
@@ -213,7 +268,8 @@ def status(db):
             "mailboxes": db.execute("SELECT count(*) FROM boxes").fetchone()[0]}
 
 
-def query(action, value="", limit=20, offset=0):
+def query(action, value="", limit=20, offset=0, *, sender="", recipient="",
+          since="", before="", attachment_type=""):
     with closing(database()) as db:
         if action == "attachments":
             from .mail_documents import search
@@ -242,6 +298,20 @@ def query(action, value="", limit=20, offset=0):
                         args.append('han : "' + " ".join(run) + '"')
                     clauses.append("instr(lower(subject||' '||sender||' '||recipients||' '||attachments||' '||body),lower(?))>0")
                     args.append(term)
+            for field, text in (("sender", sender), ("recipients", recipient)):
+                if text:
+                    clauses.append(f"instr(lower({field}),lower(?))>0")
+                    args.append(text)
+            for op, day in ((">=", since), ("<", before)):
+                if day:
+                    clauses.append(f"stamp<>0 AND stamp {op} ?")
+                    args.append(int(datetime.strptime(day, "%Y-%m-%d").timestamp()))
+            if attachment_type:
+                ext = attachment_type.lstrip(".").lower()
+                if not re.fullmatch("[a-z0-9]+", ext):
+                    raise ValueError("Expected a file extension")
+                clauses.append("instr(lower(attachments)||char(10),?||char(10))>0")
+                args.append("." + ext)
             condition = " AND ".join(clauses)
         elif action == "thread":
             prefix = """WITH RECURSIVE chain(key) AS (
@@ -270,6 +340,9 @@ def cmd_mail(argv):
     commands.add_parser("add").add_argument("source", type=Path, help="MBOX file or Thunderbird directory")
     for action in ("index", "status", "search", "read", "thread", "attachments"):
         sub = commands.add_parser(action)
+        if action == "search":
+            for flag in ("sender", "recipient", "since", "before", "attachment-type"):
+                sub.add_argument("--" + flag, default="")
         if action == "index":
             sub.add_argument("--attachments", action="store_true")
         if action in ("search", "read", "thread", "attachments"):

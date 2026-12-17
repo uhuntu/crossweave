@@ -170,3 +170,61 @@ def test_attachment_index(tmp_path, monkeypatch):
     box.unlink()
     assert mail.cmd_mail(["index"]) == 0
     assert not mail.query("attachments", "MT7")
+
+
+def test_append_and_rewrite(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    box = tmp_path / "2026"
+    first = b"From -\nMessage-ID: <one>\n\noriginal\n"
+    second = b"From -\nMessage-ID: <two>\n\nsecond\n"
+    box.write_bytes(first)
+    assert mail.cmd_mail(["add", str(box)]) == 0
+    parsed = []
+    original = mail.parse_message
+
+    def track(data):
+        parsed.append(bytes(data))
+        return original(data)
+
+    monkeypatch.setattr(mail, "parse_message", track)
+    with mail.database(True) as db:
+        mail.index(db)
+        parsed.clear()
+        box.write_bytes(first + second)
+        assert mail.index(db)["appended_mailboxes"] == 1
+        assert len(parsed) == 1
+        assert db.execute("SELECT offset FROM copies WHERE id='<two>'").fetchone()[0] == len(first)
+        box.write_bytes(first.replace(b"original", b"modified") + second + b"From -\n\nthird\n")
+        assert mail.index(db)["appended_mailboxes"] == 0
+        assert db.execute("SELECT count(*) FROM content WHERE content MATCH 'modified'").fetchone()[0] == 1
+        box.write_bytes(first)
+        assert mail.index(db)["messages"] == 1
+
+
+def test_search_filters(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    box = tmp_path / "2026"
+    msg = EmailMessage()
+    msg["From"] = "A@example.org"
+    msg["Cc"] = "team@example.org"
+    msg["Date"] = "Tue, 01 Dec 2026 12:00:00 +0000"
+    msg.set_content("MT7 测试")
+    msg.add_attachment(b"x", maintype="application", subtype="pdf", filename="test.PDF")
+    box.write_bytes(b"From -\n" + msg.as_bytes())
+    assert mail.cmd_mail(["add", str(box)]) == 0
+    assert mail.cmd_mail(["index"]) == 0
+    assert len(mail.query("search", "MT7 测试", sender="a@", recipient="team",
+                          since="2026-11-30", before="2026-12-03", attachment_type=".pdf")) == 1
+    for filters in (dict(sender="team"), dict(recipient="a@"), dict(attachment_type="doc"),
+                    dict(since="2026-12-03"), dict(before="2026-11-30")):
+        assert not mail.query("search", "MT7", **filters)
+
+
+def test_read_during_refresh(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    with mail.database(True) as writer:
+        writer.execute("INSERT INTO messages VALUES('uncommitted',0,'',NULL)")
+        writer.execute("PRAGMA cache_size=1")
+        writer.execute("INSERT INTO content(body) VALUES(zeroblob(65536))")
+        assert mail.query("status")["messages"] == 0
+    assert mail.query("status")["messages"] == 1
