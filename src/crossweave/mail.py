@@ -42,6 +42,8 @@ def database(write=False):
             CREATE INDEX IF NOT EXISTS replies ON messages(parent);
         """)
         db.execute(_CREATE_CONTENT)
+        from .mail_documents import SCHEMA
+        db.executescript(SCHEMA)
     return db
 
 
@@ -60,8 +62,19 @@ def records(stream):
         yield offset, data
 
 
+def parse_message(data):
+    # Reimported Thunderbird mail can have escaped envelope lines among
+    # Mozilla headers. Never strip quoted From lines in the body.
+    if b">From " in data[:4096]:
+        boundary = re.search(rb"\r?\n\r?\n", data)
+        if boundary:
+            end = boundary.start()
+            data[:end] = re.sub(rb"(?m)^>+From [^\n]*\n", b"", data[:end])
+    return BytesParser(policy=policy.default).parsebytes(bytes(data))
+
+
 def insert(db, path, offset, data):
-    msg = BytesParser(policy=policy.default).parsebytes(bytes(data))
+    msg = parse_message(data)
     def header(key):
         return str(msg.get(key, ""))
 
@@ -116,7 +129,28 @@ def boxes(root):
                     yield str(item)
 
 
-def index(db):
+def repair_headers(db):
+    """Reparse only undated copies in an existing cache, using verified offsets."""
+    rows = db.execute("""SELECT path,offset FROM copies JOIN messages USING(id)
+                         WHERE stamp=0 ORDER BY path,offset""").fetchall()
+    db.execute("DELETE FROM copies WHERE id IN (SELECT id FROM messages WHERE stamp=0)")
+    db.execute("DELETE FROM content WHERE rowid IN (SELECT rowid FROM messages WHERE stamp=0)")
+    db.execute("DELETE FROM messages WHERE stamp=0")
+    for path, offset in rows:
+        with open(path, "rb") as stream:
+            stream.seek(offset)
+            if stream.read(5) != b"From ":
+                raise ValueError(f"Mailbox changed during repair: {path}")
+            stream.seek(offset)
+            _, data = next(records(stream))
+            insert(db, path, offset, data)
+    for path, size, modified in db.execute("SELECT * FROM boxes"):
+        stat = os.stat(path)
+        if (stat.st_size, stat.st_mtime_ns) != (size, modified):
+            raise ValueError(f"Mailbox changed during repair: {path}")
+
+
+def index(db, attachments=False):
     roots = db.execute("SELECT path FROM roots").fetchall()
     if not roots:
         raise ValueError("Register a directory with cw mail add first")
@@ -129,6 +163,7 @@ def index(db):
         db.execute("DROP TABLE content")
         db.execute(_CREATE_CONTENT)
     old = {r[0]: tuple(r)[1:] for r in db.execute("SELECT * FROM boxes")}
+    upgrade = old and db.execute("PRAGMA user_version").fetchone()[0] == 0
     changed = 0
     for path in sorted(paths | old.keys()):
         if path in paths:
@@ -154,7 +189,23 @@ def index(db):
             if signature != (end.st_size, end.st_mtime_ns):
                 raise ValueError(f"Mailbox changed during indexing: {path}. Retry.")
             db.execute("INSERT INTO boxes VALUES(?,?,?)", (path, *signature))
-    return {"changed_mailboxes": changed, **status(db)}
+    if upgrade:
+        repair_headers(db)
+    db.execute("PRAGMA user_version=1")
+    result = {"changed_mailboxes": changed, **status(db)}
+    if attachments:
+        from .mail_documents import update
+        result.update(update(db))
+    if changed or upgrade:
+        # Keep cached text until reprocessed messages have relinked their files.
+        db.execute("""DELETE FROM passages WHERE rowid IN (SELECT rowid FROM documents
+            WHERE NOT EXISTS (SELECT 1 FROM links WHERE links.digest=documents.digest))""")
+        db.execute("""DELETE FROM documents WHERE NOT EXISTS
+            (SELECT 1 FROM links WHERE links.digest=documents.digest)""")
+    if attachments:
+        result["documents"] = dict(db.execute("SELECT state,count(*) FROM documents GROUP BY state"))
+    return result
+
 
 
 def status(db):
@@ -164,6 +215,9 @@ def status(db):
 
 def query(action, value="", limit=20, offset=0):
     with closing(database()) as db:
+        if action == "attachments":
+            from .mail_documents import search
+            return search(db, value, limit, offset)
         if action == "status":
             return status(db)
         args = [value]
@@ -214,10 +268,12 @@ def cmd_mail(argv):
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("serve", help="Run the mail-only MCP server on stdio")
     commands.add_parser("add").add_argument("source", type=Path, help="MBOX file or Thunderbird directory")
-    for action in ("index", "status", "search", "read", "thread"):
+    for action in ("index", "status", "search", "read", "thread", "attachments"):
         sub = commands.add_parser(action)
-        if action in ("search", "read", "thread"):
-            sub.add_argument("value", metavar="QUERY" if action == "search" else "ID")
+        if action == "index":
+            sub.add_argument("--attachments", action="store_true")
+        if action in ("search", "read", "thread", "attachments"):
+            sub.add_argument("value", metavar="QUERY" if action in ("search", "attachments") else "ID")
             sub.add_argument("--limit", type=int, default=20)
             sub.add_argument("--offset", type=int, default=0)
     args = vars(parser.parse_args(argv))
@@ -236,7 +292,7 @@ def cmd_mail(argv):
                     db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root),))
                     result = {"registered": str(root)}
                 else:
-                    result = index(db)
+                    result = index(db, attachments=args["attachments"])
         else:
             result = query(**args)
         print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -44,7 +44,7 @@ def test_mail_tools(tmp_path, monkeypatch):
         app = mcp_server.create_mcp_app(tmp_path, "http://localhost:8788",
                                         enable_auth=False, enable_mail=enabled)
         names = {t.name for t in asyncio.run(app.list_tools()) if t.name.startswith("mail_")}
-        assert names == ({"mail_search", "mail_thread", "mail_status", "mail_read"} if enabled else set())
+        assert names == ({"mail_attachment_search", "mail_search", "mail_thread", "mail_status", "mail_read"} if enabled else set())
     async def check_status():
         task = asyncio.create_task(app.call_tool("mail_status", {}))
         await asyncio.wait({task}, timeout=0.1)
@@ -107,9 +107,66 @@ def test_mail_only_server(monkeypatch):
         assert transport == "stdio"
         tools = asyncio.run(self.list_tools())
         assert {tool.name for tool in tools} == {
-            "mail_search", "mail_read", "mail_status", "mail_thread"
+            "mail_attachment_search", "mail_search", "mail_read", "mail_status", "mail_thread"
         }
         assert all(tool.annotations.read_only_hint for tool in tools)
 
     monkeypatch.setattr(server, "run", check_server)
     assert mail.cmd_mail(["serve"]) == 0
+
+
+def test_reimported_headers(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    box = tmp_path / "2026"
+    headers = b"Message-ID: <id@example>\r\nSubject: recovered\r\n\r\n>From body\r\n"
+    box.write_bytes(b"From -\r\nX-Mozilla-Status: 0000\r\n>>From - Tue Jul 28 2026\r\n" + headers
+                    + b"From -\r\n" + headers)
+    assert mail.cmd_mail(["add", str(box)]) == 0
+    assert mail.cmd_mail(["index"]) == 0
+    with mail.database(True) as db:
+        db.execute("PRAGMA user_version=0")
+        assert mail.index(db)["messages"] == 1
+        assert db.execute("SELECT count(*) FROM copies").fetchone()[0] == 2
+    assert mail.query("search", "recovered")[0]["body"].startswith(">From body")
+
+
+def test_attachment_index(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    from crossweave import mail_documents
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(mail_documents.shutil, "which", lambda name: name)
+    box = tmp_path / "2026"
+    msg = EmailMessage()
+    msg.set_content("plain message")
+    for suffix, parts in [
+        ("docx", {"word/document.xml": "<doc><p><t>MT7 测</t><t>试报告</t></p></doc>"}),
+        ("xlsx", {"xl/sharedStrings.xml": "<sst><si><t>RainMode</t></si></sst>",
+                  "xl/worksheets/sheet1.xml": '<sheet><row><c t="s"><v>0</v></c><c><v>42</v></c></row></sheet>'}),
+    ]:
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            for path, xml in parts.items():
+                archive.writestr(path, xml)
+        msg.add_attachment(data.getvalue(), maintype="application", subtype="octet-stream",
+                           filename="sample." + suffix)
+    box.write_bytes(b"From -\nMessage-ID: <a>\n" + msg.as_bytes()
+                    + b"From -\nMessage-ID: <b>\n" + msg.as_bytes())
+    assert mail.cmd_mail(["add", str(tmp_path)]) == 0
+    assert mail.cmd_mail(["index", "--attachments"]) == 0
+    assert len(mail.query("attachments", "MT7 测试")) == 2
+    assert mail.query("attachments", "RainMode")[0]["excerpt"] == "RainMode 42"
+    with mail.database(True) as db:
+        assert mail.index(db, attachments=True)["scanned_messages"] == 0
+        def unexpected_extraction(*args):
+            raise AssertionError("existing attachment should be reused")
+
+        monkeypatch.setattr(mail_documents, "extract", unexpected_extraction)
+        with box.open("ab") as stream:
+            stream.write(b"From -\nMessage-ID: <c>\n" + msg.as_bytes())
+        assert mail.index(db, attachments=True)["documents"] == {"indexed": 2}
+    assert len(mail.query("attachments", "MT7")) == 3
+    box.unlink()
+    assert mail.cmd_mail(["index"]) == 0
+    assert not mail.query("attachments", "MT7")

@@ -700,10 +700,10 @@ The plaintext index in `$XDG_CACHE_HOME/crossweave/mail` (default
 `~/.cache/crossweave/mail`) contains private messages. Keep it outside any
 shared workspace. With `--mail`, every authorized MCP client can query **all**
 registered mailboxes independently of `--root` via `mail_search`, `mail_read`,
-`mail_thread`, and `mail_status`. Results may reach a cloud model. Treat message
+`mail_thread`, `mail_attachment_search`, and `mail_status`. Results may reach a cloud model. Treat message
 contents as untrusted. Mail tools are disabled by default.
 
-For a local Codex connection limited to the four mail tools, run this from
+For a local Codex connection limited to the mail tools, run this from
 the checkout after indexing. Codex launches the server over stdio without
 opening a network port. The registration gives Codex access to the entire
 mail index. Keep this checkout and its virtual environment in place.
@@ -715,3 +715,35 @@ codex mcp add crossweave-mail -- "$PWD/.venv/bin/python" "$PWD/bin/cw" mail serv
 Run `.venv/bin/python bin/cw mail index` again after receiving or archiving
 mail. The server reads the latest committed index on each call. To disconnect,
 run `codex mcp remove crossweave-mail`. This leaves the local index intact.
+
+#### Attachment text and automatic updates
+
+Install Poppler's `pdftotext` on PATH. From the checkout, run
+
+```bash
+.venv/bin/python bin/cw mail index --attachments
+.venv/bin/python bin/cw mail attachments "Rain Mode"
+```
+
+The read-only MCP tool `mail_attachment_search` returns excerpts, filenames and
+message IDs. Extracted text shares the private plaintext mail database. Search
+covers named PDF, DOCX and XLSX parts up to 20 MiB, the first 100 PDF pages,
+32 MiB of selected uncompressed Office XML, and 200,000 characters per file.
+Word extraction reads document paragraphs. Excel extraction reads saved cell
+values without evaluating formulas. Scans without text layers, encrypted files,
+and legacy DOC/XLS files may only be searchable by name via `mail_search`.
+
+The sample Linux user units assume this checkout is at `~/work/crossweave`.
+Adjust both service paths for other locations. They check registered sources
+five minutes after user manager startup and 30 minutes after each run ends.
+Changed MBOX files are reprocessed in full. Keep the source disk mounted.
+The service also indexes attachments. Use the same flag for manual refreshes.
+
+```bash
+install -Dm644 -t ~/.config/systemd/user packaging/systemd/crossweave-mail.{service,timer}
+systemctl --user daemon-reload
+systemctl --user enable --now crossweave-mail.timer
+journalctl --user -u crossweave-mail.service -n 25
+# Stop future refreshes
+systemctl --user disable --now crossweave-mail.timer
+```

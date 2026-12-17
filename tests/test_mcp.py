@@ -359,7 +359,7 @@ def test_mcp_tool_annotations_and_server_title(tmp_path, allow_write, expected_t
                             "list_sessions",
                             "read_session",
                         )
-                        mail_names = ("mail_search", "mail_read", "mail_thread", "mail_status")
+                        mail_names = ("mail_attachment_search", "mail_search", "mail_read", "mail_thread", "mail_status")
                         assert all((name in by_name) == enable_mail for name in mail_names)
                         if enable_mail:
                             read_names += mail_names

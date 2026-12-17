@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh local Crossweave mail and document index
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/work/crossweave
+ExecStart=%h/work/crossweave/.venv/bin/python bin/cw mail index --attachments
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=2G
+TimeoutStartSec=1h
