@@ -44,7 +44,7 @@ def test_mail_tools(tmp_path, monkeypatch):
         app = mcp_server.create_mcp_app(tmp_path, "http://localhost:8788",
                                         enable_auth=False, enable_mail=enabled)
         names = {t.name for t in asyncio.run(app.list_tools()) if t.name.startswith("mail_")}
-        assert names == ({"mail_attachment_search", "mail_search", "mail_thread", "mail_status", "mail_read"} if enabled else set())
+        assert names == ({"mail_related", "mail_timeline", "mail_attachment_search", "mail_search", "mail_thread", "mail_status", "mail_read"} if enabled else set())
     async def check_status():
         task = asyncio.create_task(app.call_tool("mail_status", {}))
         await asyncio.wait({task}, timeout=0.1)
@@ -107,7 +107,7 @@ def test_mail_only_server(monkeypatch):
         assert transport == "stdio"
         tools = asyncio.run(self.list_tools())
         assert {tool.name for tool in tools} == {
-            "mail_attachment_search", "mail_search", "mail_read", "mail_status", "mail_thread"
+            "mail_related", "mail_timeline", "mail_attachment_search", "mail_search", "mail_read", "mail_status", "mail_thread"
         }
         assert all(tool.annotations.read_only_hint for tool in tools)
 
@@ -228,3 +228,34 @@ def test_read_during_refresh(tmp_path, monkeypatch):
         writer.execute("INSERT INTO content(body) VALUES(zeroblob(65536))")
         assert mail.query("status")["messages"] == 0
     assert mail.query("status")["messages"] == 1
+
+
+def test_timeline_and_related(tmp_path, monkeypatch):
+    from crossweave import mail_related
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    box = tmp_path / "2026"
+    box.write_bytes(
+        b"From -\nMessage-ID: <later>\nDate: Fri, 02 Jan 2026 12:00:00 +0000\n"
+        b"In-Reply-To: <first>\nSubject: MT7 Rain Mode\n\ninstaller stuck\n"
+        b"From -\nMessage-ID: <unknown>\nSubject: MT7\n\nnotes\n"
+        b"From -\nMessage-ID: <first>\nDate: Thu, 01 Jan 2026 12:00:00 +0000\nSubject: MT7\n\nrequest\n"
+    )
+    assert mail.cmd_mail(["add", str(box)]) == 0
+    assert mail.cmd_mail(["index"]) == 0
+    events = mail.query("timeline", "MT7")
+    assert [e["id"] for e in events] == ["<first>", "<later>", "<unknown>"]
+    assert events[-1]["local_time"] == ""
+    assert mail.query("timeline", "MT7", 1, 1)[0]["in_reply_to"] == "<first>"
+    monkeypatch.setattr(mail_related, "expand", lambda q: ["installer stuck"])
+    result = mail.query("related", "安装卡住")
+    assert result["mode"] == "local_query_expansion"
+    assert result["results"][0]["id"] == "<later>"
+
+    def offline(query):
+        raise ConnectionRefusedError()
+
+    monkeypatch.setattr(mail_related, "expand", offline)
+    result = mail.query("related", "触摸屏遇水误触")
+    assert result["mode"] == "keyword_fallback"
+    assert result["results"][0]["id"] == "<later>"

@@ -5,12 +5,12 @@ use serde_json::{json, Value};
 use std::{env, path::PathBuf};
 
 const HELP: &str = "cw mail status
-cw mail search QUERY [--sender TEXT] [--recipient TEXT] [--since YYYY-MM-DD] [--before YYYY-MM-DD] [--attachment-type EXT]
+cw mail search|timeline QUERY [--sender TEXT] [--recipient TEXT] [--since YYYY-MM-DD] [--before YYYY-MM-DD] [--attachment-type EXT]
 cw mail attachments QUERY
 cw mail read ID
 cw mail thread ID
 Use --limit N and --offset N to page results. Read offsets count characters.
-cw mail add PATH | index [--attachments] | serve   (Python backend)";
+cw mail related QUERY | add PATH | index [--attachments] | serve   (Python backend)";
 
 pub fn run(args: &[String]) -> Result<Value, Box<dyn std::error::Error>> {
     let Some((action, rest)) = args.split_first() else {
@@ -47,7 +47,7 @@ pub fn run(args: &[String]) -> Result<Value, Box<dyn std::error::Error>> {
         match key.as_str() {
             "--limit" => limit = v.parse::<i64>()?.clamp(1, 50),
             "--offset" => offset = v.parse::<i64>()?.max(0),
-            _ if action != "search" => return Err(HELP.into()),
+            _ if action != "search" && action != "timeline" => return Err(HELP.into()),
             "--sender" | "--recipient" => {
                 let field = if key == "--sender" {
                     "sender"
@@ -85,7 +85,10 @@ pub fn run(args: &[String]) -> Result<Value, Box<dyn std::error::Error>> {
     let mut prefix = "";
     let mut order = "stamp DESC,m.id";
     match action.as_str() {
-        "search" | "attachments" => {
+        "search" | "timeline" | "attachments" => {
+            if action == "timeline" {
+                order = "stamp=0,stamp,m.id";
+            }
             if value.trim().is_empty() || value.chars().count() > 512 {
                 return Err("Enter 1–512 characters".into());
             }
@@ -140,7 +143,13 @@ pub fn run(args: &[String]) -> Result<Value, Box<dyn std::error::Error>> {
         } else {
             (1, 400)
         };
-        format!("SELECT m.id,date,subject,sender,recipients,attachments,substr(body,{start},{len}) AS body,
+        let context = if action == "timeline" {
+            "coalesce(parent,'') AS in_reply_to,
+            CASE WHEN stamp=0 THEN '' ELSE datetime(stamp,'unixepoch','localtime') END AS local_time,"
+        } else {
+            ""
+        };
+        format!("SELECT {context} m.id,date,subject,sender,recipients,attachments,substr(body,{start},{len}) AS body,
         length(body) AS body_length,(SELECT path FROM copies WHERE copies.id=m.id LIMIT 1) AS mailbox
         FROM messages m JOIN content ON m.rowid=content.rowid")
     };

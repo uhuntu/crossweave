@@ -121,7 +121,7 @@ fn main() -> ExitCode {
         "mail"
             if matches!(
                 rest.first().map(String::as_str),
-                Some("index" | "add" | "serve")
+                Some("index" | "add" | "serve" | "related")
             ) =>
         {
             return mail_backend(argv)

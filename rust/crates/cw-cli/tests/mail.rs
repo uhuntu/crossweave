@@ -54,5 +54,9 @@ fn reads_shared_mail_index_without_python() {
     );
     assert_eq!(run(&["read", "one", "--offset", "1"])[0]["body"], "试");
     assert_eq!(run(&["thread", "two"])[1]["id"], "two");
+    let events = run(&["timeline", "bob"]);
+    assert_eq!(events[0]["id"], "one");
+    assert_eq!(events[1]["in_reply_to"], "one");
+    assert_eq!(events[1]["local_time"].as_str().unwrap().len(), 19);
     fs::remove_dir_all(root).unwrap();
 }

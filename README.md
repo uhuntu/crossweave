@@ -672,16 +672,30 @@ not removed, so a tool's own history UI may still show the session.
 
 ### Thunderbird mail
 
-The Rust CLI reads the SQLite index directly for `status`, `search`, `read`,
-`thread` and `attachments`. For `add`, `index` and `serve`, it uses the Python
+The Rust CLI reads the SQLite index directly for `status`, `search`, `timeline`, `read`,
+`thread` and `attachments`. For `related`, `add`, `index` and `serve`, it uses the Python
 checkout. Set `CW_PY_REPO` to its absolute path when installed separately.
 The backend uses the checkout virtual environment or `CW_PY_BIN`. Install
 the MCP extra for serving. The Python CLI also supports all commands.
 
 ```bash
+cw mail timeline "MT7 Rain Mode" --limit 50
+cw mail related "触摸屏遇水误触"
 cw mail search "MT7 Rain Mode" --since 2026-01-01 --before 2027-01-01
 cw mail search "测试" --sender example.com --recipient team --attachment-type pdf
 ```
+
+`timeline` and MCP `mail_timeline` return matching messages across threads,
+oldest first, with local timestamps, reply IDs and original body previews.
+Undated messages sort last. Use `--offset` to page beyond the first 20 results.
+Follow up with `mail read` to check context before drawing conclusions.
+
+`related` and MCP `mail_related` expand a query into bilingual terms via local
+Ollama (`qwen3:8b` on 127.0.0.1:11434) and rank FTS5 matches with BM25.
+Only the query goes to Ollama. The result includes the terms and search mode.
+If the model is unavailable, `keyword_fallback` uses the original terms and
+a small built-in glossary of touchscreen terms. This feature uses query
+expansion without storing embeddings. For exact terms use `search`.
 
 Dates use local midnight, inclusive for `--since` and exclusive for `--before`.
 Address filters match substrings of From and To/Cc. The MCP tool `mail_search`
@@ -716,7 +730,7 @@ The plaintext index in `$XDG_CACHE_HOME/crossweave/mail` (default
 `~/.cache/crossweave/mail`) contains private messages. Keep it outside any
 shared workspace. With `--mail`, every authorized MCP client can query **all**
 registered mailboxes independently of `--root` via `mail_search`, `mail_read`,
-`mail_thread`, `mail_attachment_search`, and `mail_status`. Results may reach a cloud model. Treat message
+`mail_thread`, `mail_timeline`, `mail_related`, `mail_attachment_search`, and `mail_status`. Results may reach a cloud model. Treat message
 contents as untrusted. Mail tools are disabled by default.
 
 For a local Codex connection limited to the mail tools, run this from

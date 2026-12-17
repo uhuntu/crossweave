@@ -271,6 +271,9 @@ def status(db):
 def query(action, value="", limit=20, offset=0, *, sender="", recipient="",
           since="", before="", attachment_type=""):
     with closing(database()) as db:
+        if action == "related":
+            from .mail_related import related
+            return related(db, value, limit, offset)
         if action == "attachments":
             from .mail_documents import search
             return search(db, value, limit, offset)
@@ -280,7 +283,9 @@ def query(action, value="", limit=20, offset=0, *, sender="", recipient="",
         prefix = ""
         condition = "id=?"
         order = "stamp DESC,id"
-        if action == "search":
+        if action in ("search", "timeline"):
+            if action == "timeline":
+                order = "stamp=0,stamp,id"
             terms = value.split()
             if not terms or len(value) > 512:
                 raise ValueError("Enter 1–512 characters")
@@ -323,7 +328,11 @@ def query(action, value="", limit=20, offset=0, *, sender="", recipient="",
         start = max(0, offset) if action == "read" else 0
         if action == "read":
             offset = 0
-        sql = prefix + f"""SELECT id,date,subject,sender,recipients,attachments,
+        context = ""
+        if action == "timeline":
+            context = """coalesce(parent,'') AS in_reply_to,
+                CASE WHEN stamp=0 THEN '' ELSE datetime(stamp,'unixepoch','localtime') END AS local_time,"""
+        sql = prefix + f"""SELECT {context} id,date,subject,sender,recipients,attachments,
             substr(body,?,{length}) AS body,length(body) AS body_length,
             (SELECT path FROM copies WHERE copies.id=messages.id LIMIT 1) AS mailbox
             FROM messages JOIN content ON messages.rowid=content.rowid
@@ -338,15 +347,15 @@ def cmd_mail(argv):
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("serve", help="Run the mail-only MCP server on stdio")
     commands.add_parser("add").add_argument("source", type=Path, help="MBOX file or Thunderbird directory")
-    for action in ("index", "status", "search", "read", "thread", "attachments"):
+    for action in ("index", "status", "search", "read", "thread", "attachments", "timeline", "related"):
         sub = commands.add_parser(action)
-        if action == "search":
+        if action in ("search", "timeline"):
             for flag in ("sender", "recipient", "since", "before", "attachment-type"):
                 sub.add_argument("--" + flag, default="")
         if action == "index":
             sub.add_argument("--attachments", action="store_true")
-        if action in ("search", "read", "thread", "attachments"):
-            sub.add_argument("value", metavar="QUERY" if action in ("search", "attachments") else "ID")
+        if action in ("search", "read", "thread", "attachments", "timeline", "related"):
+            sub.add_argument("value", metavar="QUERY" if action in ("search", "attachments", "timeline", "related") else "ID")
             sub.add_argument("--limit", type=int, default=20)
             sub.add_argument("--offset", type=int, default=0)
     args = vars(parser.parse_args(argv))
