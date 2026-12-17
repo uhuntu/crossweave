@@ -9,6 +9,9 @@ cw mail search|timeline QUERY [--sender TEXT] [--recipient TEXT] [--since YYYY-M
 cw mail attachments QUERY
 cw mail read ID
 cw mail thread ID
+cw mail contacts NAME_OR_ADDRESS
+cw mail locate ID [--eml PATH] [--open]
+cw mail extract ID NUMBER OUTPUT
 Use --limit N and --offset N to page results. Read offsets count characters.
 cw mail related QUERY | add PATH | index [--attachments] | serve   (Python backend)";
 
@@ -118,6 +121,15 @@ pub fn run(args: &[String]) -> Result<Value, Box<dyn std::error::Error>> {
                     params.push(word.to_string());
                 }
             }
+        }
+        "contacts" => {
+            if value.trim().is_empty() || value.chars().count() > 512 {
+                return Err("Enter a contact name or email address".into());
+            }
+            conditions.push(
+                "(instr(lower(sender),lower(?))>0 OR instr(lower(recipients),lower(?))>0)".into(),
+            );
+            params.extend([value.trim().to_owned(), value.trim().to_owned()]);
         }
         "thread" => {
             prefix="WITH RECURSIVE chain(key) AS (SELECT ? UNION SELECT parent FROM messages JOIN chain ON id=key WHERE parent IS NOT NULL UNION SELECT id FROM messages JOIN chain ON parent=key)";

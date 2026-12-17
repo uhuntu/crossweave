@@ -48,6 +48,16 @@ def register_mail_tools(mcp):
                                      recipient=recipient, since=since, before=before,
                                      attachment_type=attachment_type), ensure_ascii=False)
 
+    @mcp.tool(name="mail_contacts", annotations=read_only_annotations,
+              description="Find correspondence by name, address or domain in From, To or Cc, newest first.")
+    def mail_contacts(contact: str, limit: int = 20, offset: int = 0) -> str:
+        return json.dumps(mail.query("contacts", contact, limit, offset), ensure_ascii=False)
+
+    @mcp.tool(name="mail_locate", annotations=read_only_annotations,
+              description="Verify an indexed message ID and list its MBOX offset and numbered attachments.")
+    def mail_locate(id: str) -> str:
+        return json.dumps(mail.query("locate", id), ensure_ascii=False)
+
     @mcp.tool(name="mail_timeline", annotations=read_only_annotations,
               description="List matching project mail oldest first, with original excerpts and IDs. Dates are local YYYY-MM-DD.")
     def mail_timeline(query: str, limit: int = 20, offset: int = 0,

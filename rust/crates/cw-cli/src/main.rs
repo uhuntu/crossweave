@@ -100,6 +100,7 @@ fn main() -> ExitCode {
         "show" => return ExitCode::from(cmd_show(&paths, rest) as u8),
         "export" => return ExitCode::from(cmd_export(&paths, rest) as u8),
         "stats" => return ExitCode::from(cmd_stats(&paths, rest) as u8),
+        "doctor" if rest == ["--mail"] => return mail_backend(argv),
         "doctor" => return ExitCode::from(cmd_doctor(&paths, rest) as u8),
         "delete" => return ExitCode::from(cmd_delete(&paths, rest) as u8),
         "rename" => return ExitCode::from(cmd_rename(&paths, rest) as u8),
@@ -121,7 +122,7 @@ fn main() -> ExitCode {
         "mail"
             if matches!(
                 rest.first().map(String::as_str),
-                Some("index" | "add" | "serve" | "related")
+                Some("index" | "add" | "serve" | "related" | "locate" | "extract")
             ) =>
         {
             return mail_backend(argv)

@@ -271,6 +271,9 @@ def status(db):
 def query(action, value="", limit=20, offset=0, *, sender="", recipient="",
           since="", before="", attachment_type=""):
     with closing(database()) as db:
+        if action == "locate":
+            from .mail_source import locate
+            return locate(db, value)
         if action == "related":
             from .mail_related import related
             return related(db, value, limit, offset)
@@ -318,6 +321,11 @@ def query(action, value="", limit=20, offset=0, *, sender="", recipient="",
                 clauses.append("instr(lower(attachments)||char(10),?||char(10))>0")
                 args.append("." + ext)
             condition = " AND ".join(clauses)
+        elif action == "contacts":
+            if not value.strip() or len(value) > 512:
+                raise ValueError("Enter a contact name or email address")
+            condition = "(instr(lower(sender),lower(?))>0 OR instr(lower(recipients),lower(?))>0)"
+            args = [value.strip(), value.strip()]
         elif action == "thread":
             prefix = """WITH RECURSIVE chain(key) AS (
                 SELECT ? UNION SELECT parent FROM messages JOIN chain ON id=key WHERE parent IS NOT NULL
@@ -347,15 +355,23 @@ def cmd_mail(argv):
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("serve", help="Run the mail-only MCP server on stdio")
     commands.add_parser("add").add_argument("source", type=Path, help="MBOX file or Thunderbird directory")
-    for action in ("index", "status", "search", "read", "thread", "attachments", "timeline", "related"):
+    locate = commands.add_parser("locate", help="Verify the source and list numbered attachments")
+    locate.add_argument("mid", metavar="ID")
+    locate.add_argument("--eml", type=Path, help="Save the message as a new EML file")
+    locate.add_argument("--open", dest="open_viewer", action="store_true", help="Open a copy in Thunderbird")
+    extract = commands.add_parser("extract", help="Export a numbered attachment to a new file")
+    extract.add_argument("mid", metavar="ID")
+    extract.add_argument("number", type=int)
+    extract.add_argument("output", type=Path)
+    for action in ("contacts", "index", "status", "search", "read", "thread", "attachments", "timeline", "related"):
         sub = commands.add_parser(action)
         if action in ("search", "timeline"):
             for flag in ("sender", "recipient", "since", "before", "attachment-type"):
                 sub.add_argument("--" + flag, default="")
         if action == "index":
             sub.add_argument("--attachments", action="store_true")
-        if action in ("search", "read", "thread", "attachments", "timeline", "related"):
-            sub.add_argument("value", metavar="QUERY" if action in ("search", "attachments", "timeline", "related") else "ID")
+        if action in ("contacts", "search", "read", "thread", "attachments", "timeline", "related"):
+            sub.add_argument("value", metavar="ID" if action in ("read", "thread") else "QUERY")
             sub.add_argument("--limit", type=int, default=20)
             sub.add_argument("--offset", type=int, default=0)
     args = vars(parser.parse_args(argv))
@@ -363,7 +379,12 @@ def cmd_mail(argv):
         if args["action"] == "serve":
             from .mcp_server import serve_mail
             return serve_mail()
-        if args["action"] in ("add", "index"):
+        if args["action"] in ("extract", "locate"):
+            from . import mail_source
+            fn = mail_source.extract if args.pop("action") == "extract" else mail_source.locate
+            with closing(database()) as db:
+                result = fn(db, **args)
+        elif args["action"] in ("add", "index"):
             with closing(database(True)) as db, db:
                 if args["action"] == "add":
                     root = args["source"].resolve(strict=True)

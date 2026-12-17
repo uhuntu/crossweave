@@ -44,7 +44,7 @@ def test_mail_tools(tmp_path, monkeypatch):
         app = mcp_server.create_mcp_app(tmp_path, "http://localhost:8788",
                                         enable_auth=False, enable_mail=enabled)
         names = {t.name for t in asyncio.run(app.list_tools()) if t.name.startswith("mail_")}
-        assert names == ({"mail_related", "mail_timeline", "mail_attachment_search", "mail_search", "mail_thread", "mail_status", "mail_read"} if enabled else set())
+        assert names == ({"mail_contacts", "mail_locate", "mail_related", "mail_timeline", "mail_attachment_search", "mail_search", "mail_thread", "mail_status", "mail_read"} if enabled else set())
     async def check_status():
         task = asyncio.create_task(app.call_tool("mail_status", {}))
         await asyncio.wait({task}, timeout=0.1)
@@ -107,7 +107,7 @@ def test_mail_only_server(monkeypatch):
         assert transport == "stdio"
         tools = asyncio.run(self.list_tools())
         assert {tool.name for tool in tools} == {
-            "mail_related", "mail_timeline", "mail_attachment_search", "mail_search", "mail_read", "mail_status", "mail_thread"
+            "mail_contacts", "mail_locate", "mail_related", "mail_timeline", "mail_attachment_search", "mail_search", "mail_read", "mail_status", "mail_thread"
         }
         assert all(tool.annotations.read_only_hint for tool in tools)
 
@@ -259,3 +259,67 @@ def test_timeline_and_related(tmp_path, monkeypatch):
     result = mail.query("related", "触摸屏遇水误触")
     assert result["mode"] == "keyword_fallback"
     assert result["results"][0]["id"] == "<later>"
+
+
+def test_source_exports_and_contacts(tmp_path, monkeypatch):
+    from crossweave import mail_source
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    box = tmp_path / "2026"
+    msg = EmailMessage()
+    msg["Message-ID"] = "<files@example>"
+    msg["From"] = "Alice <alice@example.org>"
+    msg["Cc"] = "Team <support@example.net>"
+    msg.set_content("onlyinthebody")
+    for payload in (b"first", b"second\x00\xff"):
+        msg.add_attachment(payload, maintype="application", subtype="octet-stream", filename="../danger.bin")
+    raw = msg.as_bytes()
+    prefix = b"From -\nSubject: prev\n\nprev\n"
+    box.write_bytes(prefix + b"From -\n" + raw)
+    assert mail.cmd_mail(["add", str(box)]) == 0
+    assert mail.cmd_mail(["index"]) == 0
+    mid = msg["Message-ID"]
+    for term in ["ALICE", "support@example.net", "example.org"]:
+        assert mail.query("contacts", term)[0]["id"] == mid
+    assert mail.query("contacts", "onlyinthebody") == []
+    location = mail.query("locate", mid)
+    assert location["offset"] == len(prefix)
+    assert [a["number"] for a in location["attachments"]] == [1, 2]
+    dest = tmp_path / "chosen.bin"
+    assert mail.cmd_mail(["extract", mid, "2", str(dest)]) == 0
+    assert mail.cmd_mail(["extract", mid, "1", str(dest)]) == 1
+    assert dest.read_bytes() == b"second\x00\xff"
+    assert not (tmp_path.parent / "danger.bin").exists()
+    viewer = []
+    monkeypatch.setattr(mail_source.shutil, "which", lambda _: "/fake/thunderbird")
+    monkeypatch.setattr(mail_source.subprocess, "Popen", viewer.append)
+    eml = tmp_path / "copy.eml"
+    assert mail.cmd_mail(["locate", mid, "--eml", str(eml), "--open"]) == 0
+    assert eml.read_bytes() == raw
+    assert viewer == [["/fake/thunderbird", "-file", str(eml)]]
+    assert box.read_bytes() == prefix + b"From -\n" + raw
+    box.write_bytes(b"From -\n" + raw)
+    assert mail.cmd_mail(["extract", mid, "1", str(tmp_path / "stale")]) == 1
+    assert not (tmp_path / "stale").exists()
+
+
+def test_mail_doctor(tmp_path, monkeypatch, capsys):
+    import json
+    from crossweave import doctor, mail_source
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(mail_source, "unit_state",
+                        lambda unit, field: "active" if field == "ActiveState" else "success")
+    box = tmp_path / "2026"
+    box.write_bytes(b"From -\nSubject: test\n\nbody\n")
+    assert mail.cmd_mail(["add", str(box)]) == 0
+    assert mail.cmd_mail(["index"]) == 0
+    capsys.readouterr()
+    assert doctor.cmd_doctor(["--mail"]) == 0
+    assert json.loads(capsys.readouterr().out)["sqlite"] == "ok"
+    box.write_bytes(b"From -\nSubject: changed\n\nbody\n")
+    assert doctor.cmd_doctor(["--mail"]) == 1
+    assert json.loads(capsys.readouterr().out)["changed"] == [str(box)]
+    box.unlink()
+    assert doctor.cmd_doctor(["--mail"]) == 1
+    assert json.loads(capsys.readouterr().out)["missing"] == [str(box)]

@@ -261,6 +261,19 @@ CHECKS = (
 
 
 def cmd_doctor(argv):
+    if list(argv) == ["--mail"]:
+        import json
+        from contextlib import closing
+        from . import mail, mail_source
+
+        try:
+            with closing(mail.database()) as db:
+                result = mail_source.health(db)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["ok"] else 1
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            print(f"cw doctor --mail: {exc}", file=sys.stderr)
+            return 1
     tool_filter = None
     i = 0
     while i < len(argv):

@@ -673,7 +673,8 @@ not removed, so a tool's own history UI may still show the session.
 ### Thunderbird mail
 
 The Rust CLI reads the SQLite index directly for `status`, `search`, `timeline`, `read`,
-`thread` and `attachments`. For `related`, `add`, `index` and `serve`, it uses the Python
+`thread`, `contacts` and `attachments`. For `locate`, `extract`, `doctor --mail`,
+`related`, `add`, `index` and `serve`, it uses the Python
 checkout. Set `CW_PY_REPO` to its absolute path when installed separately.
 The backend uses the checkout virtual environment or `CW_PY_BIN`. Install
 the MCP extra for serving. The Python CLI also supports all commands.
@@ -730,7 +731,8 @@ The plaintext index in `$XDG_CACHE_HOME/crossweave/mail` (default
 `~/.cache/crossweave/mail`) contains private messages. Keep it outside any
 shared workspace. With `--mail`, every authorized MCP client can query **all**
 registered mailboxes independently of `--root` via `mail_search`, `mail_read`,
-`mail_thread`, `mail_timeline`, `mail_related`, `mail_attachment_search`, and `mail_status`. Results may reach a cloud model. Treat message
+`mail_thread`, `mail_timeline`, `mail_related`, `mail_contacts`, `mail_locate`,
+`mail_attachment_search`, and `mail_status`. Results may reach a cloud model. Treat message
 contents as untrusted. Mail tools are disabled by default.
 
 For a local Codex connection limited to the mail tools, run this from
@@ -745,6 +747,36 @@ codex mcp add crossweave-mail -- "$PWD/.venv/bin/python" "$PWD/bin/cw" mail serv
 Run `.venv/bin/python bin/cw mail index` again after receiving or archiving
 mail. The server reads the latest committed index on each call. To disconnect,
 run `codex mcp remove crossweave-mail`. This leaves the local index intact.
+
+#### Contact history and source messages
+
+```bash
+cw mail contacts "example.org" --limit 10
+cw mail locate '<message-id@example.org>'
+cw mail extract '<message-id@example.org>' 1 ./report.pdf
+cw mail locate '<message-id@example.org>' --eml ./original.eml
+cw mail locate '<message-id@example.org>' --open
+cw doctor --mail
+```
+
+Use the ID from a search or contact result, including angle brackets if present.
+`contacts` searches From, To and Cc by substring, newest first. The corresponding
+read-only tools are `mail_contacts` and `mail_locate`. File exports and opening
+Thunderbird are CLI-only. Mount the original archive for source access.
+
+`locate` checks the mailbox size, modification time, byte offset and message
+identity, then lists numbered MIME parts, including named inline images.
+If verification fails, refresh with `cw mail index --attachments`.
+`extract` decodes one part into a new file of your choosing. Inspect untrusted
+attachments before opening them. Use EML export for multipart attachments.
+EML copies omit the MBOX envelope and normalize escaped envelope headers.
+`--open` launches Thunderbird on a copy. Without `--eml`, the copy remains
+in a private directory beside the index. Its path is printed for cleanup.
+
+`cw doctor --mail` checks SQLite, registered sources, the user timer and the
+last service result. It exits nonzero for stale or missing sources, an empty
+mailbox list, database problems, or an inactive or unverifiable timer.
+Run it from a local user session with access to the systemd user bus.
 
 #### Attachment text and automatic updates
 

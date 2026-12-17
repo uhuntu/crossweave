@@ -58,5 +58,8 @@ fn reads_shared_mail_index_without_python() {
     assert_eq!(events[0]["id"], "one");
     assert_eq!(events[1]["in_reply_to"], "one");
     assert_eq!(events[1]["local_time"].as_str().unwrap().len(), 19);
+    let history = run(&["contacts", "ALICE"]);
+    assert_eq!(history[0]["id"], "two");
+    assert_eq!(history[1]["id"], "one");
     fs::remove_dir_all(root).unwrap();
 }
