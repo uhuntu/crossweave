@@ -204,19 +204,45 @@ function Write-Launcher($Name, $Target) {
 $CwTarget = if ($RustExe) { $RustExe } else { Join-Path $ScriptDir "bin\cw" }
 $CxTarget = if ($RustExe) { $RustExe } else { Join-Path $ScriptDir "bin\cx" }
 
-$CwPath = Join-Path $BinDir "cw.cmd"
-if (Test-Path $CwPath) {
-    Write-Warning "$CwPath already exists; leaving it unchanged"
-} else {
-    Write-Launcher "cw" $CwTarget
+# Older installers wrote identical cw/crossweave wrappers (and used bin\cx
+# for the Python cx wrapper). Only replace a short command if it matches
+# that generated format and the previous self-named launcher. A command
+# installed by another tool, a custom wrapper, or a link is left alone.
+function Get-PlainLauncherLines($Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -and -not $item.PSIsContainer -and
+        -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Get-Content -LiteralPath $Path -Encoding oem -ErrorAction SilentlyContinue
+    }
 }
-# cx is the mark's own name (X is cross); same takeover guard as cw
-$CxPath = Join-Path $BinDir "cx.cmd"
-if (Test-Path $CxPath) {
-    Write-Warning "$CxPath already exists; leaving it unchanged"
-} else {
-    Write-Launcher "cx" $CxTarget
+
+$Previous = @(Get-PlainLauncherLines (Join-Path $BinDir "crossweave.cmd"))
+function Install-ShortLauncher($Name, $Target) {
+    $path = Join-Path $BinDir "$Name.cmd"
+    if (-not (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue)) {
+        Write-Launcher $Name $Target
+        return
+    }
+
+    $existing = @(Get-PlainLauncherLines $path)
+    if ($Previous.Count -eq 2 -and $existing.Count -eq 2 -and
+        $Previous[0] -ceq '@echo off' -and $existing[0] -ceq $Previous[0]) {
+        $expected = $Previous[1]
+        if ($expected -match '^"[^"]+"(?: -3)? "[^"]+\\bin\\cw" %\*$') {
+            if ($Name -eq "cx") { $expected = $expected -replace '\\bin\\cw" %\*$', '\bin\cx" %*' }
+        } elseif ($expected -notmatch '^"[^"]+\\(?:crossweave-bin|target\\release)\\cw\.exe" %\*$') {
+            $expected = $null
+        }
+        if ($expected -and $existing[1] -ceq $expected) {
+            Write-Launcher $Name $Target
+            return
+        }
+    }
+    Write-Warning "$path already exists; leaving it unchanged"
 }
+
+Install-ShortLauncher "cw" $CwTarget
+Install-ShortLauncher "cx" $CxTarget
 # crossweave is the self-named command; clisweave/aim/aimux are compatibility
 # aliases from the earlier names. ai-sessions is deliberately NOT installed
 # anymore: an active PyPI package of the same name owns that word, and

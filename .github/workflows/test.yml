@@ -29,23 +29,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[test]"
       - run: pytest tests/ -v
-      - name: smoke the installer one-liner
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          $env:CROSSWEAVE_REPO_DIR = Join-Path $env:RUNNER_TEMP "cw-repo"
-          $env:CROSSWEAVE_BIN_DIR = Join-Path $env:RUNNER_TEMP "cw-bin"
-          # Clone the checkout itself, so the smoke exercises THIS commit end
-          # to end: irm|iex runs the checkout's installer, the installer
-          # clones the checkout, and the launcher runs the clone. This is
-          # the exact path the README promises, and it is where the
-          # execution-policy break lived (a re-invocation through & file.ps1
-          # dies on Restricted -- the factory default).
-          $env:CROSSWEAVE_REPO_URL = "file:///" + ($env:GITHUB_WORKSPACE -replace '\\', '/')
-          iex (Get-Content -Raw ./install.ps1)
-          $v = & (Join-Path $env:CROSSWEAVE_BIN_DIR "cw.cmd") --version
-          Write-Host "launcher reported: $v"
-          if ($v -notmatch '^crossweave \d') { throw "unexpected launcher output: $v" }
       - name: build the xweave forwarding package
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
@@ -61,6 +44,28 @@ jobs:
           assert "Requires-Dist: crossweave>=0.4.2" in meta, meta
           print("wheel METADATA carries the forwarding dependency")
           EOF
+
+  windows-installer:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: x86_64-pc-windows-msvc
+      - name: Build the installer fixture from this commit
+        run: cargo build --manifest-path rust/Cargo.toml --release --locked --target x86_64-pc-windows-msvc
+      - name: Check Windows source, prebuilt, and upgrade installs
+        shell: pwsh
+        run: ./tests/windows-installer-smoke.ps1 -Binary ./rust/target/x86_64-pc-windows-msvc/release/cw.exe
 
   rust-test:
     runs-on: ubuntu-latest
