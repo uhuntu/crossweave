@@ -44,7 +44,8 @@ fetch_prebuilt() {
   base="${base%/}"
   dest_dir="$HOME/.local/share/crossweave-bin"
   dest="$dest_dir/cw$ext"
-  tmp="$(mktemp)"
+  mkdir -p "$dest_dir" || return 1
+  tmp="$(mktemp "$dest_dir/.cw.XXXXXXXX")" || return 1
   if command -v curl >/dev/null 2>&1; then
     fetch() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1"; }
   elif command -v wget >/dev/null 2>&1; then
@@ -68,9 +69,12 @@ fetch_prebuilt() {
     echo "crossweave: checksum mismatch for the downloaded binary; ignoring it." >&2
     rm -f "$tmp"; return 1
   fi
-  mkdir -p "$dest_dir"
-  mv -f "$tmp" "$dest"
-  chmod +x "$dest"
+  # A valid checksum does not guarantee compatibility with the host libc.
+  if ! chmod +x "$tmp" || { [[ "$os" == Linux ]] && ! "$tmp" --version >/dev/null; }; then
+    echo "crossweave: downloaded binary cannot run on this host, skipping it." >&2
+    rm -f "$tmp"; return 1
+  fi
+  mv -f "$tmp" "$dest" || return 1
   printf '%s' "$dest"
 }
 
@@ -93,23 +97,6 @@ else
 fi
 
 mkdir -p "$BIN_DIR"
-
-# On Windows, `ln -sf` needs symlink privilege (Developer Mode) or it silently
-# falls back to *copying* the file -- which breaks the shims, since they
-# locate their package by resolving their own realpath. And the `python3`
-# name on PATH is sometimes a no-op Microsoft Store stub even when a real
-# interpreter is installed as `python`. Detect both and fall back to a tiny
-# launcher that hardcodes a working interpreter and the real script's path,
-# instead of depending on symlink support or the `python3` name resolving.
-PY_LAUNCHER=""
-if ! command -v python3 >/dev/null 2>&1 || ! python3 -c "" >/dev/null 2>&1; then
-  for cand in python python3.12 python3.11 python3.10; do
-    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "" >/dev/null 2>&1; then
-      PY_LAUNCHER="$(command -v "$cand")"
-      break
-    fi
-  done
-fi
 
 # A path like /c/Users/... means something to MSYS's own tools, but native
 # Windows Python sees a leading "/" as "root of the current drive" and
@@ -187,6 +174,30 @@ fi
 # beats requiring Python.
 if [[ -z "$RUST_BIN" && -z "${CROSSWEAVE_NO_RUST:-}" ]]; then
   RUST_BIN="$(fetch_prebuilt || true)"
+fi
+
+# On Windows, `ln -sf` needs symlink privilege (Developer Mode) or it silently
+# falls back to *copying* the file -- which breaks the shims, since they
+# locate their package by resolving their own realpath. And the `python3`
+# name on PATH is sometimes a no-op Microsoft Store stub even when a real
+# interpreter is installed as `python`. Detect both and fall back to a tiny
+# launcher that hardcodes a working interpreter and the real script's path,
+# instead of depending on symlink support or the `python3` name resolving.
+PY_LAUNCHER=""
+usable_python() {
+  "$1" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
+}
+if [[ -z "$RUST_BIN" ]] && ! usable_python python3; then
+  for cand in python python3.14 python3.13 python3.12 python3.11 python3.10 python3.9; do
+    if command -v "$cand" >/dev/null 2>&1 && usable_python "$cand"; then
+      PY_LAUNCHER="$(command -v "$cand")"
+      break
+    fi
+  done
+fi
+if [[ -z "$RUST_BIN" && -z "$PY_LAUNCHER" ]] && ! usable_python python3; then
+  echo "crossweave: source installation requires Python 3.9+ or Cargo." >&2
+  exit 1
 fi
 CW_TARGET="${RUST_BIN:-$SCRIPT_DIR/bin/cw}"
 CX_TARGET="${RUST_BIN:-$SCRIPT_DIR/bin/cx}"

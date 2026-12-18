@@ -18,10 +18,10 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             exe: ".exe"
-          # Oldest runner on purpose: the binary links glibc dynamically, so
-          # building on an old image keeps it running on older distros.
+          # Keep the historical asset name for existing installers and cw update.
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            build_target: x86_64-unknown-linux-musl
             exe: ""
           # Intel runner images (macos-13) are retired and queue forever;
           # cross-compile on Apple Silicon instead. The binary can't be
@@ -34,21 +34,33 @@ jobs:
             target: aarch64-apple-darwin
             exe: ""
     runs-on: ${{ matrix.os }}
+    env:
+      BUILD_TARGET: ${{ matrix.build_target || matrix.target }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install musl compiler for bundled SQLite and zstd
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ env.BUILD_TARGET }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-          key: ${{ matrix.target }}
-      - run: cargo build --manifest-path rust/Cargo.toml --release --locked --target ${{ matrix.target }}
+          key: ${{ env.BUILD_TARGET }}
+      - run: cargo build --manifest-path rust/Cargo.toml --release --locked --target ${{ env.BUILD_TARGET }}
       - name: stage asset and checksum
         shell: bash
         run: |
           mkdir dist
-          src="rust/target/${{ matrix.target }}/release/cw${{ matrix.exe }}"
+          src="rust/target/$BUILD_TARGET/release/cw${{ matrix.exe }}"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            readelf -l -d "$src" > elf-info.txt
+            if grep -Eq 'INTERP|NEEDED' elf-info.txt; then
+              echo "Linux cw must run without a dynamic loader or shared libraries" >&2
+              exit 1
+            fi
+          fi
           dst="dist/cw-${{ matrix.target }}${{ matrix.exe }}"
           cp "$src" "$dst"
           if [[ "${{ matrix.cross }}" != "true" ]]; then "$dst" --version; else file "$dst"; fi
@@ -60,6 +72,9 @@ jobs:
             shasum -a 256 "$f" | awk '{print $1}' > "$f.sha256"
           fi
           cat "$f.sha256"
+      - name: Test Linux installer and update compatibility check
+        if: runner.os == 'Linux'
+        run: bash tests/linux-release-smoke.sh
       - uses: actions/upload-artifact@v4
         with:
           name: cw-${{ matrix.target }}

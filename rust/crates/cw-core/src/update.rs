@@ -783,6 +783,20 @@ fn replace_exe(new: &Path, exe: &Path) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(new, fs::Permissions::from_mode(0o755))
             .map_err(|e| format!("chmod failed: {e}"))?;
+        #[cfg(target_os = "linux")]
+        {
+            let probe = Command::new(new)
+                .arg("--version")
+                .output()
+                .map_err(|e| format!("cannot run downloaded cw, keeping current version: {e}"))?;
+            if !probe.status.success() {
+                return Err(format!(
+                    "downloaded cw failed --version ({}), keeping current version: {}",
+                    probe.status,
+                    String::from_utf8_lossy(&probe.stderr).trim()
+                ));
+            }
+        }
         fs::rename(new, exe).map_err(|e| format!("could not replace {}: {e}", exe.display()))
     }
     #[cfg(not(unix))]
