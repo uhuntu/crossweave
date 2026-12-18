@@ -40,8 +40,8 @@ jobs:
           python - <<'EOF'
           import zipfile, glob
           wheel = glob.glob("packaging/xweave/dist/*.whl")[0]
-          meta = zipfile.ZipFile(wheel).read("xweave-0.4.2.dist-info/METADATA").decode()
-          assert "Requires-Dist: crossweave>=0.4.2" in meta, meta
+          meta = zipfile.ZipFile(wheel).read("xweave-0.4.3.dist-info/METADATA").decode()
+          assert "Requires-Dist: crossweave>=0.4.3" in meta, meta
           print("wheel METADATA carries the forwarding dependency")
           EOF
 

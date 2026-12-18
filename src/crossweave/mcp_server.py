@@ -173,7 +173,7 @@ def create_mcp_app(
         name="crossweave-mcp",
         title=server_title,
         instructions=server_instructions,
-        version="0.4.2",
+        version="0.4.3",
         auth_server_provider=provider,
         auth=auth_settings,
     )
