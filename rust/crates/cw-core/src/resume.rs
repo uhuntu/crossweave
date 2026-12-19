@@ -13,7 +13,7 @@ use crate::common::{now_epoch_secs, same_path, StorePaths, TOOLS};
 use crate::machines::resume_remote;
 use crate::stores::{agy, codex, kimi, resolve_tool, session_cwd, session_handoff_details, zcode as zcode_store};
 use crate::zcode::{
-    which_on_path, zcode_cli_on_path, zcode_remember_tui_missing, zcode_stderr_says_no_tui,
+    zcode_cli_on_path, zcode_remember_tui_missing, zcode_stderr_says_no_tui,
     zcode_tui_known_missing, zcode_workspace_link,
 };
 
@@ -31,18 +31,10 @@ fn kimi_resume_hint_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"To resume this session:\s*kimi\s+-(?:r|S)\s+(\S+)").unwrap())
 }
 
+/// A Command for `argv`; on Windows npm `.cmd` shims run their target directly, so the
+/// arguments are not re-parsed by cmd.exe (see `common::spawnable`).
 fn spawnable_command(argv: &[String]) -> Command {
-    if cfg!(windows) {
-        if let Some(found) = argv.first().and_then(|p| which_on_path(p)) {
-            let low = found.to_string_lossy().to_ascii_lowercase();
-            if low.ends_with(".cmd") || low.ends_with(".bat") {
-                let comspec = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
-                let mut cmd = Command::new(comspec);
-                cmd.arg("/c").args(argv);
-                return cmd;
-            }
-        }
-    }
+    let argv = crate::common::spawnable(argv);
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]);
     cmd

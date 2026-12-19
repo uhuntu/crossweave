@@ -569,9 +569,10 @@ pub fn install_shortcut(home: &Path, autostart: bool, extra_home: Option<&str>) 
         fs::write(&icon_path, web::ICON_SVG).map_err(|e| e.to_string())?;
         let _ = extra_home;
 
-        let mut installed = vec![start_menu.clone()];
+        // Every link that is created is reported, so --autostart lists the Startup link too.
+        let installed = if autostart { vec![start_menu, startup] } else { vec![start_menu] };
         let target = cw_exec_prefix(home).into_iter().next().unwrap_or_else(|| "cw.exe".to_string());
-        for link in if autostart { vec![start_menu, startup] } else { vec![start_menu] } {
+        for link in &installed {
             if let Some(parent) = link.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
@@ -584,7 +585,7 @@ pub fn install_shortcut(home: &Path, autostart: bool, extra_home: Option<&str>) 
                       $sc.Save()";
             let status = Command::new("powershell.exe")
                 .args(["-NoProfile", "-NonInteractive", "-Command", ps])
-                .env("CW_LNK_PATH", &link)
+                .env("CW_LNK_PATH", link)
                 .env("CW_LNK_TARGET", &target)
                 .env("CW_LNK_ICON", &icon_path)
                 .stdin(Stdio::null())

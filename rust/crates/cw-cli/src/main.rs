@@ -333,7 +333,9 @@ fn exec_or_die(cmd: &[String]) -> ExitCode {
     }
     #[cfg(not(unix))]
     {
-        match Command::new(&cmd[0]).args(&cmd[1..]).status() {
+        // npm-installed tools (pi, opencode, ...) are .cmd shims on Windows.
+        let argv = cw_core::common::spawnable(cmd);
+        match Command::new(&argv[0]).args(&argv[1..]).status() {
             Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 eprintln!("cw: '{}' not found on PATH", cmd[0]);

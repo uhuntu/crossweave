@@ -134,6 +134,7 @@ fn private_dir(parent: &Path) -> Result<PathBuf, String> {
             n /= alphabet.len() as u128;
         }
         let dir = parent.join(name);
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

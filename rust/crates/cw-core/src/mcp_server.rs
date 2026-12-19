@@ -1330,3 +1330,65 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
     let _ = Path::new(".");
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn state(allow_write: bool) -> Arc<McpState> {
+        let root = std::env::temp_dir().join(format!("cw_mcp_title_{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let cfg = McpConfig {
+            root_dir: root.clone(),
+            host: "127.0.0.1".to_string(),
+            port: 0,
+            public_url: String::new(),
+            password: None,
+            static_bearer: None,
+            enable_auth: false,
+            enable_sessions: false,
+            allow_write,
+            allow_exec: false,
+            exec_allow: Vec::new(),
+            allow_agent: false,
+            agent_allow: Vec::new(),
+            state_path: None,
+            enable_mail: false,
+        };
+        build_state(StorePaths::for_home(&root), &cfg).unwrap()
+    }
+
+    fn call(state: &McpState, method: &str) -> Value {
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": {}});
+        handle_jsonrpc(&msg, state).unwrap()["result"].clone()
+    }
+
+    #[test]
+    fn read_only_server_title_tools_and_annotations() {
+        // Python: test_mcp_tool_annotations_and_server_title.
+        for allow_write in [false, true] {
+            let st = state(allow_write);
+            let title = &call(&st, "initialize")["serverInfo"]["title"];
+            let want = if allow_write {
+                "Crossweave Workspace MCP"
+            } else {
+                "Crossweave Read-Only MCP"
+            };
+            assert_eq!(title, want);
+            let tools = call(&st, "tools/list")["tools"].as_array().unwrap().clone();
+            let edit = tools.iter().find(|t| t["name"] == "edit_file");
+            assert_eq!(edit.is_some(), allow_write);
+            for tool in &tools {
+                let name = tool["name"].as_str().unwrap();
+                let writes = matches!(name, "edit_file" | "write_file" | "git_commit" | "git_push");
+                let want = if writes {
+                    write_annotations()
+                } else {
+                    read_only_annotations()
+                };
+                assert_eq!(tool["annotations"], want, "{name}");
+            }
+        }
+    }
+}

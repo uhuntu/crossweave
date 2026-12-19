@@ -1583,6 +1583,8 @@ fn handle_chat(mut req: Request, state: &Arc<WebState>) {
         }
     };
 
+    // On Windows an npm-installed CLI is a .cmd shim that Command cannot start by name.
+    let argv = crate::common::spawnable(&argv);
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..])
         .current_dir(&cwd)
@@ -2015,6 +2017,56 @@ mod tests {
     fn strip_cli_diagnostics_removes_claude_noise() {
         let raw = "[claude-code:unrecognized_model]{\"model\":\"glm-5.3\"}\n真实回复内容\n";
         assert_eq!(strip_cli_diagnostics(raw), "真实回复内容\n");
+    }
+
+    #[test]
+    fn second_server_on_a_busy_port_fails() {
+        // Python fix 67763b7: on Windows SO_REUSEADDR let a second server share the port,
+        // so `cw web` never fell back to a free one. Rust's std never sets SO_REUSEADDR on
+        // Windows, so the bind fails on every OS.
+        let tmp = env::temp_dir().join(format!("cw_web_busy_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let mut first = start_web_server(StorePaths::for_home(&tmp), 0, String::new()).unwrap();
+        let second = start_web_server(StorePaths::for_home(&tmp), first.port, String::new());
+        assert!(second.is_err(), "a second server bound busy port {}", first.port);
+        first.shutdown();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn install_desktop_writes_entry_icon_and_env_then_uninstalls() {
+        let home = env::temp_dir().join(format!("cw_web_desktop_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        let (desktop, icon) = install_desktop(&home, Some("/mnt/win")).unwrap();
+        let text = fs::read_to_string(&desktop).unwrap();
+        let exec = text.lines().find(|l| l.starts_with("Exec=")).unwrap();
+        assert!(exec.ends_with(" gui --home /mnt/win"), "{exec}");
+        assert!(text.contains("Name=CrossWeave\n"));
+        assert!(text.contains("Terminal=false\n"));
+        assert!(text.contains("StartupWMClass=crossweave\n"));
+        assert!(text.contains(&format!("Icon={}\n", icon.display())));
+        assert!(fs::read_to_string(&icon).unwrap().contains("<svg"));
+        assert!(gui_env_file(&home).is_file());
+
+        let removed = uninstall_desktop(&home);
+        assert_eq!(removed, vec![desktop.clone(), icon.clone()]);
+        assert!(!desktop.exists() && !icon.exists());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    #[test]
+    fn install_desktop_is_linux_only() {
+        let home = env::temp_dir().join(format!("cw_web_desktop_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        assert!(install_desktop(&home, None).is_err());
+        assert!(!desktop_file(&home).exists());
+        assert!(uninstall_desktop(&home).is_empty());
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]
