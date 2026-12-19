@@ -49,7 +49,7 @@ pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|a
        cw web [--port 8765] [--no-open]   # local browser workspace
        cw tray [--port 8765] [--open]     # system tray host for the local workspace
        cw mail add|index|search|read|thread|status|serve|attachments|timeline|related|contacts|locate|extract  # local Thunderbird index
-       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write] [--mail]  # MCP server (crossweave[mcp])
+       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write] [--mail]  # MCP server
        cw mcp [service] install|status|start|stop|restart|logs|uninstall # manage cw mcp as a user service
        cw <N> <claude|codex|kimi|step|pi|opencode|zcode|agy|kiro|mcode> [native-options]
        cw <N> delete [-y]      # remove session files, keeping a backup

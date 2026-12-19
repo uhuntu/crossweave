@@ -2089,7 +2089,7 @@ mod tests {
         assert_eq!(http_raw(port, "GET", "/app.js", &[], None).0, 200);
         assert_eq!(http_raw(port, "GET", "/style.css", &[], None).0, 200);
         assert_eq!(http_raw(port, "GET", "/favicon.svg", &[], None).0, 200);
-        assert_eq!(http_raw(port, "GET", "/../../pyproject.toml", &[], None).0, 404);
+        assert_eq!(http_raw(port, "GET", "/../../install.sh", &[], None).0, 404);
 
         // Host rebinding blocked
         assert_eq!(

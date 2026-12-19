@@ -165,10 +165,6 @@ fn main() -> ExitCode {
         }
     }
 
-    if cli::SUBCOMMANDS.contains(&first.as_str()) {
-        return delegate_to_python(argv);
-    }
-
     if !cli::is_tool(first) && contains_id_char(first) {
         let hits = resolve_any_id(&paths, first);
         if hits.len() == 1 {
@@ -358,87 +354,4 @@ fn exec_or_die(cmd: &[String]) -> ExitCode {
             }
         }
     }
-}
-
-fn find_python_repo() -> Option<PathBuf> {
-    if let Ok(explicit) = env::var("CW_PY_REPO") {
-        let p = PathBuf::from(explicit);
-        if p.join("src").join("crossweave").is_dir() {
-            return Some(p);
-        }
-    }
-
-    if let Ok(exe) = env::current_exe() {
-        let resolved = exe.canonicalize().unwrap_or(exe);
-        for ancestor in resolved.ancestors() {
-            if ancestor.join("src").join("crossweave").is_dir() {
-                return Some(ancestor.to_path_buf());
-            }
-        }
-    }
-
-    if let Ok(cwd) = env::current_dir() {
-        for ancestor in cwd.ancestors() {
-            if ancestor.join("src").join("crossweave").is_dir() {
-                return Some(ancestor.to_path_buf());
-            }
-        }
-    }
-
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
-        let shared = home.join(".local").join("share").join("crossweave");
-        if shared.join("src").join("crossweave").is_dir() {
-            return Some(shared);
-        }
-    }
-
-    None
-}
-
-fn python_bin() -> String {
-    env::var("CW_PY_BIN").unwrap_or_else(|_| {
-        if cfg!(windows) {
-            "python".to_string()
-        } else {
-            "python3".to_string()
-        }
-    })
-}
-
-fn configure_pythonpath() {
-    if let Some(repo) = find_python_repo() {
-        let src = repo.join("src");
-        if src.is_dir() {
-            let existing = env::var_os("PYTHONPATH");
-            let mut paths = vec![src];
-            if let Some(ex) = existing {
-                paths.extend(env::split_paths(&ex));
-            }
-            if let Ok(joined) = env::join_paths(paths) {
-                env::set_var("PYTHONPATH", joined);
-            }
-        }
-    }
-}
-
-fn delegate_to_python(argv: &[String]) -> ExitCode {
-    let py = python_bin();
-
-    if let Some(repo) = find_python_repo() {
-        let shim = repo.join("bin").join("cw");
-        if shim.is_file() {
-            let mut cmd = vec![py, shim.to_string_lossy().into_owned()];
-            cmd.extend(argv.iter().cloned());
-            return exec_or_die(&cmd);
-        }
-        configure_pythonpath();
-    }
-
-    let mut cmd = vec![
-        py,
-        "-c".to_string(),
-        "from crossweave.cli import main; main()".to_string(),
-    ];
-    cmd.extend(argv.iter().cloned());
-    exec_or_die(&cmd)
 }
