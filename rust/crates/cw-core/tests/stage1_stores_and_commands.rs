@@ -58,7 +58,9 @@ fn write_lines(path: &Path, lines: &[serde_json::Value]) {
 fn seed_all_nine_stores(home: &Path, workdir: &Path, extra_home: &Path) -> f64 {
     let base_ts = 1_770_000_000.0;
     let wd = workdir.to_string_lossy().into_owned();
-    let wd_slug = wd.replace('/', "-");
+    // Both CLIs name the project folder by turning the path's separators (and,
+    // on Windows, the drive colon) into '-'; a raw `C:\...` would nest folders.
+    let wd_slug = wd.replace(['/', '\\', ':'], "-");
 
     // 1. claude: parent + /clear child + custom-title + handoff + empty session
     let claude_proj = home.join(".claude").join("projects").join(&wd_slug);
