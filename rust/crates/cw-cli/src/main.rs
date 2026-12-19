@@ -100,7 +100,9 @@ fn main() -> ExitCode {
         "show" => return ExitCode::from(cmd_show(&paths, rest) as u8),
         "export" => return ExitCode::from(cmd_export(&paths, rest) as u8),
         "stats" => return ExitCode::from(cmd_stats(&paths, rest) as u8),
-        "doctor" if rest == ["--mail"] => return mail_backend(argv),
+        "doctor" if rest == ["--mail"] => {
+            return ExitCode::from(cw_core::mail_source::cmd_doctor_mail())
+        }
         "doctor" => return ExitCode::from(cmd_doctor(&paths, rest) as u8),
         "delete" => return ExitCode::from(cmd_delete(&paths, rest) as u8),
         "rename" => return ExitCode::from(cmd_rename(&paths, rest) as u8),
@@ -119,17 +121,7 @@ fn main() -> ExitCode {
             return ExitCode::from(cmd_web(&paths, &gargs) as u8);
         }
         "tray" => return ExitCode::from(cmd_tray(&paths, rest) as u8),
-        "mail"
-            if matches!(
-                rest.first().map(String::as_str),
-                Some("index" | "add" | "serve" | "related" | "locate" | "extract")
-            ) =>
-        {
-            return mail_backend(argv)
-        }
         "mail" => return ExitCode::from(cw_core::mail::cmd(rest)),
-        // The mail tools exist only in the Python MCP server.
-        "mcp" if rest.iter().any(|a| a == "--mail") => return mail_backend(argv),
         "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
@@ -435,47 +427,5 @@ fn delegate_to_python(argv: &[String]) -> ExitCode {
         "from crossweave.cli import main; main()".to_string(),
     ];
     cmd.extend(argv.iter().cloned());
-    exec_or_die(&cmd)
-}
-
-fn mail_backend(argv: &[String]) -> ExitCode {
-    let home = cw_core::common::resolve_home_dir();
-    let repo = env::var_os("CW_PY_REPO")
-        .map(PathBuf::from)
-        .or_else(|| {
-            env::current_exe()
-                .ok()?
-                .ancestors()
-                .find(|p| p.join("src/crossweave/mail.py").is_file())
-                .map(Path::to_path_buf)
-        })
-        .or_else(|| {
-            [
-                home.join(".local/share/crossweave-mail"),
-                home.join(".local/share/crossweave"),
-            ]
-            .into_iter()
-            .find(|p| p.join("src/crossweave/mail.py").is_file())
-        });
-    let Some(repo) = repo else {
-        eprintln!("Set CW_PY_REPO to a Crossweave checkout with Thunderbird support.");
-        return ExitCode::FAILURE;
-    };
-    let py = repo.join(if cfg!(windows) {
-        ".venv/Scripts/python.exe"
-    } else {
-        ".venv/bin/python"
-    });
-    let mut cmd = vec![
-        env::var("CW_PY_BIN").unwrap_or_else(|_| {
-            if py.is_file() {
-                py.to_string_lossy().into_owned()
-            } else {
-                python_bin()
-            }
-        }),
-        repo.join("bin/cw").to_string_lossy().into_owned(),
-    ];
-    cmd.extend_from_slice(argv);
     exec_or_die(&cmd)
 }

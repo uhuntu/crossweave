@@ -33,6 +33,8 @@ pub struct McpConfig {
     pub allow_agent: bool,
     pub agent_allow: Vec<String>,
     pub state_path: Option<PathBuf>,
+    /// Expose the read-only mail tools, which read the whole local mail index.
+    pub enable_mail: bool,
 }
 
 pub struct McpState {
@@ -45,6 +47,7 @@ pub struct McpState {
     pub allow_write: bool,
     pub allow_exec: bool,
     pub allow_agent: bool,
+    pub enable_mail: bool,
     pub jobs: JobManager,
     pub provider: Mutex<Option<PasswordOAuthProvider>>,
 }
@@ -214,6 +217,7 @@ pub fn build_state(paths: StorePaths, cfg: &McpConfig) -> Result<Arc<McpState>, 
         allow_write: cfg.allow_write,
         allow_exec: cfg.allow_exec,
         allow_agent: cfg.allow_agent,
+        enable_mail: cfg.enable_mail,
         jobs,
         provider: Mutex::new(provider),
     }))
@@ -879,6 +883,10 @@ fn build_tool_list(state: &McpState) -> Vec<Value> {
         }));
     }
 
+    if state.enable_mail {
+        tools.extend(crate::mail_mcp::tools());
+    }
+
     tools
 }
 
@@ -1080,6 +1088,9 @@ fn call_tool(name: &str, args: &Value, state: &McpState) -> Result<String, Strin
             state.jobs.job_cancel(job_id)
         }
         "job_list" if state.allow_exec || state.allow_agent => state.jobs.job_list(),
+        _ if state.enable_mail && name.starts_with("mail_") => {
+            crate::mail_mcp::call(name, args).unwrap_or_else(|| Err(format!("Unknown tool: {name}")))
+        }
         _ => Err(format!("Unknown tool: {name}")),
     }
 }
@@ -1094,7 +1105,7 @@ fn print_help() {
     println!(
         "usage: cw mcp [-h] [--root ROOT] [--host HOST] [--port PORT] [--public-url URL]
               [--password PASSWORD] [--bearer BEARER] [--no-auth] [--no-sessions]
-              [--allow-write] [--allow-exec] [--exec-allow CSV]
+              [--mail] [--allow-write] [--allow-exec] [--exec-allow CSV]
               [--allow-agent] [--agent-allow CSV]
 
 Serve read-only workspace files and crossweave session history over MCP.
@@ -1109,6 +1120,7 @@ options:
   --bearer BEARER       Optional static Bearer token for local/CLI testing
   --no-auth             Disable OAuth (ONLY for local trusted testing)
   --no-sessions         Disable crossweave session history tools (expose only --root files)
+  --mail                Expose the entire local mail index outside --root
   --allow-write         Enable controlled write_file, edit_file, git_commit, git_push tools inside --root (default: disabled)
   --allow-exec          Enable allowlisted exec_start and job_* tools inside --root (default: disabled)
   --exec-allow CSV      Comma-separated allowed programs for exec_start (default: cargo,pytest,ruff,git,uv,npm)
@@ -1141,6 +1153,7 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
     let mut bearer = env::var("CW_MCP_BEARER").unwrap_or_default();
     let mut no_auth = env_flag("CW_MCP_NO_AUTH");
     let mut no_sessions = env_flag("CW_MCP_NO_SESSIONS");
+    let mut enable_mail = false;
     let mut allow_write = env_flag("CW_MCP_ALLOW_WRITE");
     let mut allow_exec = env_flag("CW_MCP_ALLOW_EXEC");
     let mut exec_allow_raw = env::var("CW_MCP_EXEC_ALLOW").unwrap_or_default();
@@ -1161,6 +1174,7 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
             }
             "--no-auth" => no_auth = true,
             "--no-sessions" => no_sessions = true,
+            "--mail" => enable_mail = true,
             "--allow-write" => allow_write = true,
             "--allow-exec" => allow_exec = true,
             "--allow-agent" => allow_agent = true,
@@ -1245,6 +1259,7 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
         allow_agent,
         agent_allow: mcp_jobs::parse_csv_list(&agent_allow_raw),
         state_path: Some(default_oauth_state_path()),
+        enable_mail,
     };
 
     let state = match build_state(paths.clone(), &cfg) {

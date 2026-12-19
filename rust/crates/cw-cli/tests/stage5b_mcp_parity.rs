@@ -187,6 +187,7 @@ fn mcp_end_to_end_oauth_pkce_and_jsonrpc() {
         allow_agent: false,
         agent_allow: Vec::new(),
         state_path: Some(tmp.join("state.json")),
+        enable_mail: false,
     };
     let mut srv = spawn_server(empty_paths(&tmp), &cfg).unwrap();
     let addr = srv.addr.clone();
@@ -519,6 +520,7 @@ fn mcp_write_exec_and_agent_jobs_end_to_end() {
         allow_agent: true,
         agent_allow: vec!["claude".to_string(), "agy".to_string()],
         state_path: None,
+        enable_mail: false,
     };
     let mut srv = spawn_server(empty_paths(&tmp), &cfg).unwrap();
     let addr = srv.addr.clone();
