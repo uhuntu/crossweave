@@ -21,7 +21,13 @@ classifiers = [
 [project.optional-dependencies]
 test = ["pytest"]
 tray = ["pystray>=0.19", "Pillow>=9.0"]
-mcp = ["mcp>=2.0", "uvicorn", "starlette"]
+# The MCP SDK needs Python >= 3.10; the core package still supports 3.9, so
+# the extra resolves to nothing there and `cw mcp` explains why.
+mcp = [
+    "mcp>=2.0; python_version >= '3.10'",
+    "uvicorn; python_version >= '3.10'",
+    "starlette; python_version >= '3.10'",
+]
 
 [project.urls]
 Homepage = "https://github.com/uhuntu/crossweave"

@@ -367,6 +367,10 @@ def cmd_mcp(argv: list[str]) -> int:
         import mcp  # noqa: F401
         import starlette  # noqa: F401
     except ImportError as exc:
+        if sys.version_info < (3, 10):
+            print("cw mcp: requires Python 3.10 or newer (the MCP SDK does not support "
+                  f"{sys.version_info.major}.{sys.version_info.minor}).", file=sys.stderr)
+            return 1
         print(
             f"cw mcp: missing optional dependency ({exc.name}).\n"
             "Install with: pip install 'crossweave[mcp]'  (or: pip install mcp uvicorn starlette)",
