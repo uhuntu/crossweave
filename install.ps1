@@ -1,32 +1,41 @@
 <#
 .SYNOPSIS
-Installs Crossweave's commands (cw, cx, plus compatibility aliases) as native
-.cmd launchers on PATH -- no Git Bash/WSL/Cygwin required.
+Installs crossweave's native cw.exe and .cmd launchers on PATH for its
+commands: cw, cx and crossweave, plus the legacy names clisweave, aim, aimux,
+ai and ai-sessions (which acts like `cw sessions`). No Git Bash/WSL/Cygwin
+required.
 
-Run after cloning:
-  .\install.ps1
-
-Or as a one-liner, which clones the repo first:
+One-liner (prebuilt binary for x64 and ARM64; clones and builds with cargo
+only when no prebuilt binary can be downloaded):
   irm https://raw.githubusercontent.com/uhuntu/crossweave/master/install.ps1 | iex
+
+From a clone (builds with cargo; without cargo it downloads the prebuilt
+binary instead):
+  .\install.ps1
 #>
 
 $ErrorActionPreference = "Stop"
-# PS 7.3+ otherwise turns any stderr output from the python/git probes below
+# PS 7.3+ otherwise turns any stderr output from the git/cargo calls below
 # into a terminating error even on exit code 0; harmless to set on older
 # versions, where this preference variable doesn't exist yet.
 $PSNativeCommandUseErrorActionPreference = $false
 
 $RepoUrl = if ($env:CROSSWEAVE_REPO_URL) { $env:CROSSWEAVE_REPO_URL } else { "https://github.com/uhuntu/crossweave.git" }
+$ReleasesUrl = "https://github.com/uhuntu/crossweave/releases"
 # Prebuilt binaries come from GitHub Releases (see .github/workflows/release.yml).
 # CROSSWEAVE_RELEASE_BASE overrides the download base URL (mirror or test
 # server); CROSSWEAVE_NO_PREBUILT=1 skips this path entirely.
 function Get-PrebuiltExe {
     if ($env:CROSSWEAVE_NO_PREBUILT) { return $null }
     $arch = $env:PROCESSOR_ARCHITECTURE
-    # ARM64 Windows runs x64 binaries under emulation.
-    if ($arch -ne "AMD64" -and $arch -ne "ARM64") { return $null }
-    $base = if ($env:CROSSWEAVE_RELEASE_BASE) { $env:CROSSWEAVE_RELEASE_BASE.TrimEnd('/') } else { "https://github.com/uhuntu/crossweave/releases/latest/download" }
-    $asset = "cw-x86_64-pc-windows-msvc.exe"
+    # ARM64 gets its native build; releases before 0.5.0 only had x64, which
+    # ARM64 Windows runs under emulation, so that is the fallback.
+    $assets = @(switch ($arch) {
+        "AMD64" { "cw-x86_64-pc-windows-msvc.exe" }
+        "ARM64" { "cw-aarch64-pc-windows-msvc.exe", "cw-x86_64-pc-windows-msvc.exe" }
+    })
+    if ($assets.Count -eq 0) { return $null }
+    $base = if ($env:CROSSWEAVE_RELEASE_BASE) { $env:CROSSWEAVE_RELEASE_BASE.TrimEnd('/') } else { "$ReleasesUrl/latest/download" }
     $destDir = Join-Path $HOME ".local\share\crossweave-bin"
     $dest = Join-Path $destDir "cw.exe"
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("cw-" + [Guid]::NewGuid().ToString("N") + ".exe")
@@ -36,21 +45,24 @@ function Get-PrebuiltExe {
         try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
         Write-Host "Downloading prebuilt cw binary..."
         $expected = $null
-        for ($i = 1; $i -le 3; $i++) {
-            try {
-                $raw = (Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset.sha256").Content
-                # served as application/octet-stream, so Content is byte[] rather than string
-                if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
-                $expected = ([string]$raw).Trim().Split()[0].ToLower()
-                Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $tmp
-                break
-            } catch {
-                $expected = $null
-                if ($i -lt 3) { Start-Sleep -Seconds (2 * $i) }  # connections to GitHub get reset now and then
+        foreach ($asset in $assets) {
+            for ($i = 1; $i -le 3; $i++) {
+                try {
+                    $raw = (Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset.sha256").Content
+                    # served as application/octet-stream, so Content is byte[] rather than string
+                    if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
+                    $expected = ([string]$raw).Trim().Split()[0].ToLower()
+                    Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $tmp
+                    break
+                } catch {
+                    $expected = $null
+                    if ($i -lt 3) { Start-Sleep -Seconds (2 * $i) }  # connections to GitHub get reset now and then
+                }
             }
+            if ($expected -and (Test-Path $tmp)) { break }
         }
         if (-not $expected -or -not (Test-Path $tmp)) {
-            Write-Warning "crossweave: could not download a prebuilt binary; falling back to building from source."
+            Write-Warning "crossweave: could not download a prebuilt binary."
             return $null
         }
         $actual = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLower()
@@ -69,6 +81,17 @@ function Get-PrebuiltExe {
         Remove-Item -Force -ErrorAction SilentlyContinue $tmp
     }
 }
+
+function Get-Cargo {
+    $cargo = Get-Command cargo -ErrorAction SilentlyContinue
+    if ($cargo) { return $cargo.Source }
+    $userCargo = Join-Path $HOME ".cargo\bin\cargo.exe"
+    if (Test-Path $userCargo) { return $userCargo }
+    return $null
+}
+
+$NoInstall = "crossweave: could not install cw: no prebuilt binary could be downloaded and cargo is not installed to build it. Install Rust from https://rustup.rs and run .\install.ps1 in a clone of $RepoUrl, or download cw.exe from $ReleasesUrl."
+
 $BinDir = if ($env:CROSSWEAVE_BIN_DIR) { $env:CROSSWEAVE_BIN_DIR } elseif ($env:CLISWEAVE_BIN_DIR) { $env:CLISWEAVE_BIN_DIR } elseif ($env:AIMUX_BIN_DIR) { $env:AIMUX_BIN_DIR } else { Join-Path $HOME ".local\bin" }
 
 # When run via `irm | iex` there's no script file on disk, so $PSCommandPath
@@ -91,123 +114,78 @@ $BinDir = if ($env:CROSSWEAVE_BIN_DIR) { $env:CROSSWEAVE_BIN_DIR } elseif ($env:
 # up on exit, so a throw cannot leave it behind and a second run in the
 # same window re-derives it -- otherwise the leftover var would silently
 # skip the pull and relink stale code.
-if ($PSCommandPath -and (Test-Path (Join-Path (Split-Path $PSCommandPath -Parent) "bin\cw"))) {
+$ScriptDir = $null
+$RustExe = $null
+if ($PSCommandPath -and (Test-Path (Join-Path (Split-Path $PSCommandPath -Parent) "rust\Cargo.toml"))) {
     $ScriptDir = Split-Path $PSCommandPath -Parent
-} elseif ($env:CROSSWEAVE_INSTALL_FROM -and (Test-Path (Join-Path $env:CROSSWEAVE_INSTALL_FROM "bin\cw"))) {
+} elseif ($env:CROSSWEAVE_INSTALL_FROM -and (Test-Path (Join-Path $env:CROSSWEAVE_INSTALL_FROM "rust\Cargo.toml"))) {
     $ScriptDir = $env:CROSSWEAVE_INSTALL_FROM
     Remove-Item Env:\CROSSWEAVE_INSTALL_FROM -ErrorAction SilentlyContinue
 } else {
-    # No clone yet. Prefer a prebuilt release binary: it needs no git, no
-    # Python and no Rust toolchain. Only when it cannot be fetched do we fall
-    # back to cloning (and then to cargo or Python).
-    $Prebuilt = Get-PrebuiltExe
-    if ($Prebuilt) {
-        $ScriptDir = $null
-    } else {
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        throw "crossweave: could not download a prebuilt binary and git is not installed to fetch the repo. Install Git for Windows and re-run."
-    }
-    $RepoDir = if ($env:CROSSWEAVE_REPO_DIR) { $env:CROSSWEAVE_REPO_DIR } elseif ($env:CLISWEAVE_REPO_DIR) { $env:CLISWEAVE_REPO_DIR } elseif ($env:AIMUX_REPO_DIR) { $env:AIMUX_REPO_DIR } else { Join-Path $HOME ".local\share\crossweave" }
-    if (Test-Path (Join-Path $RepoDir ".git")) {
-        git -C $RepoDir pull --ff-only
-        if ($LASTEXITCODE -ne 0) {
-            # install.sh aborts here under set -e; silently installing
-            # whatever the clone already had is the one outcome worse than
-            # stopping, since the whole point of re-running is the update.
-            throw "crossweave: could not fast-forward the clone at $RepoDir. Resolve the git error above (or point CROSSWEAVE_REPO_DIR somewhere fresh) and re-run."
+    # No clone yet. Prefer a prebuilt release binary: it needs no git and no
+    # Rust toolchain. Only when it cannot be fetched do we clone and build.
+    $RustExe = Get-PrebuiltExe
+    if (-not $RustExe) {
+        if (-not (Get-Cargo)) { throw $NoInstall }
+        if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+            throw "crossweave: could not download a prebuilt binary and git is not installed to fetch the repo. Install Git for Windows and re-run."
         }
-    } else {
-        git clone --depth 1 $RepoUrl $RepoDir
+        $RepoDir = if ($env:CROSSWEAVE_REPO_DIR) { $env:CROSSWEAVE_REPO_DIR } elseif ($env:CLISWEAVE_REPO_DIR) { $env:CLISWEAVE_REPO_DIR } elseif ($env:AIMUX_REPO_DIR) { $env:AIMUX_REPO_DIR } else { Join-Path $HOME ".local\share\crossweave" }
+        if (Test-Path (Join-Path $RepoDir ".git")) {
+            git -C $RepoDir pull --ff-only
+            if ($LASTEXITCODE -ne 0) {
+                # install.sh aborts here under set -e; silently installing
+                # whatever the clone already had is the one outcome worse than
+                # stopping, since the whole point of re-running is the update.
+                throw "crossweave: could not fast-forward the clone at $RepoDir. Resolve the git error above (or point CROSSWEAVE_REPO_DIR somewhere fresh) and re-run."
+            }
+        } else {
+            git clone --depth 1 $RepoUrl $RepoDir
+            if ($LASTEXITCODE -ne 0) { throw "crossweave: git clone of $RepoUrl failed." }
+        }
+        $env:CROSSWEAVE_INSTALL_FROM = $RepoDir
+        Invoke-Expression (Get-Content -Raw (Join-Path $RepoDir "install.ps1"))
+        return
     }
-    $env:CROSSWEAVE_INSTALL_FROM = $RepoDir
-    Invoke-Expression (Get-Content -Raw (Join-Path $RepoDir "install.ps1"))
-    return
+}
+
+if ($ScriptDir) {
+    # Running from a clone: build it.
+    $Cargo = Get-Cargo
+    if ($Cargo) {
+        Write-Host "Building cw (release)..."
+        & $Cargo build --manifest-path (Join-Path $ScriptDir "rust\Cargo.toml") --release --locked
+        if ($LASTEXITCODE -ne 0) { throw "crossweave: cargo build failed." }
+        $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $ScriptDir "rust\target" }
+        $RustExe = Join-Path $TargetDir "release\cw.exe"
+        if (-not (Test-Path $RustExe)) { throw "crossweave: cargo built no cw.exe in $TargetDir\release" }
+    } else {
+        Write-Warning "crossweave: cargo not found; downloading the prebuilt cw binary instead."
+        $RustExe = Get-PrebuiltExe
+        if (-not $RustExe) { throw $NoInstall }
     }
 }
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
-# Windows ships `python.exe`/`py.exe`, not `python3.exe` -- and the Microsoft
-# Store's `python3` PATH alias is a no-op stub that exits without doing
-# anything even when a real interpreter is installed under a different name.
-# Probe by actually running each candidate rather than trusting PATH presence.
-function Get-WorkingPython {
-    foreach ($cmd in @("python", "python3")) {
-        $exe = Get-Command $cmd -ErrorAction SilentlyContinue
-        if ($exe) {
-            & $exe.Source -c "pass" 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) { return @{ Path = $exe.Source; Args = @() } }
-        }
+# A .cmd launcher runs natively from both cmd.exe and PowerShell (PATHEXT
+# covers .cmd) and always starts the current cw.exe, so `cw update` (or a
+# rebuild in the clone) is picked up without reinstalling. ai-sessions acts
+# like `cw sessions`; its launcher names the command in CW_PROG, which cw
+# reads in place of argv[0].
+function Get-LauncherLines($Name, $Target) {
+    if ($Name -eq "ai-sessions") {
+        return @("@echo off", "setlocal", "set `"CW_PROG=$Name`"", "`"$Target`" %*")
     }
-    $py = Get-Command py -ErrorAction SilentlyContinue
-    if ($py) {
-        & $py.Source -3 -c "pass" 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { return @{ Path = $py.Source; Args = @("-3") } }
-    }
-    return $null
+    return @("@echo off", "`"$Target`" %*")
 }
 
-$RustExe = $null
-if ($Prebuilt) { $RustExe = $Prebuilt }
-$RustManifest = if ($ScriptDir) { Join-Path $ScriptDir "rust\Cargo.toml" } else { $null }
-if (-not $RustExe -and -not $env:CROSSWEAVE_NO_RUST -and $RustManifest -and (Test-Path $RustManifest)) {
-    $CargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
-    if ($CargoCmd) {
-        Write-Host "Building native Rust binary (release)..."
-        & $CargoCmd.Source build --manifest-path $RustManifest --release --locked
-        $CandidateExe = Join-Path $ScriptDir "rust\target\release\cw.exe"
-        if ($LASTEXITCODE -eq 0 -and (Test-Path $CandidateExe)) {
-            $RustExe = $CandidateExe
-        }
-    }
-}
-
-# Running from a clone without a usable cargo build: a prebuilt binary still
-# beats requiring Python.
-if (-not $RustExe -and -not $env:CROSSWEAVE_NO_RUST) {
-    $RustExe = Get-PrebuiltExe
-}
-$Python = $null
-$PyArgsStr = ""
-if (-not $RustExe) {
-    $Python = Get-WorkingPython
-    if (-not $Python) {
-        throw "crossweave: no working Python 3 interpreter found (tried python, python3, py -3). Install Python from https://python.org and re-run."
-    }
-    $PyArgsStr = ($Python.Args -join " ")
-}
-
-# cw are plain Python scripts with a `#!/usr/bin/env python3`
-# shebang, which only Git Bash/WSL/msys know how to run. A .cmd launcher
-# runs natively from both cmd.exe and PowerShell (PATHEXT covers .cmd), and
-# always invokes the *current* file at $Target -- nothing is copied, so a
-# later `git pull` in the clone is picked up automatically, same promise
-# install.sh makes with its symlinks.
 function Write-Launcher($Name, $Target) {
     $cmdPath = Join-Path $BinDir "$Name.cmd"
-    if ($RustExe -and $Target -eq $RustExe) {
-        $lines = @(
-            "@echo off"
-            "`"$Target`" %*"
-        )
-    } else {
-        $pyPart = if ($PyArgsStr) { "`"$($Python.Path)`" $PyArgsStr" } else { "`"$($Python.Path)`"" }
-        $lines = @(
-            "@echo off"
-            "$pyPart `"$Target`" %*"
-        )
-    }
-    Set-Content -Path $cmdPath -Value $lines -Encoding oem
+    Set-Content -Path $cmdPath -Value (Get-LauncherLines $Name $Target) -Encoding oem
     Write-Host "linked $cmdPath -> $Target"
 }
 
-$CwTarget = if ($RustExe) { $RustExe } else { Join-Path $ScriptDir "bin\cw" }
-$CxTarget = if ($RustExe) { $RustExe } else { Join-Path $ScriptDir "bin\cx" }
-
-# Older installers wrote identical cw/crossweave wrappers (and used bin\cx
-# for the Python cx wrapper). Only replace a short command if it matches
-# that generated format and the previous self-named launcher. A command
-# installed by another tool, a custom wrapper, or a link is left alone.
 function Get-PlainLauncherLines($Path) {
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     if ($item -and -not $item.PSIsContainer -and
@@ -216,41 +194,52 @@ function Get-PlainLauncherLines($Path) {
     }
 }
 
-$Previous = @(Get-PlainLauncherLines (Join-Path $BinDir "crossweave.cmd"))
+# The program line of a launcher an earlier crossweave installer wrote, or
+# $null for anything else. Python-era launchers ran `"<python>" "<clone>\bin\<name>" %*`;
+# those are reduced to the bin\cw form so cw, cx and the aliases compare equal.
+function Get-OwnTargetLine($Lines) {
+    $Lines = @($Lines)
+    if ($Lines.Count -lt 2 -or $Lines[0] -cne '@echo off') { return $null }
+    if ($Lines.Count -eq 4) {
+        if ($Lines[1] -cne 'setlocal' -or $Lines[2] -cnotmatch '^set "CW_PROG=[^"]+"$') { return $null }
+    } elseif ($Lines.Count -ne 2) {
+        return $null
+    }
+    $line = $Lines[$Lines.Count - 1]
+    if ($line -match '^("[^"]+"(?: -3)? "[^"]+\\bin\\)[^"\\]+(" %\*)$') {
+        return $Matches[1] + 'cw' + $Matches[2]
+    }
+    if ($line -match '^"[^"]+\\cw\.exe" %\*$') { return $line }
+    return $null
+}
+
+# cw, cx, ai and ai-sessions are short or generic enough that another tool may
+# own them (ai-sessions is also a PyPI package). Only replace one that matches
+# the launcher format and target of the previous self-named crossweave.cmd; a
+# command installed by another tool, a custom wrapper, or a link is left alone.
+$Previous = Get-OwnTargetLine (Get-PlainLauncherLines (Join-Path $BinDir "crossweave.cmd"))
 function Install-ShortLauncher($Name, $Target) {
     $path = Join-Path $BinDir "$Name.cmd"
     if (-not (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue)) {
         Write-Launcher $Name $Target
         return
     }
-
-    $existing = @(Get-PlainLauncherLines $path)
-    if ($Previous.Count -eq 2 -and $existing.Count -eq 2 -and
-        $Previous[0] -ceq '@echo off' -and $existing[0] -ceq $Previous[0]) {
-        $expected = $Previous[1]
-        if ($expected -match '^"[^"]+"(?: -3)? "[^"]+\\bin\\cw" %\*$') {
-            if ($Name -eq "cx") { $expected = $expected -replace '\\bin\\cw" %\*$', '\bin\cx" %*' }
-        } elseif ($expected -notmatch '^"[^"]+\\(?:crossweave-bin|target\\release)\\cw\.exe" %\*$') {
-            $expected = $null
-        }
-        if ($expected -and $existing[1] -ceq $expected) {
-            Write-Launcher $Name $Target
-            return
-        }
+    $existing = Get-OwnTargetLine (Get-PlainLauncherLines $path)
+    if ($Previous -and $existing -and $existing -ceq $Previous) {
+        Write-Launcher $Name $Target
+        return
     }
     Write-Warning "$path already exists; leaving it unchanged"
 }
 
-Install-ShortLauncher "cw" $CwTarget
-Install-ShortLauncher "cx" $CxTarget
-# crossweave is the self-named command; clisweave/aim/aimux are compatibility
-# aliases from the earlier names. ai-sessions is deliberately NOT installed
-# anymore: an active PyPI package of the same name owns that word, and
-# `cw sessions` / `cw resume` is the same surface.
-Write-Launcher "crossweave" $CwTarget
-Write-Launcher "clisweave" $CwTarget
-Write-Launcher "aim" $CwTarget
-Write-Launcher "aimux" $CwTarget
+foreach ($name in @("cw", "cx", "ai", "ai-sessions")) {
+    Install-ShortLauncher $name $RustExe
+}
+# crossweave is the self-named command; clisweave, aim and aimux are the
+# earlier names, kept for compatibility.
+foreach ($name in @("crossweave", "clisweave", "aim", "aimux")) {
+    Write-Launcher $name $RustExe
+}
 
 # Make commands available immediately, including when invoked through irm | iex.
 if (($env:Path -split ';') -notcontains $BinDir) {

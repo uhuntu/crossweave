@@ -1,6 +1,6 @@
 use std::env;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use cw_core::alias::cmd_alias;
@@ -46,7 +46,23 @@ fn contains_id_char(s: &str) -> bool {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().collect();
+    let mut args: Vec<String> = env::args().collect();
+    // Launcher scripts (Windows .cmd, a bash launcher where symlinks are unavailable) name
+    // the command in CW_PROG. Drop it so the tools cw starts do not inherit it.
+    let cw_prog = env::var("CW_PROG").ok();
+    if cw_prog.is_some() {
+        env::remove_var("CW_PROG");
+    }
+    let prog = cli::invoked_name(args.first().map(String::as_str), cw_prog.as_deref());
+    if prog.eq_ignore_ascii_case("ai-sessions") {
+        match cli::ai_sessions_args(args.get(1..).unwrap_or(&[])) {
+            Some(cw_args) => args.splice(1.., cw_args).for_each(drop),
+            None => {
+                println!("{}", cli::AI_SESSIONS_USAGE);
+                return ExitCode::SUCCESS;
+            }
+        }
+    }
     let argv = if args.len() > 1 { &args[1..] } else { &[] };
 
     if let Some(first) = argv.first().map(String::as_str) {
@@ -55,12 +71,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         if first == "-h" || first == "--help" {
-            let prog = args
-                .first()
-                .and_then(|p| Path::new(p).file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            println!("{}", cli::usage(prog));
+            println!("{}", cli::usage(&prog));
             return ExitCode::SUCCESS;
         }
     }

@@ -61,11 +61,13 @@ jobs:
         with:
           workspaces: rust
           key: x86_64-pc-windows-msvc
+      # Built for the host (no --target) into rust/target/release, which the
+      # smoke test's cargo source install reuses through CARGO_TARGET_DIR.
       - name: Build the installer fixture from this commit
-        run: cargo build --manifest-path rust/Cargo.toml --release --locked --target x86_64-pc-windows-msvc
+        run: cargo build --manifest-path rust/Cargo.toml --release --locked
       - name: Check Windows source, prebuilt, and upgrade installs
         shell: pwsh
-        run: ./tests/windows-installer-smoke.ps1 -Binary ./rust/target/x86_64-pc-windows-msvc/release/cw.exe
+        run: ./tests/windows-installer-smoke.ps1 -Binary ./rust/target/release/cw.exe
 
   rust-test:
     runs-on: ubuntu-latest

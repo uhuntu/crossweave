@@ -484,7 +484,7 @@ exit 0
         &rs_env,
         &["update"],
         &[
-            ("CW_PY_REPO", fake_repo.to_str().unwrap()),
+            ("CROSSWEAVE_REPO_DIR", fake_repo.to_str().unwrap()),
             ("CROSSWEAVE_UPDATE_PROXY", "http://127.0.0.1:7897"),
             ("no_proxy", "example.invalid"),
         ],
@@ -507,7 +507,7 @@ exit 0
     let r_self_fatal = run_rust(
         &rs_env,
         &["update"],
-        &[("CW_PY_REPO", fake_repo.to_str().unwrap())],
+        &[("CROSSWEAVE_REPO_DIR", fake_repo.to_str().unwrap())],
         true,
     );
     assert_eq!(r_self_fatal.status.code(), Some(1));

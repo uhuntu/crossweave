@@ -153,3 +153,113 @@ fn web_and_gui_help_are_handled_natively_without_python() {
         String::from_utf8_lossy(&tray_help.stdout)
     );
 }
+
+/// Legacy command names are links (or launchers) to the one binary; `ai-sessions` behaves
+/// like `cw sessions`, as the Python `ai-sessions` entry point did.
+#[cfg(unix)]
+#[test]
+fn legacy_names_and_ai_sessions() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let tmp = std::env::temp_dir().join(format!("cw_legacy_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let (home, bin, work) = (tmp.join("home"), tmp.join("bin"), tmp.join("work"));
+    for d in [&home, &bin, &work] {
+        fs::create_dir_all(d).unwrap();
+    }
+    let proj = home.join(".claude/projects/-work");
+    fs::create_dir_all(&proj).unwrap();
+    fs::write(
+        proj.join("11111111-1111-4111-8111-111111111111.jsonl"),
+        format!(
+            "{}\n",
+            r#"{"type":"user","cwd":"/work","message":{"content":"legacy name check"}}"#
+        ),
+    )
+    .unwrap();
+    for name in ["ai-sessions", "ai", "aim", "aimux", "clisweave", "crossweave", "cx"] {
+        symlink(cw_bin(), bin.join(name)).unwrap();
+    }
+    let fake_claude = bin.join("claude");
+    fs::write(&fake_claude, "#!/bin/sh\necho \"CW_PROG=${CW_PROG-unset}\"\n").unwrap();
+    fs::set_permissions(&fake_claude, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let run = |exe: &std::path::Path, args: &[&str], prog: Option<&str>| {
+        let mut cmd = Command::new(exe);
+        cmd.args(args)
+            .current_dir(&work)
+            .env("HOME", &home)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("NO_COLOR", "1")
+            .env("COLUMNS", "120")
+            .env("CW_AUTO", "off")
+            .env("CW_CONTEXT", "off")
+            .env("TZ", "UTC")
+            .env_remove("CW_PROG")
+            .env_remove("XDG_CACHE_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_DATA_HOME");
+        if let Some(p) = prog {
+            cmd.env("CW_PROG", p);
+        }
+        let out = cmd.output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let cw = std::path::Path::new(cw_bin());
+    let ai_sessions = bin.join("ai-sessions");
+
+    let listed = run(cw, &["sessions"], None);
+    assert_eq!(listed.0, Some(0));
+    assert!(listed.1.contains("legacy name check"), "{}", listed.1);
+    assert_eq!(run(&ai_sessions, &[], None), listed);
+    assert_eq!(run(&ai_sessions, &["list"], None), listed);
+    assert_eq!(
+        run(&ai_sessions, &["list", "--tool", "claude"], None),
+        run(cw, &["sessions", "--tool", "claude"], None)
+    );
+    assert_eq!(run(&ai_sessions, &["stats"], None), run(cw, &["stats"], None));
+    let help = run(&ai_sessions, &["--help"], None);
+    assert!(help.1.starts_with("Usage: ai-sessions [list|resume|stats]"), "{}", help.1);
+    // A launcher that cannot be a symlink names the command in CW_PROG instead.
+    assert_eq!(run(cw, &[], Some("ai-sessions")), listed);
+
+    for name in ["ai", "aim", "aimux", "clisweave", "crossweave", "cx"] {
+        let (code, out) = run(&bin.join(name), &["--version"], None);
+        assert_eq!(code, Some(0));
+        assert!(out.starts_with("crossweave "), "{name}: {out}");
+        let (_, usage) = run(&bin.join(name), &["--help"], None);
+        assert!(usage.starts_with(&format!("Usage: {name} <")), "{name}: {usage}");
+    }
+    // CW_PROG is not passed on to the tools cw starts.
+    let (_, out) = run(cw, &["claude", "-p", "-y", "hi"], Some("aimux"));
+    assert_eq!(out.trim(), "CW_PROG=unset");
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// A cw that is neither the prebuilt binary nor in a git checkout says how to reinstall and
+/// exits 1; there is no pip fallback any more.
+#[test]
+fn update_outside_prebuilt_and_checkout_asks_to_reinstall() {
+    let tmp = std::env::temp_dir().join(format!("cw_update_copy_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join("home")).unwrap();
+    let exe = tmp.join(if cfg!(windows) { "cw.exe" } else { "cw" });
+    fs::copy(cw_bin(), &exe).unwrap();
+    let out = Command::new(&exe)
+        .arg("update")
+        .env("HOME", tmp.join("home"))
+        .env("USERPROFILE", tmp.join("home"))
+        .env_remove("CROSSWEAVE_REPO_DIR")
+        .env_remove("CLISWEAVE_REPO_DIR")
+        .env_remove("AIMUX_REPO_DIR")
+        .env("PATH", &tmp)
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&tmp);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("install.sh | bash"), "{stderr}");
+    assert!(stderr.contains("install.ps1 | iex"), "{stderr}");
+    assert!(!stderr.to_ascii_lowercase().contains("pip"), "{stderr}");
+}
