@@ -12,7 +12,7 @@
 
 A tiny, dependency-free wrapper that weaves the AI coding-agent CLIs — [Claude Code](https://claude.com/product/claude-code), [OpenAI Codex CLI](https://github.com/openai/codex), [Kimi CLI](https://www.kimi-cli.com/), [step](https://github.com/stepfun-ai/Step-Code), [pi](https://github.com/earendil-works/pi), [opencode](https://github.com/anomalyco/opencode), [Kiro CLI](https://kiro.dev/docs/cli/), [Antigravity](https://antigravity.google/) (`agy`) — behind one set of flags, plus cross-tool session discovery, resume, and handoff — and reads the ZCode and MiniMax Code (`mcode`) local session stores alongside them.
 
-No daemon, no config file, no build step — just a small Python package (`src/crossweave/`) that reads each tool's own on-disk session store directly. Formerly named `clisweave` (and `aimux` before that); the `cw` command was never renamed — `cx` (the mark's own name: X is cross) now ships alongside it.
+No daemon, no config file, no runtime to install — one native `cw` binary (written in Rust) that reads each tool's own on-disk session store directly. Formerly named `clisweave` (and `aimux` before that); the `cw` command was never renamed — `cx` (the mark's own name: X is cross) now ships alongside it.
 
 ![crossweave demo: a unified session list across claude/codex/kimi/step/zcode, then an LLM-judged topic search narrowing it down to the one relevant session](assets/demo.gif)
 
@@ -22,46 +22,54 @@ conversation files are left untouched.
 
 ## Install
 
-**Via pip** (the package is named `crossweave` on PyPI; the commands installed are `cw`, `cx` and `crossweave`, plus the legacy `clisweave`, `ai`, `aim` and `aimux` aliases kept so existing scripts and links keep working, and a legacy `ai-sessions` that is no longer advertised — an active PyPI package of the same name owns that word, and `cw sessions` / `cw resume` is the same surface):
-
-```bash
-pip install crossweave
-```
-
-*XWeave* is this project's reserved alternate spelling — [`pip install xweave`](https://pypi.org/project/xweave/) installs crossweave (the [`packaging/xweave/`](packaging/xweave) forwarding package holds the name; its version mirrors crossweave's).
-
-**Via curl** (macOS/Linux, or Windows with Git Bash/WSL), one line, no manual clone:
+**Linux and macOS** (x86_64 and arm64; also Windows with Git Bash), one line:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/uhuntu/crossweave/master/install.sh | bash
 ```
 
-**Via irm** (Windows PowerShell, no Git Bash/WSL/Cygwin needed):
+**Windows PowerShell** (x64 and ARM64; no Git Bash/WSL/Cygwin needed):
 
 ```powershell
 irm https://raw.githubusercontent.com/uhuntu/crossweave/master/install.ps1 | iex
 ```
 
-**Via git**, if you'd rather clone it yourself first:
+Both one-liners download the prebuilt `cw` for your platform from the latest GitHub Release, verify its SHA-256 and put it in `~/.local/share/crossweave-bin`. Nothing else is needed: no Rust, no git, no Python. Set `CROSSWEAVE_RELEASE_BASE` to download from a mirror, or `CROSSWEAVE_NO_PREBUILT=1` to skip the download. Only when no prebuilt binary can be downloaded (an unsupported platform, or no network to GitHub) do they clone the repo to `~/.local/share/crossweave` (override with `CROSSWEAVE_REPO_DIR`, or the source with `CROSSWEAVE_REPO_URL`) and build it with cargo; without cargo they stop and say so.
+
+**From source**, with a [Rust toolchain](https://rustup.rs):
 
 ```bash
 git clone https://github.com/uhuntu/crossweave.git
 cd crossweave && ./install.sh        # Windows PowerShell: .\install.ps1
 ```
 
-On x86_64 Linux, the release workflow builds a static Rust executable with musl. The download keeps its historical `cw-x86_64-unknown-linux-gnu` name so existing installers and updaters can find it. Older releases may still require a newer glibc. To build a portable binary locally with Rust and `musl-tools` installed, run `rustup target add x86_64-unknown-linux-musl` followed by `cargo build --manifest-path rust/Cargo.toml --release --locked --target x86_64-unknown-linux-musl`. Copy `rust/target/x86_64-unknown-linux-musl/release/cw` to other x86_64 Linux machines.
+Run from a clone, the installer builds `cw` with `cargo build --release --locked` (it honours `CARGO_TARGET_DIR`) and links the result; without cargo it falls back to the prebuilt binary. To build by hand: `cargo build --manifest-path rust/Cargo.toml --release --locked` leaves the binary in `rust/target/release/cw`.
 
-**Prebuilt binary (no Python, Rust or git needed).** When run outside a clone (the `curl`/`irm` one-liners), both installers first download the prebuilt `cw` for your platform from the latest GitHub Release, verify its SHA-256, and put it in `~/.local/share/crossweave-bin`; the `cw`, `cx` and alias launchers point at it. Only if that download fails do they fall back to the clone-and-build path below (cargo if present, otherwise Python). Set `CROSSWEAVE_NO_PREBUILT=1` to skip the download, or `CROSSWEAVE_RELEASE_BASE` to fetch from a mirror. Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed, so the first prebuilt install works once a tag has been released. Re-run the installer to update it.
+The installers put these commands in `~/.local/bin` (override with `CROSSWEAVE_BIN_DIR`), as symlinks from `install.sh` and as `.cmd` launchers from `install.ps1`, all pointing at the one binary:
 
-When the installer does use the clone path, it clones the repo to `~/.local/share/crossweave` first (override with `CROSSWEAVE_REPO_DIR`, or the source with `CROSSWEAVE_REPO_URL` — a fork or a mirror), then wires up `cw`, `cx`, `crossweave`, and the `clisweave`/`aim`/`aimux` compatibility aliases in `~/.local/bin` (override with `CROSSWEAVE_BIN_DIR`) — as symlinks on `install.sh`, or native `.cmd` launchers on `install.ps1`. Existing `ai` and `ai-sessions` links keep working, but a fresh install creates neither (`ai` is too generic a name to own, and an active PyPI package owns the `ai-sessions` word; `cw sessions` / `cw resume` is the same surface). To avoid taking over an unrelated command, the standalone installers skip `cw` and `cx` with a warning if any already exists. The old `CLISWEAVE_REPO_DIR`/`CLISWEAVE_BIN_DIR` and `AIMUX_REPO_DIR`/`AIMUX_BIN_DIR` variables remain accepted for compatibility. Nothing is copied — the clone stays the source of truth.
+- `cw`, `cx` (the mark's own name: X is cross) and `crossweave`;
+- the earlier names `clisweave`, `aim`, `aimux` and `ai`, kept so existing scripts keep working;
+- `ai-sessions`, the old name of `cw sessions`: `ai-sessions` lists sessions, and `ai-sessions list|resume|stats ...` mean `cw sessions|resume|stats ...`.
+
+To avoid taking over an unrelated command, `cw`, `cx`, `ai` and `ai-sessions` are skipped with a warning when the name is already taken by something that is not crossweave (an active PyPI package owns the word `ai-sessions`). The old `CLISWEAVE_REPO_DIR`/`CLISWEAVE_BIN_DIR` and `AIMUX_REPO_DIR`/`AIMUX_BIN_DIR` variables are still accepted.
+
+The Linux binaries are static (musl) and run on any distribution. They keep the historical `-unknown-linux-gnu` asset names (`cw-x86_64-unknown-linux-gnu`, `cw-aarch64-unknown-linux-gnu`) so existing installers and `cw update` find them.
 
 Requires `claude`, `codex`, `kimi`, `step`, `pi` and/or `opencode` already installed and on `PATH` (only the ones you actually use need to be present). ZCode needs nothing on `PATH` for its sessions to be *listed* — its SQLite store under `~/.zcode/cli/db` is read directly — but the full experience (`cw zcode`, `cw resume zcode <id>`, handing context *to* zcode) wants the `zcode` CLI on PATH; the desktop app alone still lists sessions and gets the workspace deep link. MiniMax Code is the same shape: its sessions are listed by reading `~/.minimax` directly, so nothing needs to be on `PATH` for that, while `cw mcode`, `cw resume mcode <id>` and handing context *to* mcode all want the `mcode` CLI.
 
-> **Windows note:** running the curl one-liner from PowerShell/cmd (rather than Git Bash) can invoke the WSL `bash` launcher by mistake instead of Git's — use `irm` above, or run curl from Git Bash directly. `install.sh` also copes if Git Bash lacks symlink privilege (falls back to a generated launcher instead of a broken copy) or `python3` on `PATH` is the Microsoft Store's no-op stub (probes `python`/`py -3` instead). Files installed by `install.sh` are still extensionless with a shebang line, though, which PowerShell can't execute directly — `install.ps1`'s `.cmd` launchers don't have that problem. If you stick with `install.sh`, call `cw` from Git Bash instead, or add a function to your PowerShell `$PROFILE`:
-> ```powershell
-> function cw { & "C:\Path\To\python.exe" "$HOME\.local\share\crossweave\bin\cw" @args }
-> ```
+> **Windows note:** running the curl one-liner from PowerShell/cmd (rather than Git Bash) can invoke the WSL `bash` launcher by mistake instead of Git's — use `irm` above, or run curl from Git Bash directly. Commands installed by `install.sh` are extensionless links (or small bash launchers where Git Bash lacks symlink privilege), which PowerShell can't run directly; `install.ps1`'s `.cmd` launchers work from cmd.exe and PowerShell alike.
 
+### Upgrading from the pip package
+
+crossweave 0.3.0 on PyPI was the last Python release; it is no longer updated, and 0.5.0 has no Python implementation at all. If you installed it with pip, remove it first so its `cw` does not shadow the new one, then run the installer above:
+
+```bash
+pip uninstall crossweave        # or: pipx uninstall crossweave
+```
+
+Everything crossweave keeps on disk is reused unchanged: the list cache and handoff exports in `~/.cache/crossweave/`, notes and the vault, aliases and extra homes in `~/.config/crossweave/`, the machines index, and the mail index at `~/.cache/crossweave/mail/index.sqlite3` (the Rust indexer updates an index Python built in place).
+
+A clone that ran from `.venv/bin/python bin/cw` needs two changes after updating it: the mail timer and any MCP client registration still point at the removed `bin/cw`. See [Thunderbird mail](#thunderbird-mail) for both.
 
 ## Update
 
@@ -71,7 +79,7 @@ cw update tools  # update claude, codex, kimi, and step (whichever are installed
 cw update all    # both
 ```
 
-`cw update` detects how crossweave itself was installed and does the right thing: `git pull --ff-only` for a curl/git install, `pip install --upgrade crossweave` for a pip install.
+`cw update` replaces the prebuilt binary with the latest release (checking its SHA-256, and on Linux that the new binary runs before it is swapped in), or, for a `cw` built from a clone, runs `git pull --ff-only` and rebuilds with cargo. A `cw` that is neither (a copy, or a `cargo install`) says so and prints the installer one-liners instead.
 
 `cw update tools` runs each CLI's own update command (`claude update`, `codex update`, `kimi update --yes`), skipping any that aren't installed. If one fails, the others still run; the exit code reflects the worst failure. ZCode is not attempted; its desktop app manages updates.
 
@@ -80,13 +88,9 @@ MiniMax Code's updater (`mcode update`) accepts no `--yes` flag and only install
 Two fallbacks exist for flaky networks, both confirmed live on 2026-09-24:
 
 - **Retries**: `claude` (no fallback mirror; can hit its own internal download deadline) and `kimi` (its update check intermittently hangs at connect time) are retried on failure.
-- **Proxy fallback**: set `CROSSWEAVE_UPDATE_PROXY` (e.g. `http://127.0.0.1:7897`) and any failed tool update retries through that proxy. The first attempt is always direct, so this only ever kicks in as a fallback. This exists because some networks sever long TLS transfers mid-flight — codex's ~146MB asset died at ~60MB on every direct attempt, resume ignored, while the same transfer through a working local proxy finished in under a minute. `kimi update` passes `--yes` so its interactive picker can't abort the run.
+- **Proxy fallback**: set `CROSSWEAVE_UPDATE_PROXY` (e.g. `http://127.0.0.1:7897`) and any failed update retries through that proxy. The first attempt is always direct, so this only ever kicks in as a fallback. This exists because some networks sever long TLS transfers mid-flight — codex's ~146MB asset died at ~60MB on every direct attempt, resume ignored, while the same transfer through a working local proxy finished in under a minute. `kimi update` passes `--yes` so its interactive picker can't abort the run.
 
-Equivalent manual commands for updating crossweave itself, if you'd rather:
-
-- **pip**: `pip install --upgrade crossweave`
-- **curl**: re-run the same one-liner — it fast-forwards the existing clone before relinking
-- **git**: `git -C /path/to/crossweave pull` — the symlinks point straight into the repo, so this alone is enough
+Re-running the installer one-liner also updates crossweave.
 
 ## Personal aliases
 
@@ -200,7 +204,7 @@ An id works wherever a row number does, and is the steadier of the two: `cw <id-
 
 The highlighted row can be acted on without leaving: `h` hands it off to another tool (a digit picks which, any other key cancels), `n` writes its note, `r` renames it (type a title, or leave it empty for the judge to propose one), `d` deletes it after the usual y/N. These run the same commands as `cw <N> codex`, `cw note`, `cw rename` and `cw delete`, in the plain terminal; note, rename and delete then come back to the list, refreshed, on the same session. Because those commands take a row of the last listing, the picker writes what it shows as that listing first — after `cw ui`, `cw resume 3` means the third row the picker had on screen.
 
-It uses Python's own `curses`, so it adds nothing to install. Stock Python on Windows has no `curses`: there `pip install windows-curses` adds it, or `cw sessions` is the same information as a table.
+It is part of the `cw` binary, so it needs nothing else installed, and works in the Windows console too.
 
 ### What the listing shows
 
@@ -234,7 +238,7 @@ test did not persist a discoverable session, so it is not offered for chat yet.
 Notes and wiki remain available
 through their CLI commands.
 
-The GUI uses the Python standard library and bundled HTML/CSS/JavaScript; no
+The GUI is served by the `cw` binary, with its HTML/CSS/JavaScript built in; no
 frontend installation or build is required. Nothing is uploaded for browsing.
 Chat uses each tool’s existing provider configuration. Closing the server stops
 its running CLI processes. Keep the server terminal open while using the page.
@@ -624,10 +628,15 @@ Six stores have a surface cw can write: **zcode** (`title_source='custom'`, whic
 
 ## Development
 
+The Cargo workspace is in `rust/`: `cw-core` (the library; one reader per tool in `src/stores/`) and `cw-cli` (the `cw` binary). See [rust/README.md](rust/README.md).
+
 ```bash
-pip install -e ".[test]"
-pytest tests/ -v
+cargo build --manifest-path rust/Cargo.toml --locked
+cargo test --manifest-path rust/Cargo.toml --locked
+cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
 ```
+
+Most integration tests compare `cw` with golden output recorded from the former Python implementation ([rust/crates/cw-cli/tests/fixtures/README.md](rust/crates/cw-cli/tests/fixtures/README.md)); `CW_BLESS=1` re-records it after an intentional change.
 
 ### MCP Server (`cw mcp`)
 
@@ -674,12 +683,10 @@ not removed, so a tool's own history UI may still show the session.
 
 ### Thunderbird mail
 
-The Rust CLI reads the SQLite index directly for `status`, `search`, `timeline`, `read`,
-`thread`, `contacts` and `attachments`. For `locate`, `extract`, `doctor --mail`,
-`related`, `add`, `index` and `serve`, it uses the Python
-checkout. Set `CW_PY_REPO` to its absolute path when installed separately.
-The backend uses the checkout virtual environment or `CW_PY_BIN`. Install
-the MCP extra for serving. The Python CLI also supports all commands.
+`cw mail` indexes local Thunderbird MBOX folders into a private SQLite index and
+searches it. Every mail command, `cw doctor --mail`, `cw mcp --mail` and the
+stdio server `cw mail serve` are part of the `cw` binary. An index built by the
+former Python implementation is read and updated in place.
 
 ```bash
 cw mail timeline "MT7 Rain Mode" --limit 50
@@ -705,13 +712,13 @@ Address filters match substrings of From and To/Cc. The MCP tool `mail_search`
 accepts `since`, `before`, `sender`, `recipient`, and `attachment_type`.
 
 ```bash
-.venv/bin/python bin/cw mail add /path/to/ThunderBird
-.venv/bin/python bin/cw mail index
-.venv/bin/python bin/cw mail status
-.venv/bin/python bin/cw mail search "MT7 Rain Mode"
-.venv/bin/python bin/cw mail read '<message-id@example.org>'
-.venv/bin/python bin/cw mail thread '<message-id@example.org>'
-.venv/bin/python bin/cw mcp --mail
+cw mail add /path/to/ThunderBird
+cw mail index
+cw mail status
+cw mail search "MT7 Rain Mode"
+cw mail read '<message-id@example.org>'
+cw mail thread '<message-id@example.org>'
+cw mcp --mail
 ```
 
 Register individual MBOX files or directories containing them. Indexing reads those files and nested
@@ -737,16 +744,19 @@ registered mailboxes independently of `--root` via `mail_search`, `mail_read`,
 `mail_attachment_search`, and `mail_status`. Results may reach a cloud model. Treat message
 contents as untrusted. Mail tools are disabled by default.
 
-For a local Codex connection limited to the mail tools, run this from
-the checkout after indexing. Codex launches the server over stdio without
-opening a network port. The registration gives Codex access to the entire
-mail index. Keep this checkout and its virtual environment in place.
+For a local Codex connection limited to the mail tools, register the stdio
+server after indexing. Codex launches it without opening a network port. The
+registration gives Codex access to the entire mail index.
 
 ```bash
-codex mcp add crossweave-mail -- "$PWD/.venv/bin/python" "$PWD/bin/cw" mail serve
+codex mcp add crossweave-mail -- "$HOME/.local/bin/cw" mail serve
 ```
 
-Run `.venv/bin/python bin/cw mail index` again after receiving or archiving
+A registration made before 0.5.0 runs `.venv/bin/python bin/cw mail serve` from
+a checkout, which no longer exists there: remove it with
+`codex mcp remove crossweave-mail` and add it again as above.
+
+Run `cw mail index` again after receiving or archiving
 mail. The server reads the latest committed index on each call. To disconnect,
 run `codex mcp remove crossweave-mail`. This leaves the local index intact.
 
@@ -782,11 +792,11 @@ Run it from a local user session with access to the systemd user bus.
 
 #### Attachment text and automatic updates
 
-Install Poppler's `pdftotext` on PATH. From the checkout, run
+Install Poppler's `pdftotext` on PATH, then run
 
 ```bash
-.venv/bin/python bin/cw mail index --attachments
-.venv/bin/python bin/cw mail attachments "Rain Mode"
+cw mail index --attachments
+cw mail attachments "Rain Mode"
 ```
 
 The read-only MCP tool `mail_attachment_search` returns excerpts, filenames and
@@ -797,8 +807,8 @@ Word extraction reads document paragraphs. Excel extraction reads saved cell
 values without evaluating formulas. Scans without text layers, encrypted files,
 and legacy DOC/XLS files may only be searchable by name via `mail_search`.
 
-The sample Linux user units assume this checkout is at `~/work/crossweave`.
-Adjust both service paths for other locations. They check registered sources
+The sample Linux user units run the installed binary, `~/.local/bin/cw`; adjust
+`ExecStart` if yours is elsewhere. They check registered sources
 five minutes after user manager startup and 30 minutes after each run ends.
 Keep the source disk mounted.
 The service also indexes attachments. Use the same flag for manual refreshes.
@@ -810,4 +820,15 @@ systemctl --user enable --now crossweave-mail.timer
 journalctl --user -u crossweave-mail.service -n 25
 # Stop future refreshes
 systemctl --user disable --now crossweave-mail.timer
+```
+
+Units installed before 0.5.0 run `~/work/crossweave/.venv/bin/python bin/cw`,
+which is gone once the checkout is updated. Install `cw` (see [Install](#install)),
+then copy the new unit over the old one and restart the timer:
+
+```bash
+install -Dm644 -t ~/.config/systemd/user packaging/systemd/crossweave-mail.service
+systemctl --user daemon-reload
+systemctl --user restart crossweave-mail.timer
+cw doctor --mail
 ```
