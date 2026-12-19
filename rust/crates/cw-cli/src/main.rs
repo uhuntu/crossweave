@@ -128,6 +128,8 @@ fn main() -> ExitCode {
             return mail_backend(argv)
         }
         "mail" => return ExitCode::from(cw_core::mail::cmd(rest)),
+        // The mail tools exist only in the Python MCP server.
+        "mcp" if rest.iter().any(|a| a == "--mail") => return mail_backend(argv),
         "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
