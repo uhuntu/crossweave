@@ -1,8 +1,8 @@
 //! `cw web` / `cw gui` — loopback-only local browser workspace over the native
 //! Rust session readers.
 //!
-//! Native Rust port of `src/crossweave/web.py` using `tiny_http` with embedded
-//! `web_assets/` so it runs without Python.
+//! Served with `tiny_http`; the page, script and styles in `cw-core/web_assets/` are
+//! embedded in the binary.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::env;
@@ -32,9 +32,9 @@ use crate::stores;
 use crate::ui;
 use crate::zcode::{which_on_path, zcode_cli_on_path};
 
-const INDEX_HTML: &str = include_str!("../../../../src/crossweave/web_assets/index.html");
-const APP_JS: &str = include_str!("../../../../src/crossweave/web_assets/app.js");
-const STYLE_CSS: &str = include_str!("../../../../src/crossweave/web_assets/style.css");
+const INDEX_HTML: &str = include_str!("../web_assets/index.html");
+const APP_JS: &str = include_str!("../web_assets/app.js");
+const STYLE_CSS: &str = include_str!("../web_assets/style.css");
 
 pub const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <rect width="128" height="128" rx="28" fill="#1f6956"/>
