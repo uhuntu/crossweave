@@ -211,25 +211,16 @@ fn platform_name() -> &'static str {
     }
 }
 
-pub fn detect_repo_dir_from_pkg(package_dir: &Path) -> Option<PathBuf> {
-    let abs = if package_dir.is_absolute() {
-        package_dir.to_path_buf()
-    } else {
-        env::current_dir().ok()?.join(package_dir)
-    };
-    let repo_candidate = abs.parent()?.parent()?;
-    if repo_candidate.join(".git").exists() {
-        Some(repo_candidate.to_path_buf())
-    } else {
-        None
-    }
-}
-
+/// The git checkout this cw was built from: the installers' clone directory variable
+/// (`CROSSWEAVE_REPO_DIR`, or the older `CLISWEAVE_REPO_DIR` / `AIMUX_REPO_DIR`), an ancestor
+/// of the running binary, or the installers' default clone `~/.local/share/crossweave`.
 pub fn detect_repo_dir() -> Option<PathBuf> {
-    if let Ok(explicit) = env::var("CW_PY_REPO") {
-        let p = PathBuf::from(explicit);
-        if p.join(".git").exists() {
-            return Some(p);
+    for var in ["CROSSWEAVE_REPO_DIR", "CLISWEAVE_REPO_DIR", "AIMUX_REPO_DIR"] {
+        if let Some(explicit) = env::var_os(var).filter(|v| !v.is_empty()) {
+            let p = PathBuf::from(explicit);
+            if p.join(".git").exists() {
+                return Some(p);
+            }
         }
     }
     if let Ok(exe) = env::current_exe() {
@@ -708,8 +699,7 @@ pub fn run_with_retries(
 
 /// Directory the installers drop the prebuilt release binary into
 /// (`~/.local/share/crossweave-bin`). A binary running from there was not
-/// built from a clone and was not installed by pip, so it updates by
-/// downloading the latest release asset again.
+/// built from a clone, so it updates by downloading the latest release asset again.
 pub const PREBUILT_DIR_NAME: &str = "crossweave-bin";
 pub const RELEASE_BASE_ENV: &str = "CROSSWEAVE_RELEASE_BASE";
 pub const DEFAULT_RELEASE_BASE: &str =
@@ -723,13 +713,38 @@ pub fn is_prebuilt_path(exe: &Path) -> bool {
 
 /// Release asset name for this build; must match .github/workflows/release.yml.
 pub fn release_asset_name() -> Option<&'static str> {
-    match (env::consts::OS, env::consts::ARCH) {
+    asset_name_for(env::consts::OS, env::consts::ARCH)
+}
+
+/// The Linux assets are static musl binaries but keep the `-unknown-linux-gnu` names, which
+/// older installers and `cw update` already download.
+fn asset_name_for(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
         ("windows", "x86_64") => Some("cw-x86_64-pc-windows-msvc.exe"),
+        ("windows", "aarch64") => Some("cw-aarch64-pc-windows-msvc.exe"),
         ("linux", "x86_64") => Some("cw-x86_64-unknown-linux-gnu"),
+        ("linux", "aarch64") => Some("cw-aarch64-unknown-linux-gnu"),
         ("macos", "x86_64") => Some("cw-x86_64-apple-darwin"),
         ("macos", "aarch64") => Some("cw-aarch64-apple-darwin"),
         _ => None,
     }
+}
+
+pub const INSTALL_SH: &str =
+    "curl -fsSL https://raw.githubusercontent.com/uhuntu/crossweave/master/install.sh | bash";
+pub const INSTALL_PS1: &str =
+    "irm https://raw.githubusercontent.com/uhuntu/crossweave/master/install.ps1 | iex";
+
+/// What `cw update` does when this binary is neither the prebuilt release binary nor part
+/// of a git checkout (for example a copy, or a `cargo install`).
+pub fn reinstall_message() -> String {
+    format!(
+        "cw update: this cw is neither the prebuilt release binary (~/.local/share/{PREBUILT_DIR_NAME}) \
+         nor built from a git checkout, so it cannot update itself.\n\
+         Reinstall the latest release instead:\n  \
+         Linux / macOS:       {INSTALL_SH}\n  \
+         Windows PowerShell:  {INSTALL_PS1}"
+    )
 }
 
 /// First token of a `.sha256` file, lowercased, if it looks like a digest.
@@ -910,42 +925,20 @@ pub fn update_self() -> i32 {
     if let Some(exe) = running_prebuilt_exe() {
         return update_prebuilt(&exe, proxy.as_deref());
     }
-    let repo_dir = detect_repo_dir();
-    let (argv, give_up_markers): (Vec<String>, &[&str]) = if let Some(ref repo) = repo_dir {
-        println!("Updating git install at {} ...", repo.display());
-        let _ = std::io::stdout().flush();
-        (
-            vec![
-                "git".into(),
-                "-C".into(),
-                repo.to_string_lossy().into_owned(),
-                "pull".into(),
-                "--ff-only".into(),
-            ],
-            GIT_FATAL_MARKERS,
-        )
-    } else {
-        println!("Updating pip install of crossweave ...");
-        let _ = std::io::stdout().flush();
-        let py = env::var("CW_PY_BIN").unwrap_or_else(|_| {
-            if cfg!(windows) {
-                "python".into()
-            } else {
-                "python3".into()
-            }
-        });
-        (
-            vec![
-                py,
-                "-m".into(),
-                "pip".into(),
-                "install".into(),
-                "--upgrade".into(),
-                "crossweave".into(),
-            ],
-            &[],
-        )
+    let Some(repo) = detect_repo_dir() else {
+        eprintln!("{}", reinstall_message());
+        return 1;
     };
+    println!("Updating git install at {} ...", repo.display());
+    let _ = std::io::stdout().flush();
+    let argv: Vec<String> = vec![
+        "git".into(),
+        "-C".into(),
+        repo.to_string_lossy().into_owned(),
+        "pull".into(),
+        "--ff-only".into(),
+    ];
+    let give_up_markers = GIT_FATAL_MARKERS;
 
     let (code, gave_up, _) = run_with_retries(
         &argv,
@@ -967,11 +960,10 @@ pub fn update_self() -> i32 {
             "  hint: the update itself could not reach its source. If you have a working proxy, set {UPDATE_PROXY_ENV}=<proxy-url> and rerun -- failed updates retry through it automatically."
         );
     } else if code == 0 {
-        if let Some(ref repo) = repo_dir {
-            let manifest = repo.join("rust").join("Cargo.toml");
-            let no_rust = env::var_os("CROSSWEAVE_NO_RUST").is_some_and(|v| !v.is_empty());
-            if !no_rust && manifest.is_file() {
-                if let Some(cargo) = find_cargo_bin() {
+        let manifest = repo.join("rust").join("Cargo.toml");
+        if manifest.is_file() {
+            match find_cargo_bin() {
+                Some(cargo) => {
                     println!("Rebuilding native Rust binary (release)...");
                     let _ = std::io::stdout().flush();
                     let build_argv = vec![
@@ -994,6 +986,14 @@ pub fn update_self() -> i32 {
                         None,
                     );
                     return bcode;
+                }
+                None => {
+                    eprintln!(
+                        "cw update: {} was updated, but cargo was not found, so cw was not \
+                         rebuilt. Install Rust (https://rustup.rs) and run ./install.sh there.",
+                        repo.display()
+                    );
+                    return 1;
                 }
             }
         }
@@ -1559,16 +1559,32 @@ mod tests {
     }
 
     #[test]
-    fn detect_repo_dir_from_pkg_checks_git() {
-        let root = std::env::temp_dir().join(format!("cw_upd_repo_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let pkg = root.join("src").join("crossweave");
-        fs::create_dir_all(&pkg).unwrap();
-        assert!(detect_repo_dir_from_pkg(&pkg).is_none());
+    fn asset_names_cover_every_release_target() {
+        let wf = include_str!("../../../../.github/workflows/release.yml");
+        let platforms = [
+            ("windows", "x86_64"),
+            ("windows", "aarch64"),
+            ("linux", "x86_64"),
+            ("linux", "aarch64"),
+            ("macos", "x86_64"),
+            ("macos", "aarch64"),
+        ];
+        for (os, arch) in platforms {
+            let asset = asset_name_for(os, arch).unwrap();
+            let target = asset.trim_start_matches("cw-").trim_end_matches(".exe");
+            assert!(wf.contains(&format!("target: {target}")), "{target} missing from release.yml");
+            assert!(include_str!("../../../../install.sh").contains(target), "install.sh: {target}");
+        }
+        assert!(include_str!("../../../../install.ps1").contains("cw-aarch64-pc-windows-msvc.exe"));
+        assert_eq!(asset_name_for("linux", "riscv64"), None);
+        assert_eq!(asset_name_for("freebsd", "x86_64"), None);
+    }
 
-        fs::write(root.join(".git"), "gitdir: /somewhere\n").unwrap();
-        assert_eq!(detect_repo_dir_from_pkg(&pkg), Some(root.clone()));
-        let _ = fs::remove_dir_all(&root);
+    #[test]
+    fn reinstall_message_names_both_installers_and_no_pip() {
+        let msg = reinstall_message();
+        assert!(msg.contains(INSTALL_SH) && msg.contains(INSTALL_PS1));
+        assert!(!msg.to_ascii_lowercase().contains("pip"));
     }
 
     #[test]

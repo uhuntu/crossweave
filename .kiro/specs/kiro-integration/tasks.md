@@ -1,5 +1,7 @@
 # 任务：Kiro 集成到 crossweave
 
+> **0.5.0 说明**　本规格最初针对 Python 实现编写。0.5.0 删除了 Python 实现，Kiro 支持现在在 Rust 中：读取在 `rust/crates/cw-core/src/stores/kiro.rs`，启动参数和 `--ide` 在 `cli.rs`，列表在 `stores/mod.rs`，恢复和交接在 `resume.rs`，搜索在 `scan.rs` 与 `search.rs`。下文的 `src/crossweave/*.py`、`tests/*.py`、`pytest` 和 `ruff` 指的是旧代码和旧检查；现在的检查是 `cargo test` 和 `cargo clippy`。
+
 依据：`requirements.md`（需求编号 R1–R7）和 `design.md`。每个任务完成后都要通过 `pytest tests/ -v` 和 `ruff check src/ tests/`，不能破坏现有测试。
 
 ## 1. 读取模块 `kiro.py`（R3、R5）

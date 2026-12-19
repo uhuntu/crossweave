@@ -581,6 +581,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // the standalone layout's `current` is a symlink; unsupported elsewhere
     fn standalone_layout_detected_from_path() {
         let root = std::env::temp_dir().join(format!("cw_codexpkg_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);

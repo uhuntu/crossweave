@@ -49,7 +49,7 @@ pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|a
        cw web [--port 8765] [--no-open]   # local browser workspace
        cw tray [--port 8765] [--open]     # system tray host for the local workspace
        cw mail add|index|search|read|thread|status|serve|attachments|timeline|related|contacts|locate|extract  # local Thunderbird index
-       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write] [--mail]  # MCP server (crossweave[mcp])
+       cw mcp [--root DIR] [--port 8788] [--public-url URL] [--password PW] [--allow-write] [--mail]  # MCP server
        cw mcp [service] install|status|start|stop|restart|logs|uninstall # manage cw mcp as a user service
        cw <N> <claude|codex|kimi|step|pi|opencode|zcode|agy|kiro|mcode> [native-options]
        cw <N> delete [-y]      # remove session files, keeping a backup
@@ -199,10 +199,56 @@ fn replace_standalone_word_cw(text: &str, name: &str) -> String {
 }
 
 pub fn usage(name: &str) -> String {
+    // On Windows the program is `cx.exe`; the command the user typed is `cx`.
+    let name = invoked_name(Some(name), None);
+    let name = name.as_str();
     if name.is_empty() || name == "cw" || name.contains('.') {
         return USAGE.to_string();
     }
     replace_standalone_word_cw(USAGE, name)
+}
+
+/// The command name a user typed: the `CW_PROG` a launcher script sets, else argv[0]'s file
+/// name without a trailing `.exe`.
+pub fn invoked_name(argv0: Option<&str>, cw_prog: Option<&str>) -> String {
+    if let Some(prog) = cw_prog.map(str::trim).filter(|p| !p.is_empty()) {
+        return prog.to_string();
+    }
+    let name = argv0
+        .and_then(|p| std::path::Path::new(p).file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    match name.len().checked_sub(4) {
+        Some(at) if name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(".exe") => {
+            name[..at].to_string()
+        }
+        _ => name.to_string(),
+    }
+}
+
+pub const AI_SESSIONS_USAGE: &str = "\
+Usage: ai-sessions [list|resume|stats] [options]
+
+ai-sessions is the legacy name of `cw sessions`, kept for old scripts:
+  ai-sessions [list] [options]   same as `cw sessions [options]`
+  ai-sessions resume ...         same as `cw resume ...`
+  ai-sessions stats ...          same as `cw stats ...`
+Run `cw --help` for everything else.";
+
+/// What `ai-sessions ARGS` means as `cw` arguments, or `None` for its help text. The
+/// subcommands are those of the Python `ai-sessions` (list, resume, stats); anything else is
+/// handed to `cw sessions`.
+pub fn ai_sessions_args(args: &[String]) -> Option<Vec<String>> {
+    let (cmd, rest) = match args.first().map(String::as_str) {
+        Some("-h" | "--help") => return None,
+        Some(v @ ("-v" | "--version")) => (v, &args[1..]),
+        Some("list") => ("sessions", &args[1..]),
+        Some(sub @ ("resume" | "stats")) => (sub, &args[1..]),
+        _ => ("sessions", args),
+    };
+    let mut out = vec![cmd.to_string()];
+    out.extend(rest.iter().cloned());
+    Some(out)
 }
 
 pub fn is_tool(name: &str) -> bool {
@@ -648,6 +694,55 @@ mod tests {
     }
 
     #[test]
+    fn translation_matches_python_build_command() {
+        // Expected values recorded from Python's `cli.build_command` before it was removed.
+        let ok: &[(&str, &[&str], &[&str])] = &[
+            ("codex", &["-p", "-c", "model_reasoning_effort=high", "fix it"],
+             &["codex", "exec", "-c", "model_reasoning_effort=high", "fix it"]),
+            ("codex", &["-p", "-c", "-c", "model=o3", "fix it"],
+             &["codex", "exec", "resume", "--last", "-c", "model=o3", "fix it"]),
+            ("codex", &["-p", "-c", "fix the flaky test"],
+             &["codex", "exec", "resume", "--last", "fix the flaky test"]),
+            ("codex", &["-c"], &["codex"]),
+            ("codex", &["-c", "model=o3"], &["codex", "-c", "model=o3"]),
+            ("claude", &["-c", "model=o3"], &["claude", "--continue", "model=o3"]),
+            ("kiro", &["hello"], &["kiro-cli", "chat", "hello"]),
+            ("kiro", &[], &["kiro-cli", "chat"]),
+            ("kiro", &["-p", "x"], &["kiro-cli", "chat", "--no-interactive", "x"]),
+            ("kiro", &["-c"], &["kiro-cli", "chat", "--resume"]),
+            ("kiro", &["-y", "hi"], &["kiro-cli", "chat", "--trust-all-tools", "hi"]),
+            ("kiro", &["-m", "claude-sonnet-4", "hi"],
+             &["kiro-cli", "chat", "--model", "claude-sonnet-4", "hi"]),
+            ("kiro", &["-p", "-y", "q"],
+             &["kiro-cli", "chat", "--no-interactive", "--trust-all-tools", "q"]),
+            ("kiro", &["-c", "-p", "q"], &["kiro-cli", "chat", "--no-interactive", "--resume", "q"]),
+            ("pi", &["-p", "-m", "step-5", "hi"], &["pi", "-p", "--model", "step-5", "hi"]),
+            ("pi", &["-c", "-y"], &["pi", "-c"]),
+            ("opencode", &["-c", "-y"], &["opencode", "-c", "--auto"]),
+            ("opencode", &["-p", "-m", "a/b", "hi"], &["opencode", "run", "-m", "a/b", "hi"]),
+        ];
+        for (tool, args, want) in ok {
+            let got = build_command_with(tool, &s(args), false, "/w", |_| false);
+            assert_eq!(got.ok(), Some(s(want)), "{tool} {args:?}");
+        }
+        let ide = "kiro --ide opens the IDE on this directory and takes no session flags or prompt";
+        let err: &[(&str, &[&str], &str)] = &[
+            ("kiro", &["-p"], "-p requires a prompt for kiro"),
+            ("kiro", &["--add-dir", "/x"], "--add-dir is not supported for kiro"),
+            ("kiro", &["--ide", "-p", "x"], ide),
+            ("kiro", &["--ide", "hello"], ide),
+            ("kiro", &["--ide", "-y"], ide),
+            ("kiro", &["--ide", "-m", "m"], ide),
+            ("pi", &["--add-dir", "/x"], "--add-dir is not supported for pi"),
+            ("opencode", &["-m"], "--model requires a value"),
+        ];
+        for (tool, args, want) in err {
+            let got = build_command_with(tool, &s(args), false, "/w", |_| false);
+            assert_eq!(got.err().map(|e| e.0), Some(want.to_string()), "{tool} {args:?}");
+        }
+    }
+
+    #[test]
     fn claude_codex_step_kimi_translation() {
         assert_eq!(
             build_command_with(
@@ -798,6 +893,30 @@ mod tests {
         assert!(aliased.contains("cwd"));
         assert!(aliased.contains("crossweave"));
         assert_eq!(usage("__main__.py"), base);
+        assert!(usage("cx.exe").starts_with("Usage: cx <"));
+        assert!(usage("AIMUX.EXE").starts_with("Usage: AIMUX <"));
+        assert_eq!(usage("cw.exe"), base);
+        assert_eq!(usage(".exe"), base);
+    }
+
+    #[test]
+    fn invoked_name_and_ai_sessions() {
+        assert_eq!(invoked_name(Some("/usr/local/bin/ai-sessions"), None), "ai-sessions");
+        assert_eq!(invoked_name(Some("cw.EXE"), None), "cw");
+        assert_eq!(invoked_name(Some("cw"), Some("ai-sessions")), "ai-sessions");
+        assert_eq!(invoked_name(Some("cw"), Some(" ")), "cw");
+        assert_eq!(invoked_name(None, None), "");
+
+        assert_eq!(ai_sessions_args(&s(&["--help"])), None);
+        assert_eq!(ai_sessions_args(&s(&[])), Some(s(&["sessions"])));
+        assert_eq!(
+            ai_sessions_args(&s(&["list", "--tool", "kiro"])),
+            Some(s(&["sessions", "--tool", "kiro"]))
+        );
+        assert_eq!(ai_sessions_args(&s(&["resume", "2"])), Some(s(&["resume", "2"])));
+        assert_eq!(ai_sessions_args(&s(&["stats"])), Some(s(&["stats"])));
+        assert_eq!(ai_sessions_args(&s(&["--version"])), Some(s(&["--version"])));
+        assert_eq!(ai_sessions_args(&s(&["--limit", "3"])), Some(s(&["sessions", "--limit", "3"])));
     }
 
     #[test]

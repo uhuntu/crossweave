@@ -1,13 +1,14 @@
+# Release smoke tests (ci/linux-release-smoke.sh) stage assets here.
+dist/
+
+# Left behind in checkouts from before 0.5.0, when crossweave was a Python package.
 __pycache__/
 *.egg-info/
-build/
-dist/
-*.pyc
 
 # The ZCode app's per-project state: session plan files and the index-exclusion
 # file it generates (which mirrors this very .gitignore), not project source.
 .zcode/
 .zcodeignore
 
-# Rust Stage 0+ workspace build artifacts
+# Rust build artifacts
 rust/target/

@@ -128,12 +128,17 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+/// Turns a `file://` URI or a plain path into an OS path, like Python's `_decode_uri`: drive
+/// paths (`c:/x`) always get Windows separators and `ntpath.normpath`, other paths are
+/// normalised the same way only on Windows.
 fn decode_uri(uri: &str) -> Option<String> {
     let trimmed = uri.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let mut path = if let Some(rest) = trimmed.strip_prefix("file://") {
+    let path = if let Some(rest) = trimmed.strip_prefix("file://") {
+        // urlparse drops the query and the fragment.
+        let rest = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
         let raw_path = if rest.starts_with('/') {
             rest
         } else {
@@ -157,19 +162,51 @@ fn decode_uri(uri: &str) -> Option<String> {
     }
     let b = path.as_bytes();
     if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        path = path.replace('/', "\\");
-        while path.len() > 3 && path.ends_with('\\') {
-            path.pop();
-        }
-        return Some(path);
+        return Some(nt_normpath(&path));
     }
-    #[cfg(windows)]
-    {
-        Some(path.replace('/', "\\"))
-    }
-    #[cfg(not(windows))]
-    {
+    if cfg!(windows) {
+        Some(nt_normpath(&path))
+    } else {
         Some(path)
+    }
+}
+
+/// Python's `ntpath.normpath`: `/` becomes `\`, repeated separators and `.` go, `..` removes
+/// the component before it (and is dropped at the root).
+fn nt_normpath(path: &str) -> String {
+    let path = path.replace('/', "\\");
+    let (drive, rest) = if path.len() >= 2 && path.as_bytes()[1] == b':' {
+        path.split_at(2)
+    } else if let Some(unc) = path.strip_prefix("\\\\").filter(|p| !p.starts_with('\\')) {
+        // \\server\share is the drive of a UNC path.
+        let end = match unc.find('\\') {
+            Some(i) => unc[i + 1..].find('\\').map_or(path.len(), |j| 2 + i + 1 + j),
+            None => path.len(),
+        };
+        path.split_at(end)
+    } else {
+        ("", path.as_str())
+    };
+    let root = if rest.starts_with('\\') { "\\" } else { "" };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in rest.split('\\') {
+        match part {
+            "" | "." => {}
+            ".." => match parts.last() {
+                Some(&last) if last != ".." => {
+                    parts.pop();
+                }
+                _ if !root.is_empty() => {}
+                _ => parts.push(".."),
+            },
+            _ => parts.push(part),
+        }
+    }
+    let out = format!("{drive}{root}{}", parts.join("\\"));
+    if out.is_empty() {
+        ".".to_string()
+    } else {
+        out
     }
 }
 
@@ -928,6 +965,69 @@ pub fn agy_schema(paths: &StorePaths) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decode_uri_gives_normalised_os_paths() {
+        // Expected values are what Python's `agy._decode_uri` returned.
+        let cases = [
+            ("file:///c%3A/Users/huntl/work/crossweave", r"c:\Users\huntl\work\crossweave"),
+            ("D:/proj//x/../y", r"D:\proj\y"),
+            (r"d:\a\\b\..\c", r"d:\a\c"),
+            ("c:/", r"c:\"),
+            ("D:", "D:"),
+            ("file:///D:/a/b/?q=1#frag", r"D:\a\b"),
+            ("D:/../x", r"D:\x"),
+            ("C:/a/./b/", r"C:\a\b"),
+        ];
+        for (uri, want) in cases {
+            assert_eq!(decode_uri(uri).as_deref(), Some(want), "{uri}");
+        }
+        assert_eq!(decode_uri("  "), None);
+        assert_eq!(decode_uri("file://"), None);
+    }
+
+    #[test]
+    fn decode_uri_keeps_posix_paths_off_windows() {
+        let plain = decode_uri("file:///tmp/my%20dir/");
+        let unc = decode_uri("file://server/share/dir");
+        let home = decode_uri("/home/hunt/work/crossweave");
+        if cfg!(windows) {
+            assert_eq!(plain.as_deref(), Some(r"\tmp\my dir"));
+            assert_eq!(unc.as_deref(), Some(r"\share\dir"));
+            assert_eq!(home.as_deref(), Some(r"\home\hunt\work\crossweave"));
+        } else {
+            assert_eq!(plain.as_deref(), Some("/tmp/my dir/"));
+            assert_eq!(unc.as_deref(), Some("/share/dir"));
+            assert_eq!(home.as_deref(), Some("/home/hunt/work/crossweave"));
+        }
+    }
+
+    #[test]
+    fn nt_normpath_matches_ntpath() {
+        let cases = [
+            (r"\\srv\share\a\..\b", r"\\srv\share\b"),
+            ("a/../../b", r"..\b"),
+            ("/a/../..", r"\"),
+            (r"\\srv", r"\\srv"),
+            (".", "."),
+            ("", "."),
+        ];
+        for (path, want) in cases {
+            assert_eq!(nt_normpath(path), want, "{path}");
+        }
+    }
+
+    #[test]
+    fn workspace_cwd_reads_json_and_newline_lists() {
+        let json = r#"["", "file:///c%3A/Users/huntl/work/crossweave"]"#;
+        assert_eq!(
+            workspace_cwd(Some(json)).as_deref(),
+            Some(r"c:\Users\huntl\work\crossweave")
+        );
+        assert_eq!(workspace_cwd(Some("[not json")), None);
+        assert_eq!(workspace_cwd(Some("   ")), None);
+        assert_eq!(workspace_cwd(None), None);
+    }
 
     #[test]
     fn detects_agy_acp_approval_prompts() {

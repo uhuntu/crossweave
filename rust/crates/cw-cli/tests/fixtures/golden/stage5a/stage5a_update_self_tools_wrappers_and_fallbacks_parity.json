@@ -1,0 +1,10 @@
+{
+  "calls": [
+    {
+      "code": 1,
+      "label": "[\"update\", \"bogus\"] [] iso_path=true",
+      "stderr": "cw update: unexpected argument 'bogus' (expected 'tools' or 'all')\n",
+      "stdout": ""
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 use std::env;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use cw_core::alias::cmd_alias;
@@ -46,7 +46,23 @@ fn contains_id_char(s: &str) -> bool {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().collect();
+    let mut args: Vec<String> = env::args().collect();
+    // Launcher scripts (Windows .cmd, a bash launcher where symlinks are unavailable) name
+    // the command in CW_PROG. Drop it so the tools cw starts do not inherit it.
+    let cw_prog = env::var("CW_PROG").ok();
+    if cw_prog.is_some() {
+        env::remove_var("CW_PROG");
+    }
+    let prog = cli::invoked_name(args.first().map(String::as_str), cw_prog.as_deref());
+    if prog.eq_ignore_ascii_case("ai-sessions") {
+        match cli::ai_sessions_args(args.get(1..).unwrap_or(&[])) {
+            Some(cw_args) => args.splice(1.., cw_args).for_each(drop),
+            None => {
+                println!("{}", cli::AI_SESSIONS_USAGE);
+                return ExitCode::SUCCESS;
+            }
+        }
+    }
     let argv = if args.len() > 1 { &args[1..] } else { &[] };
 
     if let Some(first) = argv.first().map(String::as_str) {
@@ -55,12 +71,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         if first == "-h" || first == "--help" {
-            let prog = args
-                .first()
-                .and_then(|p| Path::new(p).file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            println!("{}", cli::usage(prog));
+            println!("{}", cli::usage(&prog));
             return ExitCode::SUCCESS;
         }
     }
@@ -100,7 +111,9 @@ fn main() -> ExitCode {
         "show" => return ExitCode::from(cmd_show(&paths, rest) as u8),
         "export" => return ExitCode::from(cmd_export(&paths, rest) as u8),
         "stats" => return ExitCode::from(cmd_stats(&paths, rest) as u8),
-        "doctor" if rest == ["--mail"] => return mail_backend(argv),
+        "doctor" if rest == ["--mail"] => {
+            return ExitCode::from(cw_core::mail_source::cmd_doctor_mail())
+        }
         "doctor" => return ExitCode::from(cmd_doctor(&paths, rest) as u8),
         "delete" => return ExitCode::from(cmd_delete(&paths, rest) as u8),
         "rename" => return ExitCode::from(cmd_rename(&paths, rest) as u8),
@@ -119,17 +132,7 @@ fn main() -> ExitCode {
             return ExitCode::from(cmd_web(&paths, &gargs) as u8);
         }
         "tray" => return ExitCode::from(cmd_tray(&paths, rest) as u8),
-        "mail"
-            if matches!(
-                rest.first().map(String::as_str),
-                Some("index" | "add" | "serve" | "related" | "locate" | "extract")
-            ) =>
-        {
-            return mail_backend(argv)
-        }
         "mail" => return ExitCode::from(cw_core::mail::cmd(rest)),
-        // The mail tools exist only in the Python MCP server.
-        "mcp" if rest.iter().any(|a| a == "--mail") => return mail_backend(argv),
         "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
@@ -160,10 +163,6 @@ fn main() -> ExitCode {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
             ResumeAction::Exec(cmd) => return exec_or_die(&cmd),
         }
-    }
-
-    if cli::SUBCOMMANDS.contains(&first.as_str()) {
-        return delegate_to_python(argv);
     }
 
     if !cli::is_tool(first) && contains_id_char(first) {
@@ -341,7 +340,9 @@ fn exec_or_die(cmd: &[String]) -> ExitCode {
     }
     #[cfg(not(unix))]
     {
-        match Command::new(&cmd[0]).args(&cmd[1..]).status() {
+        // npm-installed tools (pi, opencode, ...) are .cmd shims on Windows.
+        let argv = cw_core::common::spawnable(cmd);
+        match Command::new(&argv[0]).args(&argv[1..]).status() {
             Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 eprintln!("cw: '{}' not found on PATH", cmd[0]);
@@ -353,129 +354,4 @@ fn exec_or_die(cmd: &[String]) -> ExitCode {
             }
         }
     }
-}
-
-fn find_python_repo() -> Option<PathBuf> {
-    if let Ok(explicit) = env::var("CW_PY_REPO") {
-        let p = PathBuf::from(explicit);
-        if p.join("src").join("crossweave").is_dir() {
-            return Some(p);
-        }
-    }
-
-    if let Ok(exe) = env::current_exe() {
-        let resolved = exe.canonicalize().unwrap_or(exe);
-        for ancestor in resolved.ancestors() {
-            if ancestor.join("src").join("crossweave").is_dir() {
-                return Some(ancestor.to_path_buf());
-            }
-        }
-    }
-
-    if let Ok(cwd) = env::current_dir() {
-        for ancestor in cwd.ancestors() {
-            if ancestor.join("src").join("crossweave").is_dir() {
-                return Some(ancestor.to_path_buf());
-            }
-        }
-    }
-
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
-        let shared = home.join(".local").join("share").join("crossweave");
-        if shared.join("src").join("crossweave").is_dir() {
-            return Some(shared);
-        }
-    }
-
-    None
-}
-
-fn python_bin() -> String {
-    env::var("CW_PY_BIN").unwrap_or_else(|_| {
-        if cfg!(windows) {
-            "python".to_string()
-        } else {
-            "python3".to_string()
-        }
-    })
-}
-
-fn configure_pythonpath() {
-    if let Some(repo) = find_python_repo() {
-        let src = repo.join("src");
-        if src.is_dir() {
-            let existing = env::var_os("PYTHONPATH");
-            let mut paths = vec![src];
-            if let Some(ex) = existing {
-                paths.extend(env::split_paths(&ex));
-            }
-            if let Ok(joined) = env::join_paths(paths) {
-                env::set_var("PYTHONPATH", joined);
-            }
-        }
-    }
-}
-
-fn delegate_to_python(argv: &[String]) -> ExitCode {
-    let py = python_bin();
-
-    if let Some(repo) = find_python_repo() {
-        let shim = repo.join("bin").join("cw");
-        if shim.is_file() {
-            let mut cmd = vec![py, shim.to_string_lossy().into_owned()];
-            cmd.extend(argv.iter().cloned());
-            return exec_or_die(&cmd);
-        }
-        configure_pythonpath();
-    }
-
-    let mut cmd = vec![
-        py,
-        "-c".to_string(),
-        "from crossweave.cli import main; main()".to_string(),
-    ];
-    cmd.extend(argv.iter().cloned());
-    exec_or_die(&cmd)
-}
-
-fn mail_backend(argv: &[String]) -> ExitCode {
-    let home = cw_core::common::resolve_home_dir();
-    let repo = env::var_os("CW_PY_REPO")
-        .map(PathBuf::from)
-        .or_else(|| {
-            env::current_exe()
-                .ok()?
-                .ancestors()
-                .find(|p| p.join("src/crossweave/mail.py").is_file())
-                .map(Path::to_path_buf)
-        })
-        .or_else(|| {
-            [
-                home.join(".local/share/crossweave-mail"),
-                home.join(".local/share/crossweave"),
-            ]
-            .into_iter()
-            .find(|p| p.join("src/crossweave/mail.py").is_file())
-        });
-    let Some(repo) = repo else {
-        eprintln!("Set CW_PY_REPO to a Crossweave checkout with Thunderbird support.");
-        return ExitCode::FAILURE;
-    };
-    let py = repo.join(if cfg!(windows) {
-        ".venv/Scripts/python.exe"
-    } else {
-        ".venv/bin/python"
-    });
-    let mut cmd = vec![
-        env::var("CW_PY_BIN").unwrap_or_else(|_| {
-            if py.is_file() {
-                py.to_string_lossy().into_owned()
-            } else {
-                python_bin()
-            }
-        }),
-        repo.join("bin/cw").to_string_lossy().into_owned(),
-    ];
-    cmd.extend_from_slice(argv);
-    exec_or_die(&cmd)
 }

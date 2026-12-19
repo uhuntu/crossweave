@@ -1,3 +1,7 @@
+//! Replays golden outputs recorded on Linux (see tests/fixtures/README.md) and drives
+//! POSIX sh fake tools, so it runs on Unix only.
+#![cfg(unix)]
+
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
@@ -8,20 +12,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+mod common;
+use common::{remove_stable_root, stable_root, Golden};
+
 fn cw_bin() -> &'static str {
     env!("CARGO_BIN_EXE_cw")
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
 
 struct SearchEnv {
     root: PathBuf,
@@ -34,12 +31,7 @@ struct SearchEnv {
 
 impl SearchEnv {
     fn new(tag: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("cw_search_parity_{tag}_{nanos}"));
-        let _ = fs::remove_dir_all(&root);
+        let root = stable_root(&format!("cw_search_parity_{tag}"));
         let home = root.join("home");
         let workdir = root.join("workdir");
         let vault = root.join("vault");
@@ -62,7 +54,7 @@ impl SearchEnv {
 
 impl Drop for SearchEnv {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        remove_stable_root(&self.root);
     }
 }
 
@@ -80,99 +72,106 @@ fn write_lines_at(path: &Path, lines: &[Value], mtime: SystemTime) {
     f.set_modified(mtime).unwrap();
 }
 
-fn install_mock_judge(dir: &Path, name: &str, py_body: &str) {
+fn install_mock_judge(dir: &Path, name: &str, body: &str) {
     let path = dir.join(name);
-    let script = format!("#!/usr/bin/env python3\n{py_body}\n");
+    let script = format!("#!/bin/sh\n{body}");
     fs::write(&path, script).unwrap();
     let mut perms = fs::metadata(&path).unwrap().permissions();
     perms.set_mode(0o755);
     fs::set_permissions(&path, perms).unwrap();
 }
 
-fn install_standard_mocks(env: &SearchEnv) {
-    let script = r#"
-import os, sys, re
+/// POSIX sh judge used for every judge name. See the comments in the script.
+const MOCK_JUDGE: &str = r#"# Stand-in for the judge CLIs (step, claude, pi, agy) that `cw search` asks
+# to rank candidates.
+judge_name=$(basename "$0")
+if [ "$judge_name" = agy ]; then
+    prompt=
+    for arg in "$@"; do
+        case $arg in --print=*) prompt=${arg#--print=}; break ;; esac
+    done
+else
+    prompt=$(cat; printf x)
+    prompt=${prompt%x}
+fi
 
-log_path = os.environ.get("CW_MOCK_LOG")
-judge_name = os.path.basename(sys.argv[0])
-if judge_name == "agy":
-    prompt = next((a[len("--print="):] for a in sys.argv[1:] if a.startswith("--print=")), "")
-else:
-    prompt = sys.stdin.read()
+if [ -n "$CW_MOCK_LOG" ]; then
+    printf '=== JUDGE=%s ===\n%s\n=== END ===\n' "$judge_name" "$prompt" >>"$CW_MOCK_LOG"
+fi
 
-if log_path:
-    with open(log_path, "a", encoding="utf-8") as fh:
-        fh.write(f"=== JUDGE={judge_name} ===\n{prompt}\n=== END ===\n")
+if [ "$CW_MOCK_FAIL_JUDGE" = "$judge_name" ]; then
+    case $prompt in
+        *"$CW_MOCK_FAIL_SUBSTR"*)
+            printf '%s\n' "${CW_MOCK_FAIL_MSG:-Failed to authenticate: token expired}" >&2
+            exit "${CW_MOCK_FAIL_CODE:-1}"
+            ;;
+    esac
+fi
 
-fail_judge = os.environ.get("CW_MOCK_FAIL_JUDGE", "")
-fail_substr = os.environ.get("CW_MOCK_FAIL_SUBSTR", "")
-if fail_judge == judge_name and (not fail_substr or fail_substr in prompt):
-    msg = os.environ.get("CW_MOCK_FAIL_MSG", "Failed to authenticate: token expired")
-    sys.stderr.write(msg + "\n")
-    sys.exit(int(os.environ.get("CW_MOCK_FAIL_CODE", "1")))
+mode=${CW_MOCK_MODE:-none}
+if [ "$mode" = none ]; then
+    echo none
+    exit 0
+fi
 
-mode = os.environ.get("CW_MOCK_MODE", "none")
-if mode == "none":
-    print("none")
-    sys.exit(0)
+prev=0
+if [ "$mode" = all_once ]; then
+    if [ -f "$CW_MOCK_COUNT_FILE" ]; then
+        prev=$(cat "$CW_MOCK_COUNT_FILE")
+    fi
+    prev=${prev:-0}
+    printf '%s' "$((prev + 1))" >"$CW_MOCK_COUNT_FILE"
+fi
 
-if mode == "bare":
-    nums = []
-    for line in prompt.splitlines():
-        m = re.match(r"^(\d+)\.\s+\[", line)
-        if m and "sem_hit" in line:
-            nums.append(m.group(1))
-    print(", ".join(nums) if nums else "none")
-    sys.exit(0)
-
-if mode == "all_once":
-    count_file = os.environ["CW_MOCK_COUNT_FILE"]
-    prev = 0
-    if os.path.exists(count_file):
-        prev = int(open(count_file).read().strip() or "0")
-    with open(count_file, "w") as fh:
-        fh.write(str(prev + 1))
-    indices = [m.group(1) for line in prompt.splitlines() if (m := re.match(r"^(\d+)\.\s+\[", line))]
-    if prev % 2 == 0:
-        for n in indices:
-            print(f"{n}: picked everything")
-    else:
-        print(f"{indices[-1]}: focused hit")
-    sys.exit(0)
-
-# Default "smart" mode: match lines containing marker from CW_MOCK_MARKER (in reverse order to test judge ranking!)
-marker = os.environ.get("CW_MOCK_MARKER", "sem_hit")
-hits = []
-for line in prompt.splitlines():
-    m = re.match(r"^(\d+)\.\s+\[", line)
-    if m and marker in line:
-        hits.append(int(m.group(1)))
-
-if not hits:
-    print("none")
-else:
-    # Reverse order proves judge rank is preserved instead of recency order
-    for idx, n in enumerate(reversed(hits)):
-        print(f"{n}: reason for hit rank {idx + 1}")
+# Candidate lines look like "12. [tool] ...". "bare" lists the sem_hit numbers, "all_once" picks
+# everything on even calls and only the last candidate on odd ones, and the default "smart" mode
+# ranks the lines containing CW_MOCK_MARKER in reverse order (proving the judge rank is kept).
+want=sem_hit
+if [ "$mode" != bare ]; then
+    want=${CW_MOCK_MARKER:-sem_hit}
+fi
+printf '%s\n' "$prompt" | awk -v mode="$mode" -v want="$want" -v prev="$prev" '
+match($0, /^[0-9]+\.[[:space:]]+\[/) {
+    n = substr($0, 1, index($0, ".") - 1)
+    idx[++count] = n
+    if (index($0, want)) hit[++hits] = n
+}
+END {
+    if (mode == "bare") {
+        if (!hits) { print "none"; exit }
+        s = hit[1]
+        for (i = 2; i <= hits; i++) s = s ", " hit[i]
+        print s
+    } else if (mode == "all_once") {
+        if (prev % 2 == 0) {
+            for (i = 1; i <= count; i++) print idx[i] ": picked everything"
+        } else {
+            print idx[count] ": focused hit"
+        }
+    } else {
+        if (!hits) { print "none"; exit }
+        for (i = hits; i >= 1; i--) print (hit[i] + 0) ": reason for hit rank " (hits - i + 1)
+    }
+}'
 "#;
+
+fn install_standard_mocks(env: &SearchEnv) {
     for name in ["step", "claude", "pi", "agy"] {
-        install_mock_judge(&env.mock_bin, name, script);
+        install_mock_judge(&env.mock_bin, name, MOCK_JUDGE);
     }
 }
 
-fn python_dir() -> String {
+fn system_path() -> String {
     // Isolate PATH to mock_bin + system dirs so real `step`/`claude`/`pi`/`agy` binaries never leak in.
     "/usr/bin:/bin".to_string()
 }
 
 fn run_bin(
     env: &SearchEnv,
-    rust: bool,
     args: &[&str],
     extra_env: &[(&str, &str)],
     include_step: bool,
 ) -> Output {
-    let repo = repo_root();
     let bin_dir = if include_step {
         env.mock_bin.clone()
     } else {
@@ -188,15 +187,9 @@ fn run_bin(
         }
         alt
     };
-    let path_env = format!("{}:{}", bin_dir.display(), python_dir());
+    let path_env = format!("{}:{}", bin_dir.display(), system_path());
 
-    let mut cmd = if rust {
-        Command::new(cw_bin())
-    } else {
-        let mut c = Command::new("python3");
-        c.arg(repo.join("bin").join("cw"));
-        c
-    };
+    let mut cmd = Command::new(cw_bin());
     cmd.args(args)
         .current_dir(&env.workdir)
         .env("HOME", &env.home)
@@ -212,11 +205,6 @@ fn run_bin(
         .env_remove("XDG_CACHE_HOME")
         .env_remove("CROSSWEAVE_EXTRA_HOMES")
         .env_remove("OBSIDIAN_VAULT");
-    if rust {
-        cmd.env("CW_PY_REPO", &repo);
-    } else {
-        cmd.env("PYTHONPATH", repo.join("src"));
-    }
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
@@ -228,7 +216,27 @@ fn read_cache(path: &Path) -> Option<Value> {
     Some(serde_json::from_slice(&bytes).expect("last_list.json should be valid JSON"))
 }
 
+fn golden(name: &str, env: &SearchEnv) -> Golden {
+    let mut g = Golden::new(&format!("stage2/{name}"));
+    g.sub("$ROOT", &env.root);
+    g
+}
+
+/// The reference output, recorded from the Python implementation before it was removed.
+/// `CW_BLESS=1` re-records it from the Rust binary.
+fn reference(
+    g: &mut Golden,
+    env: &SearchEnv,
+    args: &[&str],
+    extra_env: &[(&str, &str)],
+    include_step: bool,
+) -> Output {
+    let label = format!("{args:?} {extra_env:?} step={include_step}");
+    g.output(&label, || run_bin(env, args, extra_env, include_step))
+}
+
 fn assert_search_parity(
+    g: &mut Golden,
     env: &SearchEnv,
     args: &[&str],
     extra_env: &[(&str, &str)],
@@ -236,11 +244,14 @@ fn assert_search_parity(
 ) -> (Output, Output) {
     let cache_path = env.home.join(".cache/crossweave/last_list.json");
     let _ = fs::remove_file(&cache_path);
-    let py = run_bin(env, false, args, extra_env, include_step);
-    let py_cache = read_cache(&cache_path);
+    let py = reference(g, env, args, extra_env, include_step);
+    let py_cache = g.value("last_list.json", || {
+        serde_json::to_value(read_cache(&cache_path)).unwrap()
+    });
+    let py_cache = Some(py_cache).filter(|v| !v.is_null());
 
     let _ = fs::remove_file(&cache_path);
-    let rs = run_bin(env, true, args, extra_env, include_step);
+    let rs = run_bin(env, args, extra_env, include_step);
     let rs_cache = read_cache(&cache_path);
 
     let py_out = String::from_utf8_lossy(&py.stdout);
@@ -284,14 +295,15 @@ fn assert_search_parity(
 #[test]
 fn parity_search_cli_errors_and_empty_store() {
     let env = SearchEnv::new("cli_errors");
+    let mut g = golden("parity_search_cli_errors_and_empty_store", &env);
     install_standard_mocks(&env);
 
-    assert_search_parity(&env, &["search"], &[], true);
-    assert_search_parity(&env, &["search", "--tool"], &[], true);
-    assert_search_parity(&env, &["search", "--tool", "bogus", "foo"], &[], true);
-    assert_search_parity(&env, &["search", "--judge"], &[], true);
-    assert_search_parity(&env, &["search", "--judge", "codex", "foo"], &[], true);
-    assert_search_parity(&env, &["search", "foo"], &[], true);
+    assert_search_parity(&mut g, &env, &["search"], &[], true);
+    assert_search_parity(&mut g, &env, &["search", "--tool"], &[], true);
+    assert_search_parity(&mut g, &env, &["search", "--tool", "bogus", "foo"], &[], true);
+    assert_search_parity(&mut g, &env, &["search", "--judge"], &[], true);
+    assert_search_parity(&mut g, &env, &["search", "--judge", "codex", "foo"], &[], true);
+    assert_search_parity(&mut g, &env, &["search", "foo"], &[], true);
 }
 
 fn seed_all_store_literal_fixtures(env: &SearchEnv) {
@@ -432,26 +444,27 @@ fn seed_all_store_literal_fixtures(env: &SearchEnv) {
 #[test]
 fn parity_literal_scan_across_stores_tools_and_cjk() {
     let env = SearchEnv::new("literal");
+    let mut g = golden("parity_literal_scan_across_stores_tools_and_cjk", &env);
     install_standard_mocks(&env);
     seed_all_store_literal_fixtures(&env);
 
     // 1. aria2c hits claude (tool_use), codex (output), kimi (output.log), opencode (SQLite output), zcode (SQLite output)
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "aria2c"],
         &[("CW_MOCK_MODE", "none")],
         true,
     );
 
     // 2. Short <=3 ASCII word boundary: "cra" matches "cra token only", excludes "craftsmanship"
-    assert_search_parity(&env, &["search", "cra"], &[("CW_MOCK_MODE", "none")], true);
+    assert_search_parity(&mut g, &env, &["search", "cra"], &[("CW_MOCK_MODE", "none")], true);
 
     // 3. Case-folding "k" matches U+212A Kelvin sign
-    assert_search_parity(&env, &["search", "k"], &[("CW_MOCK_MODE", "none")], true);
+    assert_search_parity(&mut g, &env, &["search", "k"], &[("CW_MOCK_MODE", "none")], true);
 
     // 4. CJK match in thinking block
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "编译器"],
         &[("CW_MOCK_MODE", "none")],
         true,
@@ -459,7 +472,7 @@ fn parity_literal_scan_across_stores_tools_and_cjk() {
 
     // 5. Filtered by --tool
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "aria2c", "--tool", "kimi"],
         &[("CW_MOCK_MODE", "none")],
         true,
@@ -469,6 +482,7 @@ fn parity_literal_scan_across_stores_tools_and_cjk() {
 #[test]
 fn parity_semantic_ranking_dedup_why_bare_and_all_truncation() {
     let env = SearchEnv::new("semantic");
+    let mut g = golden("parity_semantic_ranking_dedup_why_bare_and_all_truncation", &env);
     install_standard_mocks(&env);
 
     let now = SystemTime::now();
@@ -506,7 +520,7 @@ fn parity_semantic_ranking_dedup_why_bare_and_all_truncation() {
 
     // Default: exact (2) + top 10 semantic + "... and 2 weaker matches not shown ..."
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "target_exact"],
         &[("CW_MOCK_MODE", "smart"), ("CW_MOCK_MARKER", "sem_hit")],
         true,
@@ -514,7 +528,7 @@ fn parity_semantic_ranking_dedup_why_bare_and_all_truncation() {
 
     // --all: includes archived subagent + all 12 semantic hits
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "target_exact", "--all"],
         &[("CW_MOCK_MODE", "smart"), ("CW_MOCK_MARKER", "sem_hit")],
         true,
@@ -522,7 +536,7 @@ fn parity_semantic_ranking_dedup_why_bare_and_all_truncation() {
 
     // --why: prints full indented why lines
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "target_exact", "--why"],
         &[("CW_MOCK_MODE", "smart"), ("CW_MOCK_MARKER", "sem_hit")],
         true,
@@ -530,7 +544,7 @@ fn parity_semantic_ranking_dedup_why_bare_and_all_truncation() {
 
     // Bare number reply -> inline WHY disabled
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "target_exact"],
         &[("CW_MOCK_MODE", "bare")],
         true,
@@ -540,6 +554,7 @@ fn parity_semantic_ranking_dedup_why_bare_and_all_truncation() {
 #[test]
 fn parity_vault_notes_fresh_stale_and_raw_fallback() {
     let env = SearchEnv::new("vault");
+    let mut g = golden("parity_vault_notes_fresh_stale_and_raw_fallback", &env);
     install_standard_mocks(&env);
 
     let now = SystemTime::now();
@@ -600,7 +615,7 @@ fn parity_vault_notes_fresh_stale_and_raw_fallback() {
     .unwrap();
 
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "nfc_token"],
         &[
             ("CW_MOCK_MODE", "smart"),
@@ -617,6 +632,7 @@ fn parity_vault_notes_fresh_stale_and_raw_fallback() {
 #[test]
 fn parity_judge_fallback_errors_and_all_picked_reask() {
     let env = SearchEnv::new("fallback");
+    let mut g = golden("parity_judge_fallback_errors_and_all_picked_reask", &env);
     install_standard_mocks(&env);
 
     let now = SystemTime::now();
@@ -644,7 +660,7 @@ fn parity_judge_fallback_errors_and_all_picked_reask() {
 
     // 1. Missing `step` on PATH -> falls back cleanly to `claude`
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "exact_only_hit"],
         &[("CW_MOCK_MODE", "smart"), ("CW_MOCK_MARKER", "sem_hit")],
         false,
@@ -652,7 +668,7 @@ fn parity_judge_fallback_errors_and_all_picked_reask() {
 
     // 2. Auth failure on `step` -> falls back to `claude`
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "exact_only_hit"],
         &[
             ("CW_MOCK_MODE", "smart"),
@@ -664,7 +680,7 @@ fn parity_judge_fallback_errors_and_all_picked_reask() {
 
     // 3. Pinned --judge step failing WITH exact matches -> degrades cleanly with exit 0
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "--judge", "step", "exact_only_hit"],
         &[("CW_MOCK_FAIL_JUDGE", "step")],
         true,
@@ -672,7 +688,7 @@ fn parity_judge_fallback_errors_and_all_picked_reask() {
 
     // 4. Pinned --judge step failing WITHOUT exact matches -> exits 1 with hint
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "--judge", "step", "no_literal_anywhere"],
         &[("CW_MOCK_FAIL_JUDGE", "step")],
         true,
@@ -681,9 +697,9 @@ fn parity_judge_fallback_errors_and_all_picked_reask() {
     // 5. ALL_PICKED_MIN (>=5 candidates, judge picks all of them -> re-ask once)
     let py_cnt = env.root.join("py_cnt.txt");
     let rs_cnt = env.root.join("rs_cnt.txt");
-    let py = run_bin(
+    let py = reference(
+        &mut g,
         &env,
-        false,
         &["search", "exact_only_hit"],
         &[
             ("CW_MOCK_MODE", "all_once"),
@@ -693,7 +709,6 @@ fn parity_judge_fallback_errors_and_all_picked_reask() {
     );
     let rs = run_bin(
         &env,
-        true,
         &["search", "exact_only_hit"],
         &[
             ("CW_MOCK_MODE", "all_once"),
@@ -715,6 +730,7 @@ fn parity_judge_fallback_errors_and_all_picked_reask() {
 #[test]
 fn parity_agy_judge_and_multi_batch_chunking() {
     let env = SearchEnv::new("multibatch");
+    let mut g = golden("parity_agy_judge_and_multi_batch_chunking", &env);
     install_standard_mocks(&env);
 
     let now = SystemTime::now();
@@ -748,7 +764,7 @@ fn parity_agy_judge_and_multi_batch_chunking() {
 
     // 1. --judge agy exercises non-stdin `--print=<prompt>` arg + 2-batch ordering across chunks
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "--judge", "agy", "exact_mb_topic"],
         &[
             ("CW_MOCK_MODE", "smart"),
@@ -763,7 +779,7 @@ fn parity_agy_judge_and_multi_batch_chunking() {
 
     // 2. Partial batch failure: batch 1/2 succeeds, batch 2/2 fails on `batch_fail_marker`
     assert_search_parity(
-        &env,
+        &mut g, &env,
         &["search", "--judge", "step", "exact_mb_topic"],
         &[
             ("CW_MOCK_MODE", "smart"),

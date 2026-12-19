@@ -1,0 +1,88 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"wiki\"] cwd=None []",
+      "stderr": "",
+      "stdout": "No wiki pages yet -- `cw wiki <topic>` writes the first.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"SBOM\"] cwd=None []",
+      "stderr": "Scanning 1 sessions for exact matches: 'SBOM' ...\nAsking step to judge 1 sessions against: 'SBOM' ...\nAsking step to judge the wiki page for 'SBOM' (1 sessions) ...\n",
+      "stdout": "wiki: _wiki/SBOM.md\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"SCA\"] cwd=None []",
+      "stderr": "Scanning 1 sessions for exact matches: 'SCA' ...\nAsking step to judge 1 sessions against: 'SCA' ...\nAsking step to judge the wiki page for 'SCA' (1 sessions) ...\n",
+      "stdout": "wiki: _wiki/SCA.md\n"
+    },
+    {
+      "label": "_wiki/SCA.md",
+      "value": "---\ntitle: \"SCA\"\nkind: cw-wiki\nbuilt: <TS_ISO>\njudge: \"step\"\ntopic: \"SCA\"\nsources: [\"codex aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"]\nrebuild: \"cw wiki \\\"SCA\\\"\"\ntags: [cw-wiki]\n---\n# SCA\n\n## 概要\n- 见 [[SBOM]] 与 `grype sbom:<SBOM>` [S1]\n\n## 相关 / Related pages\n\n- [[SBOM]] — SBOM · 1 shared session\n\n## 来源 / Sources\n\n- **S1** SBOM and SCA workflow · codex · 1h ago · `cw resume codex aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa` · 原文: `cw show codex aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa`\n\n<!-- cw wiki: 下面是你自己的内容，重建时保留 / your own notes below survive rebuilds -->\n\n## 我的补充\n\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\"] cwd=None []",
+      "stderr": "",
+      "stdout": "  SBOM  (1 session, built $NOW_SP)\n  SCA  (1 session, built $NOW_SP)\n"
+    },
+    {
+      "code": 2,
+      "label": "[\"wiki\", \"--discover\", \"--dry-run\"] cwd=None []",
+      "stderr": "cw wiki: unknown option '--dry-run'\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"--stale\"] cwd=None []",
+      "stderr": "",
+      "stdout": "  SBOM  (SBOM, built 2020-01-01 00:00)\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"--rebuild\", \"-y\"] cwd=None []",
+      "stderr": "Scanning 1 sessions for exact matches: 'SBOM' ...\nAsking step to judge 1 sessions against: 'SBOM' ...\nAsking step to judge the wiki page for 'SBOM' (1 sessions) ...\n",
+      "stdout": "wiki: _wiki/SBOM.md\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"--project\"] cwd=None []",
+      "stderr": "Asking step to judge the project page for 'board' (2 notes) ...\n",
+      "stdout": "wiki: board/_project.md\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"--projects\", \"-y\"] cwd=None []",
+      "stderr": "",
+      "stdout": "Every project page is current.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"--project\", \"board\"] cwd=None []",
+      "stderr": "Asking step to judge the project page for 'board' (+1 notes) ...\n",
+      "stdout": "wiki: board/_project.md\n"
+    },
+    {
+      "label": "board/_project.md",
+      "value": "---\ntitle: \"board 项目概览 / overview\"\nkind: cw-project\nproject: \"board\"\nbuilt: <TS_ISO>\njudge: \"step\"\nsources: [\"2099-01-01 回归通过\", \"2026-11-05 回归\", \"2026-11-01 USB 枚举\"]\nread: [\"2099-01-01 回归通过\", \"2026-11-05 回归\", \"2026-11-01 USB 枚举\"]\nrebuild: \"cw wiki --project board\"\ntags: [cw-project]\n---\n# board\n\nBuilt by `cw wiki --project` from 3 notes in this folder; rebuilt when they change. Your own part is the section under the marker at the end.\n\n## 概要\n- board 是 USB 灯条固件。[[2026-11-05 回归|N2]]\n\n## 现状\n- 回归已通过。[[2099-01-01 回归通过|N1]][[2026-11-01 USB 枚举|N3]]\n\n## 来源 / Notes\n\n- **N1** [[2099-01-01 回归通过]] · claude · 2099-01-01\n- **N2** [[2026-11-05 回归]] · claude · 2026-11-05\n- **N3** [[2026-11-01 USB 枚举]] · claude · 2026-11-01\n\n<!-- cw wiki: 下面是你自己的内容，重建时保留 / your own notes below survive rebuilds -->\n\n## 我的补充\n\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"wiki\", \"--lint\", \"-y\"] cwd=None [(\"CW_LLM_WIKI\", \"$ROOT/work-wiki\"), (\"CW_LLM_WIKI_API\", \"http://127.0.0.1:9\")]",
+      "stderr": "Asking step to judge the review of 'board' ...\n",
+      "stdout": "cw wiki: lint -- 1 project pages behind; 1 sessions without a note; 2 LLM Wiki reviews open; 1 possible duplicate LLM Wiki pages; review findings in board\nreport: _lint.md\n"
+    },
+    {
+      "label": "_lint.md",
+      "value": "---\nkind: cw-lint\ngenerated: <TS_ISO>\ntags: [cw-lint]\n---\n# Vault lint\n\nRewritten by `cw wiki --lint` on every run. Nothing is changed until you run the commands below.\n\n## 项目概览需要更新 / Project pages behind\n\n- [[board/_project|board]]\n\nFix: `cw wiki --projects`\n\n## 没有笔记的会话 / Sessions without a note\n\n- 1 sessions of three turns or more\n\nFix: `cw note --all --since 30d` (or without --since for all)\n\n## board\n\n### 矛盾\n- 无\n\n### 可能已过时\n- 旧问题已关闭。[[2099-01-01 回归通过|N1]]\n\n### 缺口\n- 无\n\nFix: `cw wiki --project board --full` rebuilds the page from all its notes; or correct it under the marker at its end\n\n## LLM Wiki (<LLM_WIKI>)\n\n### 待处理的 Review / Unresolved reviews (2)\n\nOpen the Review tab in LLM Wiki to act on these; contradictions first.\n\n**contradiction** (1)\n\n- LPO register — `wiki/concepts/lpo.md`\n\n**suggestion** (1)\n\n- Write a guide\n\n### 可能重复的页面 / Pages that may be one thing\n\n- 重复 / same name: `concepts/DevGetter`, `entities/dev-getter`, `entities/devgetter`\n\nFix: merge them in LLM Wiki, and put the one spelling into the naming rules of its `schema.md` so the next ingest keeps to it.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"ask\", \"SBOM 怎么做？\", \"--save\"] cwd=None []",
+      "stderr": "Asking step to judge the pages for 'SBOM 怎么做？' (6 in the catalog) ...\nAsking step to judge the answer (1 pages) ...\n",
+      "stdout": "用 Dependency-Track 做 SBOM。[E1]\n\nSources:\n  [E1] note · 2099-01-01 · 回归通过 (board) — board/2099-01-01 回归通过.md\nsaved: _wiki/answers/2026-12-19 SBOM 怎么做？.md\n"
+    }
+  ]
+}

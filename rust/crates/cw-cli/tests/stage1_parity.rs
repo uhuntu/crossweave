@@ -1,3 +1,7 @@
+//! Replays golden outputs recorded on Linux (see tests/fixtures/README.md) and drives
+//! POSIX sh fake tools, so it runs on Unix only.
+#![cfg(unix)]
+
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -6,20 +10,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+mod common;
+use common::{iso_utc, remove_stable_root, stable_root, Golden};
+
 fn cw_bin() -> &'static str {
     env!("CARGO_BIN_EXE_cw")
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
 
 struct TestEnv {
     root: PathBuf,
@@ -31,12 +28,7 @@ struct TestEnv {
 
 impl TestEnv {
     fn new(tag: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("cw_parity_{tag}_{nanos}"));
-        let _ = fs::remove_dir_all(&root);
+        let root = stable_root(&format!("cw_parity_{tag}"));
         let home = root.join("home");
         let workdir = root.join("workdir");
         let extra_home = root.join("extra_home");
@@ -58,7 +50,7 @@ impl TestEnv {
 
 impl Drop for TestEnv {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        remove_stable_root(&self.root);
     }
 }
 
@@ -80,6 +72,8 @@ fn seed_home(home: &Path, workdir: &Path, extra_home: &Path, vault: &Path) {
     // Fixed timestamps far from relative_time bucket boundaries so Python and Rust agree identically.
     let now = SystemTime::now();
     let t_hours_ago = |h: u64| now - Duration::from_secs(h * 3600 + 1800);
+    // An old date, relative to now so the recorded "10mo ago" stays true.
+    let old = |minutes: u64| iso_utc(now - Duration::from_secs(315 * 86_400 - minutes * 60));
     let wd = workdir.to_string_lossy().into_owned();
     let wd_slug = wd.replace('/', "-");
 
@@ -186,7 +180,7 @@ fn seed_home(home: &Path, workdir: &Path, extra_home: &Path, vault: &Path) {
         t_hours_ago(6),
     );
 
-    // 4. kiro (fixed old date 2026-02-01)
+    // 4. kiro (old date, 315 days ago)
     let kiro_sdir = home
         .join(".kiro")
         .join("sessions")
@@ -199,8 +193,8 @@ fn seed_home(home: &Path, workdir: &Path, extra_home: &Path, vault: &Path) {
             "id": "sess_kiro1234",
             "title": "new kiro session",
             "workspacePaths": [wd],
-            "createdAt": "2026-02-01T08:00:00Z",
-            "lastModifiedAt": "2026-02-01T08:30:00Z"
+            "createdAt": old(180),
+            "lastModifiedAt": old(210)
         })
         .to_string(),
     )
@@ -312,7 +306,7 @@ fn seed_home(home: &Path, workdir: &Path, extra_home: &Path, vault: &Path) {
     .unwrap();
     drop(con);
 
-    // 9. agy (fixed 2026-02-01 + deleted manifest)
+    // 9. agy (old date + deleted manifest)
     let agy_dir = home.join(".gemini").join("antigravity");
     fs::create_dir_all(&agy_dir).unwrap();
     let con = Connection::open(agy_dir.join("conversation_summaries.db")).unwrap();
@@ -321,13 +315,13 @@ fn seed_home(home: &Path, workdir: &Path, extra_home: &Path, vault: &Path) {
     )
     .unwrap();
     con.execute(
-        "INSERT INTO conversation_summaries VALUES ('agy-live-0001', 'Agy Stored Title', 'Preview', '2026-02-01T05:00:00Z', ?1, NULL, 0)",
-        rusqlite::params![format!("file://{wd}")],
+        "INSERT INTO conversation_summaries VALUES ('agy-live-0001', 'Agy Stored Title', 'Preview', ?2, ?1, NULL, 0)",
+        rusqlite::params![format!("file://{wd}"), old(0)],
     )
     .unwrap();
     con.execute(
-        "INSERT INTO conversation_summaries VALUES ('agy-deleted-0002', 'Deleted Agy', 'Preview', '2026-02-01T05:10:00Z', ?1, NULL, 0)",
-        rusqlite::params![format!("file://{wd}")],
+        "INSERT INTO conversation_summaries VALUES ('agy-deleted-0002', 'Deleted Agy', 'Preview', ?2, ?1, NULL, 0)",
+        rusqlite::params![format!("file://{wd}"), old(10)],
     )
     .unwrap();
     drop(con);
@@ -393,19 +387,11 @@ fn seed_home(home: &Path, workdir: &Path, extra_home: &Path, vault: &Path) {
 
 fn run_bin(
     env: &TestEnv,
-    rust: bool,
     args: &[&str],
     cwd: &Path,
     extra_env: &[(&str, &str)],
 ) -> Output {
-    let repo = repo_root();
-    let mut cmd = if rust {
-        Command::new(cw_bin())
-    } else {
-        let mut c = Command::new("python3");
-        c.arg(repo.join("bin").join("cw"));
-        c
-    };
+    let mut cmd = Command::new(cw_bin());
     cmd.args(args)
         .current_dir(cwd)
         .env("HOME", &env.home)
@@ -420,20 +406,40 @@ fn run_bin(
         .env_remove("XDG_CACHE_HOME")
         .env_remove("CROSSWEAVE_EXTRA_HOMES")
         .env_remove("OBSIDIAN_VAULT");
-    if rust {
-        cmd.env("CW_PY_REPO", &repo);
-    } else {
-        cmd.env("PYTHONPATH", repo.join("src"));
-    }
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
     cmd.output().unwrap()
 }
 
-fn assert_parity(env: &TestEnv, args: &[&str], cwd: &Path, extra_env: &[(&str, &str)]) {
-    let py = run_bin(env, false, args, cwd, extra_env);
-    let rs = run_bin(env, true, args, cwd, extra_env);
+fn golden(name: &str, env: &TestEnv) -> Golden {
+    let mut g = Golden::new(&format!("stage1/{name}"));
+    g.sub("$ROOT", &env.root);
+    g
+}
+
+/// The reference output, recorded from the Python implementation before it was removed.
+/// `CW_BLESS=1` re-records it from the Rust binary.
+fn reference(
+    g: &mut Golden,
+    env: &TestEnv,
+    args: &[&str],
+    cwd: &Path,
+    extra_env: &[(&str, &str)],
+) -> Output {
+    let label = format!("{args:?} cwd={} env={extra_env:?}", cwd.display());
+    g.output(&label, || run_bin(env, args, cwd, extra_env))
+}
+
+fn assert_parity(
+    g: &mut Golden,
+    env: &TestEnv,
+    args: &[&str],
+    cwd: &Path,
+    extra_env: &[(&str, &str)],
+) {
+    let py = reference(g, env, args, cwd, extra_env);
+    let rs = run_bin(env, args, cwd, extra_env);
     let py_out = String::from_utf8_lossy(&py.stdout);
     let rs_out = String::from_utf8_lossy(&rs.stdout);
     let py_err = String::from_utf8_lossy(&py.stderr);
@@ -459,14 +465,15 @@ fn assert_parity(env: &TestEnv, args: &[&str], cwd: &Path, extra_env: &[(&str, &
 #[test]
 fn differential_parity_listing_show_and_errors() {
     let env = TestEnv::new("diff_all");
+    let mut g = golden("differential_parity_listing_show_and_errors", &env);
 
     // 1. Bare `cw` + `last_list.json` compatibility
-    let py = run_bin(&env, false, &[], &env.workdir, &[]);
-    let py_cache: Value = serde_json::from_slice(
-        &fs::read(env.home.join(".cache/crossweave/last_list.json")).unwrap(),
-    )
-    .unwrap();
-    let rs = run_bin(&env, true, &[], &env.workdir, &[]);
+    let py = reference(&mut g, &env, &[], &env.workdir, &[]);
+    let py_cache: Value = g.value("last_list.json", || {
+        let cache = fs::read(env.home.join(".cache/crossweave/last_list.json")).unwrap();
+        serde_json::from_slice(&cache).unwrap()
+    });
+    let rs = run_bin(&env, &[], &env.workdir, &[]);
     let rs_cache: Value = serde_json::from_slice(
         &fs::read(env.home.join(".cache/crossweave/last_list.json")).unwrap(),
     )
@@ -485,12 +492,12 @@ fn differential_parity_listing_show_and_errors() {
     assert_eq!(rs_cache, py_cache, "last_list.json schema/content mismatch");
 
     // 2. Listing subcommands & flags
-    assert_parity(&env, &["sessions"], &env.workdir, &[]);
-    assert_parity(&env, &["full"], &env.workdir, &[]);
-    assert_parity(&env, &["sessions", "--cwd"], &env.workdir, &[]);
-    assert_parity(&env, &["sessions", "--cwd"], &env.root, &[]);
+    assert_parity(&mut g, &env, &["sessions"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["full"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["sessions", "--cwd"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["sessions", "--cwd"], &env.root, &[]);
     assert_parity(
-        &env,
+        &mut g, &env,
         &["--home", &env.extra_home.to_string_lossy()],
         &env.workdir,
         &[],
@@ -498,33 +505,34 @@ fn differential_parity_listing_show_and_errors() {
     for tool in [
         "claude", "codex", "kimi", "step", "pi", "opencode", "zcode", "agy", "kiro",
     ] {
-        assert_parity(&env, &["sessions", "--tool", tool], &env.workdir, &[]);
+        assert_parity(&mut g, &env, &["sessions", "--tool", tool], &env.workdir, &[]);
     }
 
     // 3. CW_LIMIT handling (valid + invalid warning)
-    assert_parity(&env, &[], &env.workdir, &[("CW_LIMIT", "2")]);
-    assert_parity(&env, &[], &env.workdir, &[("CW_LIMIT", "0")]);
+    assert_parity(&mut g, &env, &[], &env.workdir, &[("CW_LIMIT", "2")]);
+    assert_parity(&mut g, &env, &[], &env.workdir, &[("CW_LIMIT", "0")]);
 
     // 4. `cw show` (requires fresh cache from bare `cw`)
-    assert_parity(&env, &[], &env.workdir, &[]);
-    assert_parity(&env, &["show", "1"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &[], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["show", "1"], &env.workdir, &[]);
     assert_parity(
-        &env,
+        &mut g, &env,
         &["show", "codex", "019c0000-0000-7000-8000-000000000001"],
         &env.workdir,
         &[],
     );
-    assert_parity(&env, &["show", "999"], &env.workdir, &[]);
-    assert_parity(&env, &["show", "codex", "019c0000"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["show", "999"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["show", "codex", "019c0000"], &env.workdir, &[]);
 
     // 5. Ambiguous bare id-prefix & forwarding `cw 1 delete --help`
-    assert_parity(&env, &["019c0000"], &env.workdir, &[]);
-    assert_parity(&env, &["1", "delete", "--help"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["019c0000"], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["1", "delete", "--help"], &env.workdir, &[]);
 }
 
 #[test]
 fn differential_parity_codex_zst_show() {
     let env = TestEnv::new("diff_zst");
+    let mut g = golden("differential_parity_codex_zst_show", &env);
     let codex_dir = env.home.join(".codex/sessions/2026/02/02");
     fs::create_dir_all(&codex_dir).unwrap();
     let codex_zst_id = "019c0000-0000-7000-8000-000000000099";
@@ -543,5 +551,5 @@ fn differential_parity_codex_zst_show() {
         compressed,
     )
     .unwrap();
-    assert_parity(&env, &["show", "codex", codex_zst_id], &env.workdir, &[]);
+    assert_parity(&mut g, &env, &["show", "codex", codex_zst_id], &env.workdir, &[]);
 }

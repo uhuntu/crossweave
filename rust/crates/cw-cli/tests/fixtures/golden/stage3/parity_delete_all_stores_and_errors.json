@@ -1,0 +1,100 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"full\"] []",
+      "stderr": "",
+      "stdout": "  #  TOOL      WHEN      ID                    CWD  TURNS  TITLE\n  1  kiro      37mo ago  sess_k1               /w       1  Tune KataGo MCTS threads\n  2  claude    37mo ago  cs-1                  /w       1  Debug SPI driver reset\n   └ Checked SPI CS timing.\n  3  codex     37mo ago  019c0000-0000-7000-8  /w       1  hi\n   └ Discussing firmware calibration tables.\n  4  step      37mo ago  01a0e0e1-2965-79d4-a  /w       1  中文\n   └ 修复 Bluetooth SCO 音频卡顿问题。\n  5  kimi      37mo ago  session_11111111-111  /w       1  中文\n   └ 检查 kernel lockup 日志。\n  6  opencode  37mo ago  op1                   /w       1  OpenCode task\n   └ Analyze NVMe latency\n  7  zcode     37mo ago  z1                    /w       1  Hello\n   └ Crossweave cache design\n  8  agy       37mo ago  agy-1                 /w       2  Old Agy\n  9  pi        38mo ago  01a0e0e1-2965-79d4-a  /w       1  Investigate USB enumeration timeout\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"delete\", \"1\"] []",
+      "stderr": "cw delete: not a terminal -- pass -y to delete\n",
+      "stdout": "Delete [kiro] sess_k1?\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"delete\", \"99\", \"-y\"] []",
+      "stderr": "cw delete: row unavailable -- run `cw` to refresh the list\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"delete\", \"0\", \"-y\"] []",
+      "stderr": "cw delete: row unavailable -- run `cw` to refresh the list\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"delete\", \"oops\"] []",
+      "stderr": "Usage: cw delete <N> [-y]\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"delete\"] []",
+      "stderr": "Usage: cw delete <N> [-y]\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"1\", \"delete\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [kiro] sess_k1?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/kiro-sb1utmg4\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"delete\", \"2\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [claude] cs-1?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/claude-r15u6ewn\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"3\", \"delete\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [codex] 019c0000-0000-7000-8000-000000000011?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/codex-noc_upwe\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"delete\", \"4\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [step] 01a0e0e1-2965-79d4-aba9-3dd3bfc0f7cd?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/step-t0wdzppv\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"5\", \"delete\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [kimi] session_11111111-1111-1111-1111-111111111111?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/kimi-505cv6sm\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"delete\", \"6\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [opencode] op1?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/opencode-hs7c3i4c\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"7\", \"delete\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [zcode] z1?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/zcode-mb5xe03l\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"delete\", \"8\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [agy] agy-1?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/agy-u593qzv3\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"9\", \"delete\", \"-y\"] []",
+      "stderr": "",
+      "stdout": "Delete [pi] 01a0e0e1-2965-79d4-aba9-3dd3bfc0f7ce?\nDeleted session files. Backup: $ROOT/home/.cache/crossweave/deleted/pi-a5_7gqtc\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"stats\"] []",
+      "stderr": "",
+      "stdout": "Total sessions: 1\nBy tool:\n  kimi      1\nOldest:  ?\nNewest:  ?\nTop directories:\n  (1) ?\n"
+    }
+  ]
+}

@@ -1,0 +1,523 @@
+{
+ "index": {
+  "code": 0,
+  "stdout": "{\n  \"changed_mailboxes\": 1,\n  \"appended_mailboxes\": 1,\n  \"messages\": 12,\n  \"mailboxes\": 2,\n  \"scanned_messages\": 0,\n  \"documents\": {\n    \"BadZipFile\": 1,\n    \"indexed\": 3\n  }\n}\n",
+  "stderr": ""
+ },
+ "tables": {
+  "roots": [
+   [
+    "$ROOT"
+   ]
+  ],
+  "fingerprints": [
+   [
+    "$ROOT/Archives.sbd/2026",
+    "57F34644E0B99C030717C5D1A989A098CBC75A61CA85827292394F737A7A32D7",
+    "blob"
+   ],
+   [
+    "$ROOT/Inbox",
+    "5B2CCDFB08FCE6764AA80A627D8F18FB5374238C064D684DB2E15F63149C2C3E",
+    "blob"
+   ]
+  ],
+  "boxes": [
+   [
+    "$ROOT/Archives.sbd/2026",
+    5031,
+    "$MTIME",
+    "integer",
+    "integer"
+   ],
+   [
+    "$ROOT/Inbox",
+    3327,
+    "$MTIME",
+    "integer",
+    "integer"
+   ]
+  ],
+  "copies": [
+   [
+    "$ROOT/Archives.sbd/2026",
+    0,
+    "8a490a940d27c45a3a45704842ab844210b1c1181b82b615e24e0a0b2643fe01",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    3886,
+    "<multi@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    4405,
+    "<crlf@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    4524,
+    "<first@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    4586,
+    "<naive@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    4675,
+    "<minus0@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    4762,
+    "<old@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    4852,
+    "<y2@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Archives.sbd/2026",
+    4932,
+    "<appended@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Inbox",
+    0,
+    "<first@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Inbox",
+    628,
+    "<cn@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Inbox",
+    2734,
+    "<latin@example>",
+    "integer"
+   ],
+   [
+    "$ROOT/Inbox",
+    3008,
+    "<alt@example>",
+    "integer"
+   ]
+  ],
+  "messages": [
+   [
+    1,
+    "8a490a940d27c45a3a45704842ab844210b1c1181b82b615e24e0a0b2643fe01",
+    0,
+    "integer",
+    "",
+    null
+   ],
+   [
+    2,
+    "<multi@example>",
+    0,
+    "integer",
+    "",
+    null
+   ],
+   [
+    3,
+    "<crlf@example>",
+    0,
+    "integer",
+    "",
+    null
+   ],
+   [
+    4,
+    "<first@example>",
+    0,
+    "integer",
+    "",
+    null
+   ],
+   [
+    5,
+    "<naive@example>",
+    1796126400.0,
+    "real",
+    "Tue, 01 Dec 2026 12:00:00 -0000",
+    null
+   ],
+   [
+    6,
+    "<minus0@example>",
+    1796169599.0,
+    "real",
+    "Tue, 01 Dec 2026 23:59:59 -0000",
+    null
+   ],
+   [
+    7,
+    "<old@example>",
+    -2208988800.0,
+    "real",
+    "Mon, 01 Jan 1900 00:00:00 +0000",
+    null
+   ],
+   [
+    8,
+    "<y2@example>",
+    18001.0,
+    "real",
+    "Thu, 01 Jan 1970 00:00:01 -0500",
+    null
+   ],
+   [
+    9,
+    "<cn@example>",
+    1796218200.0,
+    "real",
+    "Wed, 02 Dec 2026 08:30:00 -0500",
+    "<first@example>"
+   ],
+   [
+    10,
+    "<latin@example>",
+    1796292000.0,
+    "real",
+    "Thu, 03 Dec 2026 10:00:00 +0000",
+    null
+   ],
+   [
+    11,
+    "<alt@example>",
+    0,
+    "integer",
+    "garbage date",
+    null
+   ],
+   [
+    12,
+    "<appended@example>",
+    0,
+    "integer",
+    "",
+    "<multi@example>"
+   ]
+  ],
+  "content": [
+   [
+    1,
+    "no id",
+    "",
+    " ",
+    "",
+    "Before\n[encoded block omitted]\nAfter\n",
+    " "
+   ],
+   [
+    2,
+    "files",
+    "",
+    " ",
+    "文件.bin\n名字.txt",
+    "body text",
+    "文 件 名 字 "
+   ],
+   [
+    3,
+    "recovered",
+    "",
+    " ",
+    "",
+    ">From body\r\n",
+    " "
+   ],
+   [
+    4,
+    "duplicate id",
+    "",
+    " ",
+    "",
+    "dup\n",
+    " "
+   ],
+   [
+    5,
+    "naive MT7",
+    "",
+    " ",
+    "",
+    "x\n",
+    " "
+   ],
+   [
+    6,
+    "m0 MT7",
+    "",
+    " ",
+    "",
+    "x\n",
+    " "
+   ],
+   [
+    7,
+    "old MT7",
+    "",
+    " ",
+    "",
+    "x\n",
+    " "
+   ],
+   [
+    8,
+    "y2 MT7",
+    "",
+    " ",
+    "",
+    "x\n",
+    " "
+   ],
+   [
+    9,
+    "测试报告 =?bogus",
+    "张三 <zhang@example.cn>",
+    " Team <support@example.net>",
+    "性能测试.pdf\nsample.docx\nsample.xlsx\nbad.docx",
+    "新版本SDK更新说明\n第二行 ä ö\n",
+    "测 试 报 告 张 三 性 能 测 试 新 版 本 更 新 说 明 第 二 行 SDK"
+   ],
+   [
+    10,
+    "Café crème",
+    "张三 <z@example.cn>",
+    " ",
+    "",
+    "Café au lait continued\n",
+    "张 三 "
+   ],
+   [
+    11,
+    "alternative",
+    "",
+    " ",
+    "",
+    "简体中文正文",
+    "简 体 中 文 正 文 "
+   ],
+   [
+    12,
+    "appended MT7",
+    "",
+    " ",
+    "",
+    "appended\n",
+    " "
+   ]
+  ],
+  "scanned": [
+   [
+    "<cn@example>"
+   ]
+  ],
+  "documents": [
+   [
+    1,
+    "709bb26d62027a37b6df1bf0e6dc7938d0adf60bc97b6b84beab6cd0892994f2",
+    "indexed"
+   ],
+   [
+    2,
+    "2efb2a16ad601cf108ee70a9b4ed436fa0ebc6d10af7b6af8d68fbaf28df95d5",
+    "indexed"
+   ],
+   [
+    3,
+    "88fc1fdca3e44c0bd6f351793d03de16f52f489852be16848b243a88782e8ca1",
+    "indexed"
+   ],
+   [
+    4,
+    "fb14cd01e08a73c6f87a71124b41cd171e055564ee452fe1d648390ec4439e62",
+    "BadZipFile"
+   ]
+  ],
+  "passages": [
+   [
+    1,
+    "pdf text 报告 MT7\n",
+    "报 告"
+   ],
+   [
+    2,
+    "MT7 测试报告\nline2",
+    "测 试 报 告"
+   ],
+   [
+    3,
+    "RainMode 42 ab inl",
+    ""
+   ]
+  ],
+  "links": [
+   [
+    "<cn@example>",
+    "bad.docx",
+    "fb14cd01e08a73c6f87a71124b41cd171e055564ee452fe1d648390ec4439e62"
+   ],
+   [
+    "<cn@example>",
+    "sample.docx",
+    "2efb2a16ad601cf108ee70a9b4ed436fa0ebc6d10af7b6af8d68fbaf28df95d5"
+   ],
+   [
+    "<cn@example>",
+    "sample.xlsx",
+    "88fc1fdca3e44c0bd6f351793d03de16f52f489852be16848b243a88782e8ca1"
+   ],
+   [
+    "<cn@example>",
+    "性能测试.pdf",
+    "709bb26d62027a37b6df1bf0e6dc7938d0adf60bc97b6b84beab6cd0892994f2"
+   ]
+  ],
+  "user_version": [
+   [
+    1
+   ]
+  ],
+  "journal_mode": [
+   [
+    "wal"
+   ]
+  ],
+  "schema": [
+   [
+    "table",
+    "boxes",
+    "CREATE TABLE boxes(path PRIMARY KEY, size, modified)"
+   ],
+   [
+    "index",
+    "by_digest",
+    "CREATE INDEX by_digest ON links(digest)"
+   ],
+   [
+    "index",
+    "by_id",
+    "CREATE INDEX by_id ON copies(id)"
+   ],
+   [
+    "table",
+    "content",
+    "CREATE VIRTUAL TABLE content USING\n    fts5(subject,sender,recipients,attachments,body,han)"
+   ],
+   [
+    "table",
+    "copies",
+    "CREATE TABLE copies(path, offset, id, PRIMARY KEY(path, offset))"
+   ],
+   [
+    "table",
+    "documents",
+    "CREATE TABLE documents(digest TEXT PRIMARY KEY, state TEXT)"
+   ],
+   [
+    "table",
+    "fingerprints",
+    "CREATE TABLE fingerprints(path PRIMARY KEY, digest BLOB)"
+   ],
+   [
+    "trigger",
+    "forget_document",
+    "CREATE TRIGGER forget_document AFTER DELETE ON messages BEGIN\n    DELETE FROM scanned WHERE id=old.id;\n    DELETE FROM links WHERE id=old.id;\nEND"
+   ],
+   [
+    "table",
+    "links",
+    "CREATE TABLE links(id TEXT, filename TEXT, digest TEXT, PRIMARY KEY(id, filename, digest))"
+   ],
+   [
+    "table",
+    "messages",
+    "CREATE TABLE messages(id TEXT PRIMARY KEY, stamp, date, parent)"
+   ],
+   [
+    "table",
+    "passages",
+    "CREATE VIRTUAL TABLE passages USING fts5(text, han)"
+   ],
+   [
+    "index",
+    "replies",
+    "CREATE INDEX replies ON messages(parent)"
+   ],
+   [
+    "table",
+    "roots",
+    "CREATE TABLE roots(path PRIMARY KEY)"
+   ],
+   [
+    "table",
+    "scanned",
+    "CREATE TABLE scanned(id TEXT PRIMARY KEY)"
+   ],
+   [
+    "index",
+    "sqlite_autoindex_boxes_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_copies_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_documents_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_fingerprints_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_links_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_messages_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_roots_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_scanned_1",
+    null
+   ]
+  ]
+ },
+ "doctor": {
+  "code": 0,
+  "stdout": "{\n  \"messages\": 12,\n  \"mailboxes\": 2,\n  \"index\": \"$CACHE/crossweave/mail/index.sqlite3\",\n  \"index_bytes\": \"$BYTES\",\n  \"sqlite\": \"ok\",\n  \"timer\": \"active\",\n  \"last_result\": \"success\",\n  \"unavailable\": [],\n  \"missing\": [],\n  \"new\": [],\n  \"changed\": [],\n  \"ok\": true\n}\n",
+  "stderr": ""
+ }
+}

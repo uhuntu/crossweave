@@ -3,8 +3,9 @@ Description=Refresh local Crossweave mail and document index
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/work/crossweave
-ExecStart=%h/work/crossweave/.venv/bin/python bin/cw mail index --attachments
+# The cw binary the installers link into ~/.local/bin. Indexing needs no network
+# (only `cw mail related` talks to a loopback Ollama), hence AF_UNIX only.
+ExecStart=%h/.local/bin/cw mail index --attachments
 UMask=0077
 Nice=10
 NoNewPrivileges=yes

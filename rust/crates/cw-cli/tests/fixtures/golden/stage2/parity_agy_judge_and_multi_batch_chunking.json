@@ -1,0 +1,82 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"search\", \"--judge\", \"agy\", \"exact_mb_topic\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"sem_mb\"), (\"CW_MOCK_LOG\", \"$ROOT/prompts.log\")] step=true",
+      "stderr": "Scanning 55 sessions for exact matches: 'exact_mb_topic' ...\nAsking agy to judge batch 1/2 (50 sessions) against: 'exact_mb_topic' ...\nFinished batch 1/2: 2 matches\nAsking agy to judge batch 2/2 (5 sessions) against: 'exact_mb_topic' ...\nFinished batch 2/2: 2 matches\n",
+      "stdout": "exact matches for 'exact_mb_topic' (literal, case-insensitive):\n  #  TOOL  WHEN    ID       CWD                                       TITLE\n▸ 1  step  2m ago  mb-0001  …th_a_name_long_enough_for_tails/workdir  exact_mb_topic primary session\nsemantic matches (judge: agy):\n  #  TOOL  WHEN     ID       CWD                       TITLE                          WHY\n▸ 2  step  21m ago  mb-0020  …nough_for_tails/workdir  candidate sem_mb hit #20       reason for hit rank 1\n▸ 3  step  6m ago   mb-0005  …nough_for_tails/workdir  candidate sem_mb hit #5        reason for hit rank 2\n▸ 4  step  55m ago  mb-0054  …nough_for_tails/workdir  candidate sem_mb hit #54       reason for hit rank 1\n▸ 5  step  53m ago  mb-0052  …nough_for_tails/workdir  candidate sem_mb hit #52       reason for hit rank 2\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0001",
+          "title": "exact_mb_topic primary session",
+          "tool": "step",
+          "when": "2m ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0020",
+          "title": "candidate sem_mb hit #20",
+          "tool": "step",
+          "when": "21m ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0005",
+          "title": "candidate sem_mb hit #5",
+          "tool": "step",
+          "when": "6m ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0054",
+          "title": "candidate sem_mb hit #54",
+          "tool": "step",
+          "when": "55m ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0052",
+          "title": "candidate sem_mb hit #52",
+          "tool": "step",
+          "when": "53m ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"--judge\", \"step\", \"exact_mb_topic\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"sem_mb\"), (\"CW_MOCK_FAIL_JUDGE\", \"step\"), (\"CW_MOCK_FAIL_SUBSTR\", \"batch_fail_marker\"), (\"CW_MOCK_FAIL_MSG\", \"transient chunk error\")] step=true",
+      "stderr": "Scanning 55 sessions for exact matches: 'exact_mb_topic' ...\nAsking step to judge batch 1/2 (50 sessions) against: 'exact_mb_topic' ...\nFinished batch 1/2: 2 matches\nAsking step to judge batch 2/2 (5 sessions) against: 'exact_mb_topic' ...\ncw: step exited with an error (batch 2/2 (5 sessions) against: 'exact_mb_topic')\ntransient chunk error\n\ncw search: 1/2 batches failed (5 sessions unsearched); showing partial results\n",
+      "stdout": "exact matches for 'exact_mb_topic' (literal, case-insensitive):\n  #  TOOL  WHEN    ID       CWD                                       TITLE\n▸ 1  step  2m ago  mb-0001  …th_a_name_long_enough_for_tails/workdir  exact_mb_topic primary session\nsemantic matches (judge: step):\n  #  TOOL  WHEN     ID       CWD                       TITLE                          WHY\n▸ 2  step  21m ago  mb-0020  …nough_for_tails/workdir  candidate sem_mb hit #20       reason for hit rank 1\n▸ 3  step  6m ago   mb-0005  …nough_for_tails/workdir  candidate sem_mb hit #5        reason for hit rank 2\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0001",
+          "title": "exact_mb_topic primary session",
+          "tool": "step",
+          "when": "2m ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0020",
+          "title": "candidate sem_mb hit #20",
+          "tool": "step",
+          "when": "21m ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "mb-0005",
+          "title": "candidate sem_mb hit #5",
+          "tool": "step",
+          "when": "6m ago"
+        }
+      ]
+    }
+  ]
+}

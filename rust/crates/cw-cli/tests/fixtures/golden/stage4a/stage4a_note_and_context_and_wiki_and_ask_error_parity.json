@@ -1,0 +1,142 @@
+{
+  "calls": [
+    {
+      "code": 2,
+      "label": "[\"note\"] cwd=None []",
+      "stderr": "Usage: cw note <N|session-id>... [--vault DIR] [--judge T]\n       cw <N> note [--vault DIR] [--judge T]\n       cw note --all [--since 7d] [-y]   # every session not yet noted,\n                                       # or noted and moved on since\n       cw note --sort-home [--dry-run] [-y]  # move _home notes into the\n                                       # projects they are about\n  Summarizes each session (done / why / open) with the judge and\n  writes it as a Markdown note into an Obsidian vault: --vault, or\n  CW_VAULT. Notes go in a folder per project; noting a session\n  again rewrites its note rather than adding another.\n       cw note --index   # rebuild every project's _index.md (no judge)\n  On a folded listing row (⧉ N), the note covers the whole topic:\n  one note for all its sessions, rewritten in place. --session\n  notes only the row's own session.\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"note\", \"--nope\"] cwd=None []",
+      "stderr": "cw note: unknown option '--nope'\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"note\", \"1\", \"--judge\", \"nope\"] cwd=None []",
+      "stderr": "cw note: --judge must be one of claude, step, pi, agy\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"note\", \"--since\", \"bad\"] cwd=None []",
+      "stderr": "cw note: --since takes a span like 30m, 12h, 7d or 2w\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"note\", \"--dry-run\"] cwd=None []",
+      "stderr": "cw note: --dry-run goes with --sort-home\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"note\", \"--vault\"] cwd=None []",
+      "stderr": "cw note: --vault requires a value\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"note\", \"1\"] cwd=None []",
+      "stderr": "cw note: no session list cached yet -- run `cw sessions` first\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"note\", \"1\", \"--vault\", \"/nonexistent/vault\"] cwd=None []",
+      "stderr": "cw note: vault /nonexistent/vault does not exist -- create it first (or open it in Obsidian once)\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"context\", \"--limit\", \"0\"] cwd=None []",
+      "stderr": "cw context: --limit takes a positive number\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"context\", \"dir1\", \"dir2\"] cwd=None []",
+      "stderr": "cw context: unexpected argument 'dir2'\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"context\", \"--llm-wiki\", \"/nonexistent\"] cwd=None []",
+      "stderr": "cw context: /nonexistent is not an LLM Wiki project (no wiki/ folder in it)\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"context\"] cwd=None []",
+      "stderr": "cw context: no notes for board in $ROOT/vault yet -- `cw note <N>` writes one\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"wiki\", \"--nope\"] cwd=None []",
+      "stderr": "cw wiki: unknown option '--nope'\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"wiki\", \"x\", \"--judge\", \"nope\"] cwd=None []",
+      "stderr": "cw wiki: --judge must be one of claude, step, pi, agy\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"wiki\", \"x\", \"--tool\", \"nope\"] cwd=None []",
+      "stderr": "cw wiki: --tool must be one of claude, codex, kimi, step, pi, opencode, zcode, agy, kiro, mcode\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"wiki\", \"x\", \"--max\", \"0\"] cwd=None []",
+      "stderr": "cw wiki: --max needs a positive number\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"wiki\", \"--stale\", \"--discover\"] cwd=None []",
+      "stderr": "cw wiki: --stale and --discover do not go together\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"wiki\", \"--stale\", \"foo\"] cwd=None []",
+      "stderr": "cw wiki: --stale picks its own pages -- drop the words, or drop --stale\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"wiki\", \"--project\", \"_home\"] cwd=None []",
+      "stderr": "cw wiki: no project folder '_home' in $ROOT/vault -- `cw note` makes one with the first note\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"ask\"] cwd=None []",
+      "stderr": "Usage: cw ask \"<question>\" [--save | --no-save] [--judge T] [--vault DIR]\n  Answers from your vault -- project pages, topic pages, notes and\n  earlier answers -- citing the pages it used. --save files the\n  answer into _wiki/answers/ (asked after the answer otherwise),\n  where later questions find it.\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"ask\", \"--nope\"] cwd=None []",
+      "stderr": "cw ask: unknown option '--nope'\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"ask\", \"q\", \"--judge\", \"nope\"] cwd=None []",
+      "stderr": "cw ask: --judge must be one of claude, step, pi, agy\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"ask\", \"how\"] cwd=None []",
+      "stderr": "cw ask: the vault has no notes or pages yet -- `cw note` writes them\n",
+      "stdout": ""
+    }
+  ]
+}

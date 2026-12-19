@@ -1,7 +1,7 @@
 name: release
-# Publishes prebuilt `cw` binaries so installers need neither Python nor a
-# Rust toolchain. Trigger: push a tag like v0.4.0 (or run manually against a
-# tag). Asset names are a contract with install.sh / install.ps1:
+# Publishes prebuilt `cw` binaries so installers need no Rust toolchain.
+# Trigger: push a tag like v0.5.0 (or run manually against a tag). Asset names
+# are a contract with install.sh, install.ps1 and cw update (update.rs):
 #   cw-<target>[.exe] and cw-<target>[.exe].sha256
 on:
   push:
@@ -18,10 +18,22 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             exe: ".exe"
-          # Keep the historical asset name for existing installers and cw update.
+          # Cross-compiled with the ARM64 MSVC tools on the x64 image; the binary
+          # cannot run there, hence cross: true.
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            exe: ".exe"
+            cross: true
+          # The Linux binaries are static musl builds. They keep the historical
+          # -unknown-linux-gnu asset names (x86_64 is what existing installers and
+          # cw update download), so one naming rule covers both architectures.
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             build_target: x86_64-unknown-linux-musl
+            exe: ""
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            build_target: aarch64-unknown-linux-musl
             exe: ""
           # Intel runner images (macos-13) are retired and queue forever;
           # cross-compile on Apple Silicon instead. The binary can't be
@@ -49,6 +61,10 @@ jobs:
           workspaces: rust
           key: ${{ env.BUILD_TARGET }}
       - run: cargo build --manifest-path rust/Cargo.toml --release --locked --target ${{ env.BUILD_TARGET }}
+        env:
+          # cc looks for aarch64-linux-musl-gcc; on the native arm64 runner Ubuntu's
+          # musl-tools provides musl-gcc instead.
+          CC_aarch64_unknown_linux_musl: musl-gcc
       - name: stage asset and checksum
         shell: bash
         run: |
@@ -74,7 +90,7 @@ jobs:
           cat "$f.sha256"
       - name: Test Linux installer and update compatibility check
         if: runner.os == 'Linux'
-        run: bash tests/linux-release-smoke.sh
+        run: bash ci/linux-release-smoke.sh "cw-${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         with:
           name: cw-${{ matrix.target }}

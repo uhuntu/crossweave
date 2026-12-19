@@ -1,0 +1,64 @@
+{
+  "calls": [
+    {
+      "code": 1,
+      "label": "[\"search\"] [] step=true",
+      "stderr": "Usage: cw search <topic> [--tool claude|codex|kimi|step|pi|opencode|zcode|agy|kiro|mcode] [--judge claude|step|pi|agy] [--why] [--all]\n",
+      "stdout": ""
+    },
+    {
+      "label": "last_list.json",
+      "value": null
+    },
+    {
+      "code": 1,
+      "label": "[\"search\", \"--tool\"] [] step=true",
+      "stderr": "cw search: --tool requires a value\n",
+      "stdout": ""
+    },
+    {
+      "label": "last_list.json",
+      "value": null
+    },
+    {
+      "code": 1,
+      "label": "[\"search\", \"--tool\", \"bogus\", \"foo\"] [] step=true",
+      "stderr": "cw search: --tool must be one of claude, codex, kimi, step, pi, opencode, zcode, agy, kiro, mcode\n",
+      "stdout": ""
+    },
+    {
+      "label": "last_list.json",
+      "value": null
+    },
+    {
+      "code": 1,
+      "label": "[\"search\", \"--judge\"] [] step=true",
+      "stderr": "cw search: --judge requires a value\n",
+      "stdout": ""
+    },
+    {
+      "label": "last_list.json",
+      "value": null
+    },
+    {
+      "code": 1,
+      "label": "[\"search\", \"--judge\", \"codex\", \"foo\"] [] step=true",
+      "stderr": "cw search: --judge must be one of claude, step, pi, agy\n",
+      "stdout": ""
+    },
+    {
+      "label": "last_list.json",
+      "value": null
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"foo\"] [] step=true",
+      "stderr": "",
+      "stdout": "No sessions found.\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": null
+    }
+  ]
+}

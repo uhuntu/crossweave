@@ -1,0 +1,28 @@
+{
+  "calls": [
+    {
+      "code": 2,
+      "label": "[\"export\", \"claude\", \"11111111-1111-4111-8111-111111111111\"] cwd=None []",
+      "stderr": "usage: cw export [-h] [--all] [--since SPAN] [--older-than SPAN] [--cwd [DIR]]\n                 [--content {notes,transcript}] [--judge JUDGE] [--dry-run]\n                 [-y] --llm-wiki DIR [--rescan] [--api-url API_URL]\n                 [--project-id PROJECT_ID]\n                 [selection ...]\ncw export: error: the following arguments are required: --llm-wiki\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"export\", \"--all\", \"--content\", \"transcript\", \"--dry-run\", \"--llm-wiki\", \"$ROOT/llm_wiki\"] cwd=None []",
+      "stderr": "cw export: 1 sources from 2 sessions, 1 of them topics merging several sessions (skipping 0 live, 0 under 3 turns, 0 tool-started, 0 with no text)\n",
+      "stdout": "topic    2 sessions  Inspect SPI clock drift  (claude 11111111, claude 22222222)\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\"] cwd=None []",
+      "stderr": "",
+      "stdout": "  #  TOOL    WHEN    ID                    CWD                                   TURNS  TITLE\n▸ 1  claude  2h ago  22222222-2222-4222-8  …_a_name_long_enough_for_tails/board      1  Inspect SPI clock drift ⧉ 2 · 4 turns · since 2h ago\n   └ Verified follow-up on SPI board.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"export\", \"1\", \"--content\", \"transcript\", \"--llm-wiki\", \"$ROOT/llm_wiki\", \"--rescan\", \"--api-url\", \"$WIKI_URL\"] cwd=None []",
+      "stderr": "cw export: claude 22222222-2222-4222-8222-222222222222 continues or is continued by 1 other sessions; exporting the topic \"Inspect SPI clock drift\" as one source\n",
+      "stdout": "exported: $ROOT/llm_wiki/raw/sources/crossweave/topic/claude-11111111-1111-4111-8111-111111111111/topic.md\nLLM Wiki source rescan accepted; check the app for ingest progress. Generated wiki pages are not verified by this command.\n"
+    }
+  ]
+}

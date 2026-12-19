@@ -1,0 +1,52 @@
+{
+  "calls": [
+    {
+      "code": 2,
+      "label": "[\"alias\"] []",
+      "stderr": "Usage: cw alias add <name>... | list | remove <name>...\n  add with no names re-creates every name in the manifest (the fresh-machine restore).\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"alias\", \"bogus\"] []",
+      "stderr": "Usage: cw alias add <name>... | list | remove <name>...\n  add with no names re-creates every name in the manifest (the fresh-machine restore).\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"alias\", \"list\"] []",
+      "stderr": "",
+      "stdout": "(no personal aliases -- `cw alias add <name>` creates one)\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"alias\", \"add\", \"cw\"] []",
+      "stderr": "cw alias: 'cw' is crossweave's own command -- an alias on top of it could only shadow it\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"alias\", \"add\", \"CON\"] []",
+      "stderr": "cw alias: 'CON' is a reserved device name on Windows\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"alias\", \"add\", \"x#\"] []",
+      "stderr": "cw alias: 'x#' is not a valid command name (letters, digits, . _ - only -- the union of filename, PyPI-name and shell-word rules)\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"alias\", \"add\", \"xx\", \"x#\"] []",
+      "stderr": "cw alias: 'x#' is not a valid command name (letters, digits, . _ - only -- the union of filename, PyPI-name and shell-word rules)\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"alias\", \"remove\"] []",
+      "stderr": "cw alias: remove requires at least one name\n",
+      "stdout": ""
+    }
+  ]
+}

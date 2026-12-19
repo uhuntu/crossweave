@@ -1007,6 +1007,23 @@ mod tests {
     }
 
     #[test]
+    fn edit_file_keeps_crlf_line_endings() {
+        // Windows regression (Python fix 67763b7): text-mode IO turned \r\n into \r\r\n.
+        let root = temp_ws("edit_crlf");
+        fs::write(root.join("f.txt"), b"a\r\nb\r\nc\r\n").unwrap();
+        edit_file(&root, "f.txt", "b", "B").unwrap();
+        assert_eq!(fs::read(root.join("f.txt")).unwrap(), b"a\r\nB\r\nc\r\n");
+
+        edit_file(&root, "f.txt", "a\r\nB", "x\r\ny").unwrap();
+        assert_eq!(fs::read(root.join("f.txt")).unwrap(), b"x\r\ny\r\nc\r\n");
+
+        // A \n in old_text does not match \r\n content, and the file is left alone.
+        assert!(edit_file(&root, "f.txt", "x\ny", "z").is_err());
+        assert_eq!(fs::read(root.join("f.txt")).unwrap(), b"x\r\ny\r\nc\r\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn write_file_creates_overwrites_and_handles_create_dirs() {
         let root = temp_ws("write_ok");
 

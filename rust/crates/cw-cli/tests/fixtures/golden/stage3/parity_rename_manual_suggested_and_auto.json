@@ -1,0 +1,88 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"full\"] []",
+      "stderr": "",
+      "stdout": "  #  TOOL      WHEN      ID                    CWD  TURNS  TITLE\n  1  kiro      37mo ago  sess_k1               /w       1  Tune KataGo MCTS threads\n  2  claude    37mo ago  cs-1                  /w       1  Debug SPI driver reset\n   └ Checked SPI CS timing.\n  3  codex     37mo ago  019c0000-0000-7000-8  /w       1  hi\n   └ Discussing firmware calibration tables.\n  4  step      37mo ago  01a0e0e1-2965-79d4-a  /w       1  中文\n   └ 修复 Bluetooth SCO 音频卡顿问题。\n  5  kimi      37mo ago  session_11111111-111  /w       1  中文\n   └ 检查 kernel lockup 日志。\n  6  opencode  37mo ago  op1                   /w       1  OpenCode task\n   └ Analyze NVMe latency\n  7  zcode     37mo ago  z1                    /w       1  Hello\n   └ Crossweave cache design\n  8  agy       37mo ago  agy-1                 /w       2  Old Agy\n  9  pi        38mo ago  01a0e0e1-2965-79d4-a  /w       1  Investigate USB enumeration timeout\n"
+    },
+    {
+      "code": 2,
+      "label": "[\"rename\"] []",
+      "stderr": "Usage: cw rename <N> <title>   (or: cw <N> rename <title>)\n       cw <N> rename            (no title: the judge proposes one)\n       cw rename --auto [<N>... | --trivial] [-y] [--judge T]\n  <N> is a row from the last `cw`/`cw sessions` listing. Renames\n  write through to the store itself (zcode, codex, claude, step,\n  pi, kimi).\n  A bare `cw <N> rename` asks the judge for a title for that one\n  row and applies it. --auto proposes titles for several rows at\n  once and asks before writing; --trivial sweeps every session\n  whose title says nothing (and implies --auto).\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"rename\", \"99\", \"Nope\"] []",
+      "stderr": "cw rename: 99 is out of range (last listing had 9 rows)\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"rename\", \"--wat\"] []",
+      "stderr": "cw rename: unknown option '--wat'\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"1\", \"rename\", \"Kiro KataGo tuning\"] []",
+      "stderr": "",
+      "stdout": "renamed: Tune KataGo MCTS threads -> Kiro KataGo tuning\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"rename\", \"2\", \"SPI driver fix\"] []",
+      "stderr": "",
+      "stdout": "renamed: Debug SPI driver reset -> SPI driver fix\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"rename\", \"9\", \"USB enum timeout debug\"] []",
+      "stderr": "",
+      "stdout": "renamed: Investigate USB enumeration timeout -> USB enum timeout debug\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"8\", \"rename\", \"Agy 重命名测试\"] []",
+      "stderr": "",
+      "stdout": "renamed: Old Agy -> Agy 重命名测试\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"6\", \"rename\", \"Nope\"] []",
+      "stderr": "cw rename: opencode sessions have no rename surface cw knows -- refusing to guess\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"4\", \"rename\"] []",
+      "stderr": "Asking step to judge title proposals ...\n",
+      "stdout": "renamed: 中文 -> 蓝牙音频卡顿修复\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"rename\", \"--trivial\"] []",
+      "stderr": "Asking step to judge title proposals ...\n\ncw rename: not a terminal -- pass -y to apply\n",
+      "stdout": "proposed renames:\n\n  [codex] 019c0000-0000-7000-8  hi\n                                -> Fixed title A\n  [kimi] session_11111111-111  中文\n                               -> 标题 B\n  [zcode] z1  Hello\n              -> Fixed title C\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"rename\", \"--trivial\", \"-y\"] []",
+      "stderr": "Asking step to judge title proposals ...\n",
+      "stdout": "proposed renames:\n\n  [codex] 019c0000-0000-7000-8  hi\n                                -> Fixed title A\n  [kimi] session_11111111-111  中文\n                               -> 标题 B\n  [zcode] z1  Hello\n              -> Fixed title C\nrenamed: hi -> Fixed title A\nrenamed: 中文 -> 标题 B\nrenamed: Hello -> Fixed title C\n3 of 3 renamed.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"full\"] []",
+      "stderr": "",
+      "stdout": "  #  TOOL      WHEN      ID                    CWD  TURNS  TITLE\n  1  kiro      37mo ago  sess_k1               /w       1  Kiro KataGo tuning\n   └ Tune KataGo MCTS threads\n  2  claude    37mo ago  cs-1                  /w       1  SPI driver fix\n   └ Checked SPI CS timing.\n  3  codex     37mo ago  019c0000-0000-7000-8  /w       1  Fixed title A\n   └ Discussing firmware calibration tables.\n  4  step      37mo ago  01a0e0e1-2965-79d4-a  /w       1  蓝牙音频卡顿修复\n   └ 修复 Bluetooth SCO 音频卡顿问题。\n  5  kimi      37mo ago  session_11111111-111  /w       1  标题 B\n   └ 检查 kernel lockup 日志。\n  6  opencode  37mo ago  op1                   /w       1  OpenCode task\n   └ Analyze NVMe latency\n  7  zcode     37mo ago  z1                    /w       1  Fixed title C\n   └ Crossweave cache design\n  8  agy       37mo ago  agy-1                 /w       2  Agy 重命名测试\n  9  pi        38mo ago  01a0e0e1-2965-79d4-a  /w       1  USB enum timeout debug\n   └ Investigate USB enumeration timeout\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"rename\", \"--trivial\", \"-y\"] []",
+      "stderr": "cw rename: nothing to propose -- every candidate already has a real title\n",
+      "stdout": ""
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"machines\", \"--json\"] cwd=None [(\"CROSSWEAVE_MACHINE_NAME\", \"workstation\")]",
+      "stderr": "",
+      "stdout": "{\"schema\": 1, \"machine\": \"workstation\", \"machine_id\": \"60377264f0d449f5a8dd3f579055b498\", \"generated_at\": \"2026-12-19T12:37:34+00:00\", \"cw_version\": \"0.4.3\", \"sessions\": [{\"tool\": \"claude\", \"id\": \"55555555-5555-4555-8555-555555555555\", \"title\": \"Mirrored topic\", \"cwd\": \"$ROOT/board\", \"ts\": 1797680254.6032524}, {\"tool\": \"claude\", \"id\": \"44444444-4444-4444-8444-444444444444\", \"title\": \"Local fix bug\", \"cwd\": \"$ROOT/board\", \"ts\": 1797676654.602862}]}\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--machines\"] cwd=None [(\"CROSSWEAVE_MACHINES_DIR\", \"$ROOT/machines\"), (\"CROSSWEAVE_MACHINE_NAME\", \"workstation\")]",
+      "stderr": "cw sessions: skipping $ROOT/machines/badschema.json: unknown schema 99\ncw sessions: skipping $ROOT/machines/ghost.json: index is 2544 days old\n",
+      "stdout": "  #  TOOL    WHEN    ID                    CWD                                   TURNS  TITLE\n▸ 1  claude  1h ago  55555555-5555-4555-8  …_a_name_long_enough_for_tails/board      1  Mirrored topic\n   └ Done\n▸ 2  claude  2h ago  44444444-4444-4444-8  …_a_name_long_enough_for_tails/board      1  Local fix bug\n   └ Fixed it\n\non other machines:\n  #  TOOL   WHEN       ID                    CWD        TITLE            MACHINE\n  3  codex  693mo ago  66666666-6666-4666-8  /remote/w  Remote kernel tweak  kestrel\n"
+    }
+  ]
+}

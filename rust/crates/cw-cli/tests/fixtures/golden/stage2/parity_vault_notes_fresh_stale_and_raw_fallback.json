@@ -1,0 +1,29 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"search\", \"nfc_token\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"nfc_token\"), (\"CW_MOCK_LOG\", \"$ROOT/prompts.log\")] step=true",
+      "stderr": "Using notes for 1 of 3 sessions (1 note batch)\nScanning 3 sessions for exact matches: 'nfc_token' ...\nAsking step to judge batch 1/2 (1 sessions) against: 'nfc_token' ...\nFinished batch 1/2: 0 matches\nAsking step to judge batch 2/2 (2 sessions) against: 'nfc_token' ...\nFinished batch 2/2: 2 matches\n",
+      "stdout": "exact matches for 'nfc_token' (literal, case-insensitive):\n  #  TOOL    WHEN    ID                    CWD                                       TITLE\n▸ 1  claude  2h ago  aaaaaaaa-aaaa-4aaa-8  …th_a_name_long_enough_for_tails/workdir  Mentions nfc_token deep in transcript\n▸ 2  claude  3h ago  aaaaaaaa-aaaa-4aaa-8  …th_a_name_long_enough_for_tails/workdir  Raw stale nfc_token transcript\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+          "title": "Mentions nfc_token deep in transcript",
+          "tool": "claude",
+          "when": "2h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+          "title": "Raw stale nfc_token transcript",
+          "tool": "claude",
+          "when": "3h ago"
+        }
+      ]
+    }
+  ]
+}
