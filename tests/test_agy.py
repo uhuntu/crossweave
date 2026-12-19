@@ -404,7 +404,8 @@ def test_agy_acp_discovery_resolve_rename_and_delete(store, monkeypatch, tmp_pat
     records = agy.agy_light_records()
     assert len(records) == 1
     assert records[0]["id"] == acp_sid
-    assert records[0]["cwd"] == "/home/hunt/work/crossweave"
+    # agy normalizes cwd to the OS path style (backslashes on Windows).
+    assert records[0]["cwd"] == os.path.normpath("/home/hunt/work/crossweave")
     assert records[0]["title"] == "Fix ACP discovery"
     assert records[0]["ts"] == int(datetime(2026, 12, 5, 13, 51, 10, tzinfo=timezone.utc).timestamp())
     assert agy.agy_resolve("1a74a1ec") == [acp_sid]

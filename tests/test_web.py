@@ -87,8 +87,10 @@ def test_stream_preserves_session_cwd_and_unicode(workspace, monkeypatch):
 def test_stream_strips_claude_diagnostic_lines(workspace, monkeypatch):
     def spawnable(_argv):
         script = (
+            # Bytes, like the real CLI: a Windows console encoding can't
+            # write the Chinese text, and text mode would add \r.
             'import sys; '
-            'sys.stdout.write(\'[claude-code:unrecognized_model]{"model":"glm-5.3-flash[1m]"}\\n真实回复内容\\n\'); '
+            'sys.stdout.buffer.write(\'[claude-code:unrecognized_model]{"model":"glm-5.3-flash[1m]"}\\n真实回复内容\\n\'.encode()); '
             'sys.stdout.flush()'
         )
         return [sys.executable, '-c', script]
@@ -223,6 +225,7 @@ def test_open_app_window_and_gui_subcommand(monkeypatch, tmp_path):
     assert seen == [['--app', '--home', '/mnt/win']]
 
 
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='.desktop files are Linux-only')
 def test_install_and_uninstall_desktop(monkeypatch, tmp_path, capsys):
     desktop = tmp_path / 'applications' / 'crossweave.desktop'
     icon = tmp_path / 'icons' / 'crossweave.svg'

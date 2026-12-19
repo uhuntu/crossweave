@@ -252,7 +252,10 @@ def test_cw_shim_uses_project_venv_for_tray(monkeypatch, tmp_path):
     repo = tmp_path / "repo"
     shim = repo / "bin" / "cw"
     shim.parent.mkdir(parents=True)
-    venv_python = repo / ".venv" / "bin" / "python"
+    if os.name == "nt":
+        venv_python = repo / ".venv" / "Scripts" / "python.exe"
+    else:
+        venv_python = repo / ".venv" / "bin" / "python"
     venv_python.parent.mkdir(parents=True)
     venv_python.touch()
     system_python = tmp_path / "system-python"

@@ -7,6 +7,8 @@ import plistlib
 import stat
 import subprocess
 
+import pytest
+
 from crossweave import mcp_server, mcp_service
 
 
@@ -68,7 +70,8 @@ def test_linux_install_reuses_password_and_rotates(tmp_path, monkeypatch, capsys
     unit_path = mcp_service.default_systemd_unit_path()
     assert env_path.is_file()
     assert unit_path.is_file()
-    assert stat.S_IMODE(env_path.stat().st_mode) == 0o600
+    if os.name == "posix":  # Windows has no owner-only mode bits
+        assert stat.S_IMODE(env_path.stat().st_mode) == 0o600
 
     env_data = mcp_service._read_env_file(env_path)
     first_pw = env_data["CW_MCP_PASSWORD"]
@@ -146,7 +149,7 @@ def test_macos_install_and_uninstall(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_service.sys, "platform", "darwin")
     monkeypatch.setattr(mcp_service, "resolve_cw_command", lambda: ["/usr/local/bin/cw"])
     monkeypatch.setattr(mcp_service.shutil, "which", lambda name: f"/bin/{name}")
-    monkeypatch.setattr(os, "getuid", lambda: 501)
+    monkeypatch.setattr(os, "getuid", lambda: 501, raising=False)  # absent on Windows
 
     calls: list[list[str]] = []
     monkeypatch.setattr(mcp_service, "_run", lambda cmd, check=False: calls.append(cmd) or _ok_proc())
@@ -194,6 +197,7 @@ def test_cmd_mcp_service_shorthand_actions(monkeypatch):
     ]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX venv layout and ELF binary")
 def test_resolve_cw_command_prefers_native_rust_binary_over_venv_script(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
 

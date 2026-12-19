@@ -12,6 +12,7 @@ import secrets
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -659,6 +660,15 @@ def _strip_cli_diagnostics(text):
 
 class Workspace(ThreadingHTTPServer):
     daemon_threads = True
+    if sys.platform == 'win32':
+        # SO_REUSEADDR on Windows lets a second server bind a port that is
+        # already listening, so a busy default port would never fall back to
+        # a free one. Claim the port exclusively instead.
+        allow_reuse_address = False
+
+        def server_bind(self):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
 
     def __init__(self, address, initial_home=''):
         self.token = secrets.token_urlsafe(32)

@@ -280,5 +280,7 @@ def edit_file(root: Path, path: str, old_text: str, new_text: str) -> str:
         )
 
     updated = content.replace(old_text, new_text, 1)
-    target.write_text(updated, encoding="utf-8")
+    # Write bytes: write_text would turn each "\n" of a CRLF file into "\r\n"
+    # again on Windows, doubling its line endings.
+    target.write_bytes(updated.encode("utf-8"))
     return f"Updated {path} (replaced 1 occurrence)"

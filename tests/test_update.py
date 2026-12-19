@@ -1274,6 +1274,7 @@ def test_update_tools_skips_system_package_managed_tools(monkeypatch, capsys):
     assert "claude: managed by pacman (claude-code), skipping" in out
 
 
+@pytest.mark.skipif(os.name != "posix", reason="omarchy dispatchers are Linux shell scripts")
 def test_update_tools_unwraps_omarchy_dispatcher_before_system_package_check(monkeypatch, tmp_path, capsys):
     wrapper_dir = tmp_path / "dispatchers"
     real_dir = tmp_path / "usr_bin"
