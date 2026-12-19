@@ -1247,12 +1247,12 @@ No matches (I checked all 7)
         write_exec_script(
             &dir.0,
             "step",
-            "#!/usr/bin/env python3\nimport sys, time\nsys.stdin.read()\ntime.sleep(3)\n",
+            "#!/bin/sh\ncat >/dev/null\nexec sleep 3\n",
         );
         write_exec_script(
             &dir.0,
             "claude",
-            "#!/usr/bin/env python3\nimport sys\nsys.stdin.read()\nprint('1: recovered')\n",
+            "#!/bin/sh\ncat >/dev/null\necho '1: recovered'\n",
         );
 
         let err = call_judge_with_fallback_config_in_dir(
@@ -1285,9 +1285,13 @@ No matches (I checked all 7)
     fn judge_rate_limit_retries_and_succeeds() {
         let dir = TempDirGuard::new("cw-test-ratelimit-").unwrap();
         let state = dir.0.join("attempts.txt");
+        // Fails with a rate-limit error on the first call only.
         let script = format!(
-            "#!/usr/bin/env python3\nimport pathlib, sys\nsys.stdin.read()\np = pathlib.Path({:?})\nn = int(p.read_text()) if p.exists() else 0\np.write_text(str(n + 1))\nif n == 0:\n    print('429 rate_limited: concurrency reached', file=sys.stderr)\n    sys.exit(1)\nprint('2: retry succeeded')\n",
-            state.to_string_lossy().as_ref()
+            "#!/bin/sh\ncat >/dev/null\nn=0\nif [ -f '{state}' ]; then n=$(cat '{state}'); fi\n\
+             printf '%s' \"$((n + 1))\" >'{state}'\nif [ \"$n\" = 0 ]; then\n\
+             \x20   echo '429 rate_limited: concurrency reached' >&2\n    exit 1\nfi\n\
+             echo '2: retry succeeded'\n",
+            state = state.to_string_lossy()
         );
         write_exec_script(&dir.0, "step", &script);
 

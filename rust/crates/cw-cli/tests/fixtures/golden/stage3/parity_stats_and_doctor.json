@@ -1,0 +1,76 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"stats\"] []",
+      "stderr": "",
+      "stdout": "No sessions found.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"doctor\"] []",
+      "stderr": "",
+      "stdout": "claude     missing 0 sessions\ncodex      missing 0 sessions\nkimi       missing 0 sessions\nstep       missing 0 sessions\npi         missing 0 sessions\nopencode   missing 0 sessions\nzcode      missing 0 sessions\nagy        missing 0 sessions\nmcode      missing 0 sessions\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"stats\"] []",
+      "stderr": "",
+      "stdout": "Total sessions: 9\nBy tool:\n  claude    1\n  codex     1\n  kimi      1\n  step      1\n  pi        1\n  opencode  1\n  zcode     1\n  agy       1\n  kiro      1\nOldest:  38mo ago\nNewest:  37mo ago\nTop directories:\n  (9) /w\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"stats\", \"--tool\", \"claude\"] []",
+      "stderr": "",
+      "stdout": "Total sessions: 1\nBy tool:\n  claude    1\nOldest:  37mo ago\nNewest:  37mo ago\nTop directories:\n  (1) /w\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"stats\", \"--tool\", \"bogus\"] []",
+      "stderr": "cw stats: --tool must be one of claude, codex, kimi, step, pi, opencode, zcode, agy, kiro, mcode\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"stats\", \"--tool\"] []",
+      "stderr": "cw stats: --tool requires a value\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"stats\", \"--wat\"] []",
+      "stderr": "cw stats: unknown option '--wat'\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"doctor\"] []",
+      "stderr": "",
+      "stdout": "claude     ok      1 session  (2 in history.jsonl vs 1 on disk; cleanupPeriodDays unset/<=30 (auto-deletes >30d))\ncodex      ok      1 session  (1 unrecognized file(s) skipped)\nkimi       ok      1 session\nstep       ok      1 session\npi         ok      1 session\nopencode   ok      1 session\nzcode      ok      1 session  (desktop app only)\nagy        ok      1 session\nmcode      missing 0 sessions\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"doctor\", \"--tool\", \"zcode\"] []",
+      "stderr": "",
+      "stdout": "zcode      ok      1 session  (desktop app only)\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"doctor\", \"--tool\", \"opencode\"] []",
+      "stderr": "",
+      "stdout": "opencode   ok      1 session\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"doctor\", \"--wat\"] []",
+      "stderr": "cw doctor: unknown option '--wat'\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"doctor\"] []",
+      "stderr": "",
+      "stdout": "claude     ok      1 session  (2 in history.jsonl vs 1 on disk; cleanupPeriodDays unset/<=30 (auto-deletes >30d))\ncodex      ok      1 session  (1 unrecognized file(s) skipped)\nkimi       ok      1 session\nstep       ok      1 session\npi         ok      1 session\nopencode   broken  0 sessions  (the db opens but has no session_v2/session_message tables -- schema changed?)\nzcode      broken  0 sessions  (the db opens but is missing a table this reader queries (session/message/part) -- schema changed?)\nagy        ok      1 session\nmcode      missing 0 sessions\n"
+    }
+  ]
+}

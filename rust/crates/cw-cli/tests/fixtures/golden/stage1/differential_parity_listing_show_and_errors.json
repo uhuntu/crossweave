@@ -1,0 +1,241 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "   #  TOOL      WHEN      ID                    CWD                                       TURNS  TITLE\n▸  1  claude    1h ago    22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2 · 2 turns · since 4h ago\n    └ Finished integration tests.\n▸  2  codex     2h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n    └ Added codex decoder.\n▸  3  codex     3h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Fork branch experiment\n    └ Tested fork branch.\n▸  4  kimi      6h ago    kimi-active-0001      …th_a_name_long_enough_for_tails/workdir      ?  Kimi Cache Rewrite\n▸  5  step      7h ago    step-sess-0001        …th_a_name_long_enough_for_tails/workdir      1  Optimize step prompt scanner\n    └ Optimized.\n▸  6  pi        8h ago    pi-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Pi Named Session\n    └ Hello pi\n▸  7  opencode  9h ago    ses_oc0001            …th_a_name_long_enough_for_tails/workdir      1  Opencode Session Title\n    └ Opencode response.\n▸  8  zcode     10h ago   zc-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Zcode Custom Title\n▸  9  step      12h ago   extra-step-0001       …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n▸ 10  kiro      10mo ago  sess_kiro1234         …th_a_name_long_enough_for_tails/workdir      1  Check kiro store parity\n    └ Kiro turns parsed.\n▸ 11  agy       10mo ago  agy-live-0001         …th_a_name_long_enough_for_tails/workdir      ?  Custom Renamed Agy ⌗\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "22222222-2222-4222-8222-222222222222",
+          "title": "SQLite Store Parity",
+          "tool": "claude",
+          "topic_members": [
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "tool": "claude"
+            },
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "tool": "claude"
+            }
+          ],
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "019c0000-0000-7000-8000-000000000001",
+          "title": "Build codex rollout reader",
+          "tool": "codex",
+          "when": "2h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "019c0000-0000-7000-8000-000000000002",
+          "title": "Fork branch experiment",
+          "tool": "codex",
+          "when": "3h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "kimi-active-0001",
+          "title": "Kimi Cache Rewrite",
+          "tool": "kimi",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-sess-0001",
+          "title": "Optimize step prompt scanner",
+          "tool": "step",
+          "when": "7h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "pi-sess-0001",
+          "title": "Pi Named Session",
+          "tool": "pi",
+          "when": "8h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "ses_oc0001",
+          "title": "Opencode Session Title",
+          "tool": "opencode",
+          "when": "9h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "zc-sess-0001",
+          "title": "Zcode Custom Title",
+          "tool": "zcode",
+          "when": "10h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "extra_home": "$ROOT/extra_home",
+          "id": "extra-step-0001",
+          "title": "Remote workspace step task",
+          "tool": "step",
+          "when": "12h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "sess_kiro1234",
+          "title": "Check kiro store parity",
+          "tool": "kiro",
+          "when": "10mo ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "agy-live-0001",
+          "title": "Custom Renamed Agy",
+          "tool": "agy",
+          "when": "10mo ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "   #  TOOL      WHEN      ID                    CWD                                       TURNS  TITLE\n▸  1  claude    1h ago    22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2 · 2 turns · since 4h ago\n    └ Finished integration tests.\n▸  2  codex     2h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n    └ Added codex decoder.\n▸  3  codex     3h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Fork branch experiment\n    └ Tested fork branch.\n▸  4  kimi      6h ago    kimi-active-0001      …th_a_name_long_enough_for_tails/workdir      ?  Kimi Cache Rewrite\n▸  5  step      7h ago    step-sess-0001        …th_a_name_long_enough_for_tails/workdir      1  Optimize step prompt scanner\n    └ Optimized.\n▸  6  pi        8h ago    pi-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Pi Named Session\n    └ Hello pi\n▸  7  opencode  9h ago    ses_oc0001            …th_a_name_long_enough_for_tails/workdir      1  Opencode Session Title\n    └ Opencode response.\n▸  8  zcode     10h ago   zc-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Zcode Custom Title\n▸  9  step      12h ago   extra-step-0001       …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n▸ 10  kiro      10mo ago  sess_kiro1234         …th_a_name_long_enough_for_tails/workdir      1  Check kiro store parity\n    └ Kiro turns parsed.\n▸ 11  agy       10mo ago  agy-live-0001         …th_a_name_long_enough_for_tails/workdir      ?  Custom Renamed Agy ⌗\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"full\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "   #  TOOL      WHEN      ID                    CWD                                       TURNS  TITLE\n⧉ 2 sessions continue 'SQLite Store Parity' -- 2 turns, newest row #1\n▸  1  claude    1h ago    22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2\n    └ Finished integration tests.\n▸  2  codex     2h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n    └ Added codex decoder.\n▸  3  codex     3h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Fork branch experiment\n    └ Tested fork branch.\n▸  4  claude    4h ago    11111111-1111-4111-8  …th_a_name_long_enough_for_tails/workdir      1  Refactor SQLite parser for stores ⧉ 2\n    └ Updated sqlite schema queries.\n▸  5  kimi      6h ago    kimi-active-0001      …th_a_name_long_enough_for_tails/workdir      ?  Kimi Cache Rewrite\n▸  6  step      7h ago    step-sess-0001        …th_a_name_long_enough_for_tails/workdir      1  Optimize step prompt scanner\n    └ Optimized.\n▸  7  pi        8h ago    pi-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Pi Named Session\n    └ Hello pi\n▸  8  opencode  9h ago    ses_oc0001            …th_a_name_long_enough_for_tails/workdir      1  Opencode Session Title\n    └ Opencode response.\n▸  9  zcode     10h ago   zc-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Zcode Custom Title\n▸ 10  step      12h ago   extra-step-0001       …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n▸ 11  kiro      10mo ago  sess_kiro1234         …th_a_name_long_enough_for_tails/workdir      1  Check kiro store parity\n    └ Kiro turns parsed.\n▸ 12  agy       10mo ago  agy-live-0001         …th_a_name_long_enough_for_tails/workdir      ?  Custom Renamed Agy ⌗\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--cwd\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "   #  TOOL      WHEN      ID                    CWD                                       TURNS  TITLE\n▸  1  claude    1h ago    22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2 · 2 turns · since 4h ago\n    └ Finished integration tests.\n▸  2  codex     2h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n    └ Added codex decoder.\n▸  3  codex     3h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Fork branch experiment\n    └ Tested fork branch.\n▸  4  kimi      6h ago    kimi-active-0001      …th_a_name_long_enough_for_tails/workdir      ?  Kimi Cache Rewrite\n▸  5  step      7h ago    step-sess-0001        …th_a_name_long_enough_for_tails/workdir      1  Optimize step prompt scanner\n    └ Optimized.\n▸  6  pi        8h ago    pi-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Pi Named Session\n    └ Hello pi\n▸  7  opencode  9h ago    ses_oc0001            …th_a_name_long_enough_for_tails/workdir      1  Opencode Session Title\n    └ Opencode response.\n▸  8  zcode     10h ago   zc-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Zcode Custom Title\n▸  9  step      12h ago   extra-step-0001       …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n▸ 10  kiro      10mo ago  sess_kiro1234         …th_a_name_long_enough_for_tails/workdir      1  Check kiro store parity\n    └ Kiro turns parsed.\n▸ 11  agy       10mo ago  agy-live-0001         …th_a_name_long_enough_for_tails/workdir      ?  Custom Renamed Agy ⌗\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--cwd\"] cwd=$ROOT env=[]",
+      "stderr": "",
+      "stdout": "No sessions found.\nno sessions in this directory yet -- `cw sessions` lists every directory\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"--home\", \"$ROOT/extra_home\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL  WHEN     ID               CWD                                       TURNS  TITLE\n▸ 1  step  12h ago  extra-step-0001  …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"claude\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL    WHEN    ID                    CWD                                       TURNS  TITLE\n▸ 1  claude  1h ago  22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2 · 2 turns · since 4h ago\n   └ Finished integration tests.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"codex\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL   WHEN    ID                    CWD                                       TURNS  TITLE\n▸ 1  codex  2h ago  019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n   └ Added codex decoder.\n▸ 2  codex  3h ago  019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Fork branch experiment\n   └ Tested fork branch.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"kimi\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL  WHEN    ID                CWD                                       TURNS  TITLE\n▸ 1  kimi  6h ago  kimi-active-0001  …th_a_name_long_enough_for_tails/workdir      ?  Kimi Cache Rewrite\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"step\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL  WHEN     ID               CWD                                       TURNS  TITLE\n▸ 1  step  7h ago   step-sess-0001   …th_a_name_long_enough_for_tails/workdir      1  Optimize step prompt scanner\n   └ Optimized.\n▸ 2  step  12h ago  extra-step-0001  …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"pi\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL  WHEN    ID            CWD                                       TURNS  TITLE\n▸ 1  pi    8h ago  pi-sess-0001  …th_a_name_long_enough_for_tails/workdir      1  Pi Named Session\n   └ Hello pi\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"opencode\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL      WHEN    ID          CWD                                       TURNS  TITLE\n▸ 1  opencode  9h ago  ses_oc0001  …th_a_name_long_enough_for_tails/workdir      1  Opencode Session Title\n   └ Opencode response.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"zcode\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL   WHEN     ID            CWD                                       TURNS  TITLE\n▸ 1  zcode  10h ago  zc-sess-0001  …th_a_name_long_enough_for_tails/workdir      1  Zcode Custom Title\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"agy\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL  WHEN      ID             CWD                                       TURNS  TITLE\n▸ 1  agy   10mo ago  agy-live-0001  …th_a_name_long_enough_for_tails/workdir      ?  Custom Renamed Agy ⌗\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"sessions\", \"--tool\", \"kiro\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "  #  TOOL  WHEN      ID             CWD                                       TURNS  TITLE\n▸ 1  kiro  10mo ago  sess_kiro1234  …th_a_name_long_enough_for_tails/workdir      1  Check kiro store parity\n   └ Kiro turns parsed.\n"
+    },
+    {
+      "code": 0,
+      "label": "[] cwd=$ROOT/workdir env=[(\"CW_LIMIT\", \"2\")]",
+      "stderr": "",
+      "stdout": "  #  TOOL    WHEN    ID                    CWD                                       TURNS  TITLE\n▸ 1  claude  1h ago  22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2 · 2 turns · since 4h ago\n   └ Finished integration tests.\n▸ 2  codex   2h ago  019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n   └ Added codex decoder.\n"
+    },
+    {
+      "code": 0,
+      "label": "[] cwd=$ROOT/workdir env=[(\"CW_LIMIT\", \"0\")]",
+      "stderr": "cw: ignoring CW_LIMIT='0' (expected a positive number or 'all')\n",
+      "stdout": "   #  TOOL      WHEN      ID                    CWD                                       TURNS  TITLE\n▸  1  claude    1h ago    22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2 · 2 turns · since 4h ago\n    └ Finished integration tests.\n▸  2  codex     2h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n    └ Added codex decoder.\n▸  3  codex     3h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Fork branch experiment\n    └ Tested fork branch.\n▸  4  kimi      6h ago    kimi-active-0001      …th_a_name_long_enough_for_tails/workdir      ?  Kimi Cache Rewrite\n▸  5  step      7h ago    step-sess-0001        …th_a_name_long_enough_for_tails/workdir      1  Optimize step prompt scanner\n    └ Optimized.\n▸  6  pi        8h ago    pi-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Pi Named Session\n    └ Hello pi\n▸  7  opencode  9h ago    ses_oc0001            …th_a_name_long_enough_for_tails/workdir      1  Opencode Session Title\n    └ Opencode response.\n▸  8  zcode     10h ago   zc-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Zcode Custom Title\n▸  9  step      12h ago   extra-step-0001       …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n▸ 10  kiro      10mo ago  sess_kiro1234         …th_a_name_long_enough_for_tails/workdir      1  Check kiro store parity\n    └ Kiro turns parsed.\n▸ 11  agy       10mo ago  agy-live-0001         …th_a_name_long_enough_for_tails/workdir      ?  Custom Renamed Agy ⌗\n"
+    },
+    {
+      "code": 0,
+      "label": "[] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "   #  TOOL      WHEN      ID                    CWD                                       TURNS  TITLE\n▸  1  claude    1h ago    22222222-2222-4222-8  …th_a_name_long_enough_for_tails/workdir      1  SQLite Store Parity ✎ ⧉ 2 · 2 turns · since 4h ago\n    └ Finished integration tests.\n▸  2  codex     2h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Build codex rollout reader\n    └ Added codex decoder.\n▸  3  codex     3h ago    019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir      1  Fork branch experiment\n    └ Tested fork branch.\n▸  4  kimi      6h ago    kimi-active-0001      …th_a_name_long_enough_for_tails/workdir      ?  Kimi Cache Rewrite\n▸  5  step      7h ago    step-sess-0001        …th_a_name_long_enough_for_tails/workdir      1  Optimize step prompt scanner\n    └ Optimized.\n▸  6  pi        8h ago    pi-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Pi Named Session\n    └ Hello pi\n▸  7  opencode  9h ago    ses_oc0001            …th_a_name_long_enough_for_tails/workdir      1  Opencode Session Title\n    └ Opencode response.\n▸  8  zcode     10h ago   zc-sess-0001          …th_a_name_long_enough_for_tails/workdir      1  Zcode Custom Title\n▸  9  step      12h ago   extra-step-0001       …th_a_name_long_enough_for_tails/workdir      1  Remote workspace step task\n▸ 10  kiro      10mo ago  sess_kiro1234         …th_a_name_long_enough_for_tails/workdir      1  Check kiro store parity\n    └ Kiro turns parsed.\n▸ 11  agy       10mo ago  agy-live-0001         …th_a_name_long_enough_for_tails/workdir      ?  Custom Renamed Agy ⌗\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"show\", \"1\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "# claude conversation\n\nSource session: `22222222-2222-4222-8222-222222222222`\n\n## User\n\nContinue the work from this claude session (11111111-1111-4111-8111-111111111111)\n\n# Crossweave handoff from claude\n\n## Assistant\n\nFinished integration tests.\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"show\", \"codex\", \"019c0000-0000-7000-8000-000000000001\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "# codex conversation\n\nSource session: `019c0000-0000-7000-8000-000000000001`\n\n## User\n\nBuild codex rollout reader\n\n## Assistant\n\nAdded codex decoder.\n"
+    },
+    {
+      "code": 1,
+      "label": "[\"show\", \"999\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "cw show: row unavailable -- run `cw sessions` first\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"show\", \"codex\", \"019c0000\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "cw show: 3 sessions match '019c0000'; use a unique session ID\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"019c0000\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "cw: ambiguous id '019c0000' -- 3 sessions start with it:\n  codex 019c0000-0000-7000-8000-000000000001\n  codex 019c0000-0000-7000-8000-000000000002\n  codex 019c0000-0000-7000-8000-000000000003\n",
+      "stdout": ""
+    },
+    {
+      "code": 2,
+      "label": "[\"1\", \"delete\", \"--help\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "Usage: cw delete <N> [-y]\n",
+      "stdout": ""
+    }
+  ]
+}

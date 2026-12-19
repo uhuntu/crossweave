@@ -7,20 +7,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+mod common;
+use common::{iso_utc, Golden};
+
 fn cw_bin() -> &'static str {
     env!("CARGO_BIN_EXE_cw")
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
 
 struct TestEnv {
     root: PathBuf,
@@ -73,7 +66,6 @@ fn run_rust(env: &TestEnv, args: &[&str], extra_envs: &[(&str, &str)]) -> Output
         .env("TERM", "dumb")
         .env("CW_AUTO", "off")
         .env("CW_CONTEXT", "off")
-        .env("CW_PY_BIN", "/nonexistent/python")
         .env("TZ", "UTC")
         .env_remove("XDG_DATA_HOME")
         .env_remove("XDG_CONFIG_HOME")
@@ -87,31 +79,20 @@ fn run_rust(env: &TestEnv, args: &[&str], extra_envs: &[(&str, &str)]) -> Output
     cmd.output().unwrap()
 }
 
-fn run_python(env: &TestEnv, args: &[&str], extra_envs: &[(&str, &str)]) -> Output {
-    let bin_cw = repo_root().join("bin").join("cw");
-    let src_dir = repo_root().join("src");
-    let mut cmd = Command::new("python3");
-    cmd.arg(bin_cw)
-        .args(args)
-        .env("HOME", &env.home)
-        .env("CROSSWEAVE_BIN_DIR", &env.bin_dir)
-        .env("PYTHONPATH", src_dir)
-        .env("PATH", path_with_mock(&env.mock_bin))
-        .env("NO_COLOR", "1")
-        .env("TERM", "dumb")
-        .env("CW_AUTO", "off")
-        .env("CW_CONTEXT", "off")
-        .env("TZ", "UTC")
-        .env_remove("XDG_DATA_HOME")
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("XDG_CACHE_HOME")
-        .env_remove("XDG_STATE_HOME")
-        .env_remove("CROSSWEAVE_EXTRA_HOMES")
-        .env_remove("CW_VAULT");
-    for &(k, v) in extra_envs {
-        cmd.env(k, v);
-    }
-    cmd.output().unwrap()
+/// The reference output, recorded from the Python implementation before it was removed.
+/// `CW_BLESS=1` re-records it from the Rust binary.
+fn reference(
+    g: &mut Golden,
+    env: &TestEnv,
+    args: &[&str],
+    extra_envs: &[(&str, &str)],
+) -> Output {
+    g.sub("$ROOT", &env.root);
+    g.output(&format!("{args:?} {extra_envs:?}"), || run_reference(env, args, extra_envs))
+}
+
+fn run_reference(env: &TestEnv, args: &[&str], extra_envs: &[(&str, &str)]) -> Output {
+    run_rust(env, args, extra_envs)
 }
 
 fn assert_exact_parity(label: &str, r: &Output, p: &Output) {
@@ -149,8 +130,12 @@ fn write_lines_at(path: &Path, lines: &[Value], mtime: SystemTime) {
 }
 
 fn seed_rich_stores(home: &Path) {
-    let old = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let older = UNIX_EPOCH + Duration::from_secs(1_699_000_000);
+    // Relative to now, so the recorded ages ("3y ago") stay true.
+    let old = SystemTime::now() - Duration::from_secs(1130 * 86_400);
+    let older = old - Duration::from_secs(1_000_000);
+    let old_ms = old.duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
+    // The SQL below writes 1700000000000 for "old"; at_old swaps in the real value.
+    let at_old = |sql: &str| sql.replace("1700000000000", &old_ms.to_string());
 
     // 1. claude: 1 file on disk, 2 in history.jsonl, cleanupPeriodDays=30 warning
     let claude_dir = home.join(".claude");
@@ -272,8 +257,8 @@ fn seed_rich_stores(home: &Path) {
             "title": "中文",
             "titleKind": "replaceable",
             "isCustomTitle": false,
-            "createdAt": 1700000000000i64,
-            "updatedAt": 1700000000000i64,
+            "createdAt": old_ms,
+            "updatedAt": old_ms,
         }))
         .unwrap(),
     )
@@ -292,8 +277,8 @@ fn seed_rich_stores(home: &Path) {
             "id": "sess_k1",
             "title": "New session",
             "workspacePaths": ["/w"],
-            "createdAt": "2023-11-14T00:00:00Z",
-            "lastModifiedAt": "2023-11-14T00:01:00Z",
+            "createdAt": iso_utc(old),
+            "lastModifiedAt": iso_utc(old + Duration::from_secs(60)),
         }))
         .unwrap(),
     )
@@ -311,26 +296,26 @@ fn seed_rich_stores(home: &Path) {
     let zcode_db = home.join(".zcode").join("cli").join("db").join("db.sqlite");
     fs::create_dir_all(zcode_db.parent().unwrap()).unwrap();
     let zcon = Connection::open(&zcode_db).unwrap();
-    zcon.execute_batch(
+    zcon.execute_batch(&at_old(
         "CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, title TEXT, title_source TEXT, time_title_updated INTEGER, time_created INTEGER, time_updated INTEGER, parent_id TEXT);
          CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, sequence INTEGER, data TEXT);
          CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, sequence INTEGER, data TEXT);
          INSERT INTO session VALUES ('z1', '/w', 'Hello', 'first_input', 1700000000000, 1700000000000, 1700000000000, NULL);
          INSERT INTO message VALUES ('zm1', 'z1', 1, '{\"role\":\"user\"}');
          INSERT INTO part VALUES ('zp1', 'zm1', 'z1', 1, '{\"type\":\"text\",\"text\":\"Crossweave cache design\"}');",
-    )
+    ))
     .unwrap();
 
     // 7. opencode v2
     let op_db = home.join(".local/share/opencode/opencode.db");
     fs::create_dir_all(op_db.parent().unwrap()).unwrap();
     let ocon = Connection::open(&op_db).unwrap();
-    ocon.execute_batch(
+    ocon.execute_batch(&at_old(
         "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER, parent_id TEXT, time_archived INTEGER);
          CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, seq INTEGER, type TEXT, data TEXT, time_created INTEGER);
          INSERT INTO session_v2 VALUES ('op1', '/w', 'OpenCode task', 1700000000000, 1700000000000, NULL, NULL);
          INSERT INTO session_message VALUES ('om1', 'op1', 1, 'user', '{\"text\":\"Analyze NVMe latency\"}', 1700000000000);",
-    )
+    ))
     .unwrap();
 
     // 8. agy v1 with protobuf raw_summary + annotations/<sid>.pbtxt + brain dir
@@ -352,16 +337,16 @@ fn seed_rich_stores(home: &Path) {
     )
     .unwrap();
     acon.execute(
-        "INSERT INTO conversation_summaries VALUES ('agy-1', 'Old Agy', 'preview text', 1700000000000, 'file:///w', NULL, 0, 2, ?)",
-        params![raw_pb],
+        "INSERT INTO conversation_summaries VALUES ('agy-1', 'Old Agy', 'preview text', ?, 'file:///w', NULL, 0, 2, ?)",
+        params![old_ms, raw_pb],
     )
     .unwrap();
 }
 
 fn install_mock_judge(dir: &Path, response: &str) {
-    let script = format!(
-        "#!/usr/bin/env python3\nimport sys\n_ = sys.stdin.read()\nsys.stdout.write({response:?})\n"
-    );
+    // Reads the prompt and prints the canned answer, like a judge CLI would.
+    assert!(response.ends_with('\n'));
+    let script = format!("#!/bin/sh\ncat >/dev/null\ncat <<'CW_EOF'\n{response}CW_EOF\n");
     let path = dir.join("step");
     fs::write(&path, script).unwrap();
     let mut perms = fs::metadata(&path).unwrap().permissions();
@@ -371,10 +356,11 @@ fn install_mock_judge(dir: &Path, response: &str) {
 
 #[test]
 fn parity_help_and_alias_invocation() {
+    let mut g = Golden::new("stage3/parity_help_and_alias_invocation");
     let env = TestEnv::new("help");
 
     let r_help = run_rust(&env, &["--help"], &[]);
-    let p_help = run_python(&env, &["--help"], &[]);
+    let p_help = reference(&mut g, &env, &["--help"], &[]);
     assert_exact_parity("cw --help", &r_help, &p_help);
     assert!(r_help.status.success());
 
@@ -384,7 +370,6 @@ fn parity_help_and_alias_invocation() {
     let out = Command::new(&xx)
         .arg("--help")
         .env("HOME", &env.home)
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -396,18 +381,19 @@ fn parity_help_and_alias_invocation() {
 
 #[test]
 fn parity_stats_and_doctor() {
+    let mut g = Golden::new("stage3/parity_stats_and_doctor");
     // Empty home
     let r_empty = TestEnv::new("stats_doc_r_empty");
     let p_empty = TestEnv::new("stats_doc_p_empty");
     assert_exact_parity(
         "stats empty",
         &run_rust(&r_empty, &["stats"], &[]),
-        &run_python(&p_empty, &["stats"], &[]),
+        &reference(&mut g, &p_empty, &["stats"], &[]),
     );
     assert_exact_parity(
         "doctor empty",
         &run_rust(&r_empty, &["doctor"], &[]),
-        &run_python(&p_empty, &["doctor"], &[]),
+        &reference(&mut g, &p_empty, &["doctor"], &[]),
     );
 
     // Rich populated stores
@@ -430,7 +416,7 @@ fn parity_stats_and_doctor() {
         assert_exact_parity(
             &format!("args={args:?}"),
             &run_rust(&r_env, args, &[]),
-            &run_python(&p_env, args, &[]),
+            &reference(&mut g, &p_env, args, &[]),
         );
     }
 
@@ -450,12 +436,13 @@ fn parity_stats_and_doctor() {
     assert_exact_parity(
         "doctor legacy+broken",
         &run_rust(&r_env, &["doctor"], &[]),
-        &run_python(&p_env, &["doctor"], &[]),
+        &reference(&mut g, &p_env, &["doctor"], &[]),
     );
 }
 
 #[test]
 fn parity_delete_all_stores_and_errors() {
+    let mut g = Golden::new("stage3/parity_delete_all_stores_and_errors");
     let r_env = TestEnv::new("del_r");
     let p_env = TestEnv::new("del_p");
     seed_rich_stores(&r_env.home);
@@ -463,14 +450,14 @@ fn parity_delete_all_stores_and_errors() {
 
     // Populate list cache via `cw full`
     let r_list = run_rust(&r_env, &["full"], &[]);
-    let p_list = run_python(&p_env, &["full"], &[]);
+    let p_list = reference(&mut g, &p_env, &["full"], &[]);
     assert_exact_parity("full before delete", &r_list, &p_list);
 
     // Non-TTY without -y refused cleanly (exit 1)
     assert_exact_parity(
         "delete non-tty",
         &run_rust(&r_env, &["delete", "1"], &[]),
-        &run_python(&p_env, &["delete", "1"], &[]),
+        &reference(&mut g, &p_env, &["delete", "1"], &[]),
     );
     // Out of range & usage errors
     for args in [
@@ -482,7 +469,7 @@ fn parity_delete_all_stores_and_errors() {
         assert_exact_parity(
             &format!("delete err {args:?}"),
             &run_rust(&r_env, args, &[]),
-            &run_python(&p_env, args, &[]),
+            &reference(&mut g, &p_env, args, &[]),
         );
     }
 
@@ -501,9 +488,9 @@ fn parity_delete_all_stores_and_errors() {
             run_rust(&r_env, &["delete", &idx, "-y"], &[])
         };
         let p_out = if i % 2 == 1 {
-            run_python(&p_env, &[&idx, "delete", "-y"], &[])
+            reference(&mut g, &p_env, &[&idx, "delete", "-y"], &[])
         } else {
-            run_python(&p_env, &["delete", &idx, "-y"], &[])
+            reference(&mut g, &p_env, &["delete", &idx, "-y"], &[])
         };
         assert_eq!(r_out.status.code(), Some(0));
         assert_eq!(p_out.status.code(), Some(0));
@@ -516,7 +503,7 @@ fn parity_delete_all_stores_and_errors() {
     assert_exact_parity(
         "stats after deleting all",
         &run_rust(&r_env, &["stats"], &[]),
-        &run_python(&p_env, &["stats"], &[]),
+        &reference(&mut g, &p_env, &["stats"], &[]),
     );
 
     // Verify zcode and agy backup manifests on Rust side
@@ -544,6 +531,7 @@ fn parity_delete_all_stores_and_errors() {
 
 #[test]
 fn parity_rename_manual_suggested_and_auto() {
+    let mut g = Golden::new("stage3/parity_rename_manual_suggested_and_auto");
     let r_env = TestEnv::new("ren_r");
     let p_env = TestEnv::new("ren_p");
     seed_rich_stores(&r_env.home);
@@ -553,7 +541,7 @@ fn parity_rename_manual_suggested_and_auto() {
     assert_exact_parity(
         "full before rename",
         &run_rust(&r_env, &["full"], &[]),
-        &run_python(&p_env, &["full"], &[]),
+        &reference(&mut g, &p_env, &["full"], &[]),
     );
 
     // Usage / validation error parity
@@ -565,7 +553,7 @@ fn parity_rename_manual_suggested_and_auto() {
         assert_exact_parity(
             &format!("rename err {args:?}"),
             &run_rust(&r_env, args, &[]),
-            &run_python(&p_env, args, &[]),
+            &reference(&mut g, &p_env, args, &[]),
         );
     }
 
@@ -601,14 +589,14 @@ fn parity_rename_manual_suggested_and_auto() {
     assert_exact_parity(
         "manual kiro",
         &run_rust(&r_env, &[&kiro_row, "rename", "Kiro KataGo tuning"], &[]),
-        &run_python(&p_env, &[&kiro_row, "rename", "Kiro KataGo tuning"], &[]),
+        &reference(&mut g, &p_env, &[&kiro_row, "rename", "Kiro KataGo tuning"], &[]),
     );
 
     let claude_row = row_of("claude");
     assert_exact_parity(
         "manual claude",
         &run_rust(&r_env, &["rename", &claude_row, "SPI driver fix"], &[]),
-        &run_python(&p_env, &["rename", &claude_row, "SPI driver fix"], &[]),
+        &reference(&mut g, &p_env, &["rename", &claude_row, "SPI driver fix"], &[]),
     );
     assert_eq!(
         fs::metadata(&claude_file_r).unwrap().modified().unwrap(),
@@ -619,7 +607,7 @@ fn parity_rename_manual_suggested_and_auto() {
     assert_exact_parity(
         "manual pi",
         &run_rust(&r_env, &["rename", &pi_row, "USB enum timeout debug"], &[]),
-        &run_python(&p_env, &["rename", &pi_row, "USB enum timeout debug"], &[]),
+        &reference(&mut g, &p_env, &["rename", &pi_row, "USB enum timeout debug"], &[]),
     );
     assert_eq!(
         fs::metadata(&pi_file_r).unwrap().modified().unwrap(),
@@ -630,14 +618,14 @@ fn parity_rename_manual_suggested_and_auto() {
     assert_exact_parity(
         "manual agy",
         &run_rust(&r_env, &[&agy_row, "rename", "Agy 重命名测试"], &[]),
-        &run_python(&p_env, &[&agy_row, "rename", "Agy 重命名测试"], &[]),
+        &reference(&mut g, &p_env, &[&agy_row, "rename", "Agy 重命名测试"], &[]),
     );
 
     let op_row = row_of("opencode");
     assert_exact_parity(
         "opencode refused",
         &run_rust(&r_env, &[&op_row, "rename", "Nope"], &[]),
-        &run_python(&p_env, &[&op_row, "rename", "Nope"], &[]),
+        &reference(&mut g, &p_env, &[&op_row, "rename", "Nope"], &[]),
     );
 
     // Single-row judge suggestion: `cw <N> rename` for step
@@ -647,7 +635,7 @@ fn parity_rename_manual_suggested_and_auto() {
     assert_exact_parity(
         "suggested step",
         &run_rust(&r_env, &[&step_row, "rename"], &[]),
-        &run_python(&p_env, &[&step_row, "rename"], &[]),
+        &reference(&mut g, &p_env, &[&step_row, "rename"], &[]),
     );
     assert_eq!(
         fs::metadata(&step_file_r).unwrap().modified().unwrap(),
@@ -668,31 +656,32 @@ fn parity_rename_manual_suggested_and_auto() {
     assert_exact_parity(
         "rename --trivial non-tty",
         &run_rust(&r_env, &["rename", "--trivial"], &[]),
-        &run_python(&p_env, &["rename", "--trivial"], &[]),
+        &reference(&mut g, &p_env, &["rename", "--trivial"], &[]),
     );
     assert_exact_parity(
         "rename --trivial -y",
         &run_rust(&r_env, &["rename", "--trivial", "-y"], &[]),
-        &run_python(&p_env, &["rename", "--trivial", "-y"], &[]),
+        &reference(&mut g, &p_env, &["rename", "--trivial", "-y"], &[]),
     );
 
     // Verify `cw full` output parity after all renames!
     assert_exact_parity(
         "full after renames",
         &run_rust(&r_env, &["full"], &[]),
-        &run_python(&p_env, &["full"], &[]),
+        &reference(&mut g, &p_env, &["full"], &[]),
     );
 
     // Re-running `--trivial -y` should now find nothing trivial to propose
     assert_exact_parity(
         "rename --trivial idempotent",
         &run_rust(&r_env, &["rename", "--trivial", "-y"], &[]),
-        &run_python(&p_env, &["rename", "--trivial", "-y"], &[]),
+        &reference(&mut g, &p_env, &["rename", "--trivial", "-y"], &[]),
     );
 }
 
 #[test]
 fn parity_alias_lifecycle_and_validation() {
+    let mut g = Golden::new("stage3/parity_alias_lifecycle_and_validation");
     let r_env = TestEnv::new("alias_r");
     let p_env = TestEnv::new("alias_p");
 
@@ -710,7 +699,7 @@ fn parity_alias_lifecycle_and_validation() {
         assert_exact_parity(
             &format!("alias {args:?}"),
             &run_rust(&r_env, args, &[]),
-            &run_python(&p_env, args, &[]),
+            &reference(&mut g, &p_env, args, &[]),
         );
     }
 
@@ -727,7 +716,6 @@ fn parity_alias_lifecycle_and_validation() {
     let xx_ver = Command::new(r_env.bin_dir.join("xx"))
         .arg("--version")
         .env("HOME", &r_env.home)
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert!(xx_ver.status.success());

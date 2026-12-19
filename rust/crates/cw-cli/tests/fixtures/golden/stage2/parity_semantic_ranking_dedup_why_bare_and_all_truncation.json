@@ -1,0 +1,405 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"search\", \"target_exact\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"sem_hit\")] step=true",
+      "stderr": "Scanning 14 sessions for exact matches: 'target_exact' ...\nAsking step to judge 14 sessions against: 'target_exact' ...\n  -> the judge picked all 14 sessions of 14 sessions against: 'target_exact'; asking again\nAsking step to judge 14 sessions against: 'target_exact' ...\n",
+      "stdout": "exact matches for 'target_exact' (literal, case-insensitive):\n  #  TOOL  WHEN    ID           CWD                                       TITLE\n▸ 1  step  1h ago  step-s-0001  …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #1\n▸ 2  step  2h ago  step-s-0002  …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #2\nsemantic matches (judge: step):\n   #  TOOL  WHEN     ID           CWD                       TITLE                        WHY\n▸  3  step  14h ago  step-s-0014  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 1\n▸  4  step  13h ago  step-s-0013  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 2\n▸  5  step  12h ago  step-s-0012  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 3\n▸  6  step  11h ago  step-s-0011  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 4\n▸  7  step  10h ago  step-s-0010  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 5\n▸  8  step  9h ago   step-s-0009  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 6\n▸  9  step  8h ago   step-s-0008  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 7\n▸ 10  step  7h ago   step-s-0007  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 8\n▸ 11  step  6h ago   step-s-0006  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 9\n▸ 12  step  5h ago   step-s-0005  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 10\n... and 2 weaker matches not shown -- `cw search 'target_exact' --all` lists every hit.\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0001",
+          "title": "Discuss target_exact and sem_hit topic #1",
+          "tool": "step",
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0002",
+          "title": "Discuss target_exact and sem_hit topic #2",
+          "tool": "step",
+          "when": "2h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0014",
+          "title": "Paraphrase work sem_hit module #14",
+          "tool": "step",
+          "when": "14h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0013",
+          "title": "Paraphrase work sem_hit module #13",
+          "tool": "step",
+          "when": "13h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0012",
+          "title": "Paraphrase work sem_hit module #12",
+          "tool": "step",
+          "when": "12h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0011",
+          "title": "Paraphrase work sem_hit module #11",
+          "tool": "step",
+          "when": "11h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0010",
+          "title": "Paraphrase work sem_hit module #10",
+          "tool": "step",
+          "when": "10h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0009",
+          "title": "Paraphrase work sem_hit module #9",
+          "tool": "step",
+          "when": "9h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0008",
+          "title": "Paraphrase work sem_hit module #8",
+          "tool": "step",
+          "when": "8h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0007",
+          "title": "Paraphrase work sem_hit module #7",
+          "tool": "step",
+          "when": "7h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0006",
+          "title": "Paraphrase work sem_hit module #6",
+          "tool": "step",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0005",
+          "title": "Paraphrase work sem_hit module #5",
+          "tool": "step",
+          "when": "5h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"target_exact\", \"--all\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"sem_hit\")] step=true",
+      "stderr": "Scanning 15 sessions for exact matches: 'target_exact' ...\nAsking step to judge 15 sessions against: 'target_exact' ...\n  -> the judge picked all 15 sessions of 15 sessions against: 'target_exact'; asking again\nAsking step to judge 15 sessions against: 'target_exact' ...\n",
+      "stdout": "exact matches for 'target_exact' (literal, case-insensitive):\n  #  TOOL  WHEN     ID               CWD                                       TITLE\n▸ 1  step  1h ago   step-s-0001      …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #1\n▸ 2  step  2h ago   step-s-0002      …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #2\n▸ 3  step  20h ago  subagent-secret  …th_a_name_long_enough_for_tails/workdir  target_exact archived subagent sem_hit\nsemantic matches (judge: step):\n   #  TOOL  WHEN     ID           CWD                       TITLE                        WHY\n▸  4  step  14h ago  step-s-0014  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 2\n▸  5  step  13h ago  step-s-0013  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 3\n▸  6  step  12h ago  step-s-0012  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 4\n▸  7  step  11h ago  step-s-0011  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 5\n▸  8  step  10h ago  step-s-0010  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 6\n▸  9  step  9h ago   step-s-0009  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 7\n▸ 10  step  8h ago   step-s-0008  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 8\n▸ 11  step  7h ago   step-s-0007  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 9\n▸ 12  step  6h ago   step-s-0006  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 10\n▸ 13  step  5h ago   step-s-0005  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 11\n▸ 14  step  4h ago   step-s-0004  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 12\n▸ 15  step  3h ago   step-s-0003  …nough_for_tails/workdir  Paraphrase work sem_hit mo…  reason for hit rank 13\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0001",
+          "title": "Discuss target_exact and sem_hit topic #1",
+          "tool": "step",
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0002",
+          "title": "Discuss target_exact and sem_hit topic #2",
+          "tool": "step",
+          "when": "2h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "subagent-secret",
+          "title": "target_exact archived subagent sem_hit",
+          "tool": "step",
+          "when": "20h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0014",
+          "title": "Paraphrase work sem_hit module #14",
+          "tool": "step",
+          "when": "14h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0013",
+          "title": "Paraphrase work sem_hit module #13",
+          "tool": "step",
+          "when": "13h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0012",
+          "title": "Paraphrase work sem_hit module #12",
+          "tool": "step",
+          "when": "12h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0011",
+          "title": "Paraphrase work sem_hit module #11",
+          "tool": "step",
+          "when": "11h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0010",
+          "title": "Paraphrase work sem_hit module #10",
+          "tool": "step",
+          "when": "10h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0009",
+          "title": "Paraphrase work sem_hit module #9",
+          "tool": "step",
+          "when": "9h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0008",
+          "title": "Paraphrase work sem_hit module #8",
+          "tool": "step",
+          "when": "8h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0007",
+          "title": "Paraphrase work sem_hit module #7",
+          "tool": "step",
+          "when": "7h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0006",
+          "title": "Paraphrase work sem_hit module #6",
+          "tool": "step",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0005",
+          "title": "Paraphrase work sem_hit module #5",
+          "tool": "step",
+          "when": "5h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0004",
+          "title": "Paraphrase work sem_hit module #4",
+          "tool": "step",
+          "when": "4h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0003",
+          "title": "Paraphrase work sem_hit module #3",
+          "tool": "step",
+          "when": "3h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"target_exact\", \"--why\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"sem_hit\")] step=true",
+      "stderr": "Scanning 14 sessions for exact matches: 'target_exact' ...\nAsking step to judge 14 sessions against: 'target_exact' ...\n  -> the judge picked all 14 sessions of 14 sessions against: 'target_exact'; asking again\nAsking step to judge 14 sessions against: 'target_exact' ...\n",
+      "stdout": "exact matches for 'target_exact' (literal, case-insensitive):\n  #  TOOL  WHEN    ID           CWD                                       TITLE\n▸ 1  step  1h ago  step-s-0001  …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #1\n▸ 2  step  2h ago  step-s-0002  …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #2\nsemantic matches (judge: step):\n   #  TOOL  WHEN     ID           CWD                                       TITLE\n▸  3  step  14h ago  step-s-0014  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #14\n    why: reason for hit rank 1\n▸  4  step  13h ago  step-s-0013  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #13\n    why: reason for hit rank 2\n▸  5  step  12h ago  step-s-0012  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #12\n    why: reason for hit rank 3\n▸  6  step  11h ago  step-s-0011  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #11\n    why: reason for hit rank 4\n▸  7  step  10h ago  step-s-0010  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #10\n    why: reason for hit rank 5\n▸  8  step  9h ago   step-s-0009  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #9\n    why: reason for hit rank 6\n▸  9  step  8h ago   step-s-0008  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #8\n    why: reason for hit rank 7\n▸ 10  step  7h ago   step-s-0007  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #7\n    why: reason for hit rank 8\n▸ 11  step  6h ago   step-s-0006  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #6\n    why: reason for hit rank 9\n▸ 12  step  5h ago   step-s-0005  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #5\n    why: reason for hit rank 10\n... and 2 weaker matches not shown -- `cw search 'target_exact' --all` lists every hit.\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0001",
+          "title": "Discuss target_exact and sem_hit topic #1",
+          "tool": "step",
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0002",
+          "title": "Discuss target_exact and sem_hit topic #2",
+          "tool": "step",
+          "when": "2h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0014",
+          "title": "Paraphrase work sem_hit module #14",
+          "tool": "step",
+          "when": "14h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0013",
+          "title": "Paraphrase work sem_hit module #13",
+          "tool": "step",
+          "when": "13h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0012",
+          "title": "Paraphrase work sem_hit module #12",
+          "tool": "step",
+          "when": "12h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0011",
+          "title": "Paraphrase work sem_hit module #11",
+          "tool": "step",
+          "when": "11h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0010",
+          "title": "Paraphrase work sem_hit module #10",
+          "tool": "step",
+          "when": "10h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0009",
+          "title": "Paraphrase work sem_hit module #9",
+          "tool": "step",
+          "when": "9h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0008",
+          "title": "Paraphrase work sem_hit module #8",
+          "tool": "step",
+          "when": "8h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0007",
+          "title": "Paraphrase work sem_hit module #7",
+          "tool": "step",
+          "when": "7h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0006",
+          "title": "Paraphrase work sem_hit module #6",
+          "tool": "step",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0005",
+          "title": "Paraphrase work sem_hit module #5",
+          "tool": "step",
+          "when": "5h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"target_exact\"] [(\"CW_MOCK_MODE\", \"bare\")] step=true",
+      "stderr": "Scanning 14 sessions for exact matches: 'target_exact' ...\nAsking step to judge 14 sessions against: 'target_exact' ...\n  -> the judge picked all 14 sessions of 14 sessions against: 'target_exact'; asking again\nAsking step to judge 14 sessions against: 'target_exact' ...\n",
+      "stdout": "exact matches for 'target_exact' (literal, case-insensitive):\n  #  TOOL  WHEN    ID           CWD                                       TITLE\n▸ 1  step  1h ago  step-s-0001  …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #1\n▸ 2  step  2h ago  step-s-0002  …th_a_name_long_enough_for_tails/workdir  Discuss target_exact and sem_hit topic #2\nsemantic matches (judge: step):\n   #  TOOL  WHEN     ID           CWD                                       TITLE\n▸  3  step  3h ago   step-s-0003  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #3\n▸  4  step  4h ago   step-s-0004  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #4\n▸  5  step  5h ago   step-s-0005  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #5\n▸  6  step  6h ago   step-s-0006  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #6\n▸  7  step  7h ago   step-s-0007  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #7\n▸  8  step  8h ago   step-s-0008  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #8\n▸  9  step  9h ago   step-s-0009  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #9\n▸ 10  step  10h ago  step-s-0010  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #10\n▸ 11  step  11h ago  step-s-0011  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #11\n▸ 12  step  12h ago  step-s-0012  …th_a_name_long_enough_for_tails/workdir  Paraphrase work sem_hit module #12\n... and 2 weaker matches not shown -- `cw search 'target_exact' --all` lists every hit.\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0001",
+          "title": "Discuss target_exact and sem_hit topic #1",
+          "tool": "step",
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0002",
+          "title": "Discuss target_exact and sem_hit topic #2",
+          "tool": "step",
+          "when": "2h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0003",
+          "title": "Paraphrase work sem_hit module #3",
+          "tool": "step",
+          "when": "3h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0004",
+          "title": "Paraphrase work sem_hit module #4",
+          "tool": "step",
+          "when": "4h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0005",
+          "title": "Paraphrase work sem_hit module #5",
+          "tool": "step",
+          "when": "5h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0006",
+          "title": "Paraphrase work sem_hit module #6",
+          "tool": "step",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0007",
+          "title": "Paraphrase work sem_hit module #7",
+          "tool": "step",
+          "when": "7h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0008",
+          "title": "Paraphrase work sem_hit module #8",
+          "tool": "step",
+          "when": "8h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0009",
+          "title": "Paraphrase work sem_hit module #9",
+          "tool": "step",
+          "when": "9h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0010",
+          "title": "Paraphrase work sem_hit module #10",
+          "tool": "step",
+          "when": "10h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0011",
+          "title": "Paraphrase work sem_hit module #11",
+          "tool": "step",
+          "when": "11h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-s-0012",
+          "title": "Paraphrase work sem_hit module #12",
+          "tool": "step",
+          "when": "12h ago"
+        }
+      ]
+    }
+  ]
+}

@@ -18,7 +18,6 @@ fn reads_shared_mail_index_without_python() {
     let run = |args: &[&str]| -> Value {
         let result = Command::new(env!("CARGO_BIN_EXE_cw"))
             .env("XDG_CACHE_HOME", &root)
-            .env("CW_PY_BIN", "/missing/python")
             .arg("mail")
             .args(args)
             .output()
@@ -264,9 +263,7 @@ mod synthetic {
                 .env("TZ", "UTC")
                 .env("PATH", path)
                 .env("CW_MAIL_OLLAMA_PORT", self.ollama.to_string())
-                .env("CW_TEST_VIEWER_LOG", self.work.join("viewer.log"))
-                .env("CW_PY_BIN", "/missing/python")
-                .env_remove("CW_PY_REPO");
+                .env("CW_TEST_VIEWER_LOG", self.work.join("viewer.log"));
             cmd
         }
 

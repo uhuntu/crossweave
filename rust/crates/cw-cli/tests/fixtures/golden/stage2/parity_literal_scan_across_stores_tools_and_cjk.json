@@ -1,0 +1,122 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"search\", \"aria2c\"] [(\"CW_MOCK_MODE\", \"none\")] step=true",
+      "stderr": "Scanning 7 sessions for exact matches: 'aria2c' ...\nAsking step to judge 7 sessions against: 'aria2c' ...\n",
+      "stdout": "exact matches for 'aria2c' (literal, case-insensitive):\n  #  TOOL      WHEN    ID                    CWD                                       TITLE\n▸ 1  claude    1h ago  11111111-1111-4111-8  …th_a_name_long_enough_for_tails/workdir  Download image\n▸ 2  codex     3h ago  019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir  Measure temp 300 K today\n▸ 3  kimi      4h ago  kimi-0001             …th_a_name_long_enough_for_tails/workdir  Start background job\n▸ 4  opencode  6h ago  oc-0001               …th_a_name_long_enough_for_tails/workdir  OC Task\n▸ 5  zcode     7h ago  zc-0001               …th_a_name_long_enough_for_tails/workdir  ZC Task\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "11111111-1111-4111-8111-111111111111",
+          "title": "Download image",
+          "tool": "claude",
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "019c0000-0000-7000-8000-000000000001",
+          "title": "Measure temp 300 K today",
+          "tool": "codex",
+          "when": "3h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "kimi-0001",
+          "title": "Start background job",
+          "tool": "kimi",
+          "when": "4h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "oc-0001",
+          "title": "OC Task",
+          "tool": "opencode",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "zc-0001",
+          "title": "ZC Task",
+          "tool": "zcode",
+          "when": "7h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"cra\"] [(\"CW_MOCK_MODE\", \"none\")] step=true",
+      "stderr": "Scanning 7 sessions for exact matches: 'cra' ...\nAsking step to judge 7 sessions against: 'cra' ...\n",
+      "stdout": "exact matches for 'cra' (literal, case-insensitive):\n  #  TOOL    WHEN    ID                    CWD                                       TITLE\n▸ 1  claude  1h ago  11111111-1111-4111-8  …th_a_name_long_enough_for_tails/workdir  Download image\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "11111111-1111-4111-8111-111111111111",
+          "title": "Download image",
+          "tool": "claude",
+          "when": "1h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"k\"] [(\"CW_MOCK_MODE\", \"none\")] step=true",
+      "stderr": "Scanning 7 sessions for exact matches: 'k' ...\nAsking step to judge 7 sessions against: 'k' ...\n",
+      "stdout": "exact matches for 'k' (literal, case-insensitive):\n  #  TOOL   WHEN    ID                    CWD                                       TITLE\n▸ 1  codex  3h ago  019c0000-0000-7000-8  …th_a_name_long_enough_for_tails/workdir  Measure temp 300 K today\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "019c0000-0000-7000-8000-000000000001",
+          "title": "Measure temp 300 K today",
+          "tool": "codex",
+          "when": "3h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"编译器\"] [(\"CW_MOCK_MODE\", \"none\")] step=true",
+      "stderr": "Scanning 7 sessions for exact matches: '编译器' ...\nAsking step to judge 7 sessions against: '编译器' ...\n",
+      "stdout": "exact matches for '编译器' (literal, case-insensitive):\n  #  TOOL  WHEN    ID         CWD                                       TITLE\n▸ 1  step  5h ago  step-0001  …th_a_name_long_enough_for_tails/workdir  (no title)\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "step-0001",
+          "title": "(no title)",
+          "tool": "step",
+          "when": "5h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"aria2c\", \"--tool\", \"kimi\"] [(\"CW_MOCK_MODE\", \"none\")] step=true",
+      "stderr": "Scanning 1 sessions for exact matches: 'aria2c' ...\nAsking step to judge 1 sessions against: 'aria2c' ...\n",
+      "stdout": "exact matches for 'aria2c' (literal, case-insensitive):\n  #  TOOL  WHEN    ID         CWD                                       TITLE\n▸ 1  kimi  4h ago  kimi-0001  …th_a_name_long_enough_for_tails/workdir  Start background job\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "kimi-0001",
+          "title": "Start background job",
+          "tool": "kimi",
+          "when": "4h ago"
+        }
+      ]
+    }
+  ]
+}

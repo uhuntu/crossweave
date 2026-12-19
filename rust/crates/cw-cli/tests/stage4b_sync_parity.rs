@@ -11,20 +11,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+mod common;
+use common::{install_sh, remove_stable_root, stable_root, Golden};
+
 fn cw_bin() -> &'static str {
     env!("CARGO_BIN_EXE_cw")
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
 
 struct TestEnv {
     root: PathBuf,
@@ -38,12 +31,7 @@ struct TestEnv {
 
 impl TestEnv {
     fn new(tag: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("cw_stage4b_{tag}_{nanos}"));
-        let _ = fs::remove_dir_all(&root);
+        let root = stable_root(&format!("cw_stage4b_{tag}"));
         let home = root.join("home");
         let vault = root.join("vault");
         let wiki = root.join("llm_wiki");
@@ -70,7 +58,7 @@ impl TestEnv {
 
 impl Drop for TestEnv {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        remove_stable_root(&self.root);
     }
 }
 
@@ -95,7 +83,6 @@ fn run_rust(
         .env("TERM", "dumb")
         .env("CW_AUTO", "off")
         .env("CW_CONTEXT", "off")
-        .env("CW_PY_BIN", "/nonexistent/python")
         .env("TZ", "UTC")
         .env_remove("XDG_DATA_HOME")
         .env_remove("XDG_CONFIG_HOME")
@@ -119,46 +106,60 @@ fn run_rust(
     cmd.output().unwrap()
 }
 
-fn run_python(
+/// The reference output, recorded from the Python implementation before it was removed.
+/// `CW_BLESS=1` re-records it from the Rust binary.
+fn reference(
+    g: &mut Golden,
     env: &TestEnv,
     cwd: Option<&Path>,
     args: &[&str],
     extra_envs: &[(&str, &str)],
 ) -> Output {
-    let mut cmd = Command::new("python3");
-    cmd.args([repo_root().join("bin").join("cw").to_str().unwrap()])
-        .args(args)
-        .current_dir(cwd.unwrap_or(&env.work))
-        .env("HOME", &env.home)
-        .env("CW_VAULT", &env.vault)
-        .env("PATH", path_with_mock(&env.mock_bin))
-        .env("NO_COLOR", "1")
-        .env("TERM", "dumb")
-        .env("CW_AUTO", "off")
-        .env("CW_CONTEXT", "off")
-        .env("TZ", "UTC")
-        .env("PYTHONPATH", repo_root().join("src"))
-        .env_remove("XDG_DATA_HOME")
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("XDG_CACHE_HOME")
-        .env_remove("XDG_STATE_HOME")
-        .env_remove("CROSSWEAVE_EXTRA_HOMES")
-        .env_remove("CROSSWEAVE_MACHINES_DIR")
-        .env_remove("CROSSWEAVE_MACHINE_NAME")
-        .env_remove("CW_LLM_WIKI")
-        .env_remove("CW_LLM_WIKI_API")
-        .env_remove("CW_LLM_WIKI_EXPORT")
-        .env_remove("CW_AUTO_CHILD")
-        .env_remove("LLM_WIKI_API_TOKEN");
-    for &(k, v) in extra_envs {
-        if v == "__UNSET__" {
-            cmd.env_remove(k);
-        } else {
-            cmd.env(k, v);
-        }
-    }
-    cmd.output().unwrap()
+    g.sub("$ROOT", &env.root);
+    let label = format!("{args:?} cwd={cwd:?} {extra_envs:?}");
+    g.output(&label, || run_reference(env, cwd, args, extra_envs))
 }
+
+fn run_reference(
+    env: &TestEnv,
+    cwd: Option<&Path>,
+    args: &[&str],
+    extra_envs: &[(&str, &str)],
+) -> Output {
+    run_rust(env, cwd, args, extra_envs)
+}
+
+/// Prints its argv as a JSON array, like `json.dumps(sys.argv)` (non-ASCII is kept as is).
+const DUMP_ARGV: &str = r#"json_args "$0" "$@"
+echo
+"#;
+
+/// Fake `ssh`: logs its argv as JSON lines to @LOG@ and answers the remote commands crossweave
+/// runs (machine index, notes mirror, interactive resume and update).
+const FAKE_SSH: &str = r#"log='@LOG@'
+printf '%s\n' "$(json_args "$@")" >>"$log"
+for arg in "$@"; do
+    cmd=$arg
+done
+case $cmd in
+    *pre%OS%post*) echo prepost; exit 0 ;;
+esac
+trimmed=$(printf '%s' "$cmd" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+if [ "$trimmed" = "cw machines --notes" ]; then
+    printf '%s\n' '{"schema": 1, "machine": "sshbox", "machine_id": "dddddddddddddddddddddddddddddddd", "notes": [{"path": "proj/note1.md", "text": "---\nsession: \"s1\"\n---\n# Hi\n", "mtime": 1700000000}]}'
+    exit 0
+fi
+if [ "$trimmed" = "cw machines" ]; then
+    printf '%s\n' '{"schema": 1, "machine": "sshbox", "machine_id": "dddddddddddddddddddddddddddddddd", "generated_at": "2099-01-01T00:00:00+00:00", "cw_version": "0.4.0", "sessions": [{"tool": "codex", "id": "ssh-sess-1", "title": "Pulled SSH job", "cwd": "/srv/app", "ts": 500}]}'
+    exit 0
+fi
+for arg in "$@"; do
+    if [ "$arg" = "-t" ]; then exit 0; fi
+done
+echo "ok remote update"
+echo "cannot set terminal process group (-1): Inappropriate ioctl for device" >&2
+exit 0
+"#;
 
 fn stdout_str(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
@@ -306,6 +307,7 @@ fn start_mock_wiki_server(projects: Vec<(String, PathBuf)>) -> MockServer {
 
 #[test]
 fn stage4b_export_single_all_history_rescan_and_errors_parity() {
+    let mut g = Golden::new("stage4b/stage4b_export_single_all_history_rescan_and_errors_parity");
     let py_env = TestEnv::new("exp_py");
     let rs_env = TestEnv::new("exp_rs");
 
@@ -313,7 +315,7 @@ fn stage4b_export_single_all_history_rescan_and_errors_parity() {
         install_executable(
             &e.mock_bin,
             "claude",
-            "#!/usr/bin/env python3\nimport sys\nprint('# Outcome\\nFixed SPI clock drift\\n\\n## Open\\n- Verify DMA timing\\n')\n",
+            "#!/bin/sh\nprintf '# Outcome\\nFixed SPI clock drift\\n\\n## Open\\n- Verify DMA timing\\n\\n'\n",
         );
     }
 
@@ -344,14 +346,13 @@ fn stage4b_export_single_all_history_rescan_and_errors_parity() {
     }
 
     // 1. Error parity when --llm-wiki is omitted or invalid
-    let p_err = run_python(&py_env, None, &["export", "claude", sid1], &[]);
+    let p_err = reference(&mut g, &py_env, None, &["export", "claude", sid1], &[]);
     let r_err = run_rust(&rs_env, None, &["export", "claude", sid1], &[]);
     assert_eq!(p_err.status.code(), r_err.status.code());
     assert_eq!(p_err.status.code(), Some(2));
 
     // 2. Dry-run export --all parity (with transcript content)
-    let p_dry = run_python(
-        &py_env,
+    let p_dry = reference(&mut g, &py_env,
         None,
         &[
             "export",
@@ -387,7 +388,7 @@ fn stage4b_export_single_all_history_rescan_and_errors_parity() {
     assert!(r_dry_out.contains("2 sessions"));
 
     // 3. Single topic export via `cw sessions` -> row 1 -> `cw export 1 --content transcript`
-    assert!(run_python(&py_env, None, &["sessions"], &[])
+    assert!(reference(&mut g, &py_env, None, &["sessions"], &[])
         .status
         .success());
     assert!(run_rust(&rs_env, None, &["sessions"], &[]).status.success());
@@ -396,8 +397,8 @@ fn stage4b_export_single_all_history_rescan_and_errors_parity() {
         ("proj-py".to_string(), py_env.wiki.clone()),
         ("proj-rs".to_string(), rs_env.wiki.clone()),
     ]);
-    let p_exp1 = run_python(
-        &py_env,
+    g.sub("$WIKI_URL", &wiki_url);
+    let p_exp1 = reference(&mut g, &py_env,
         None,
         &[
             "export",
@@ -453,8 +454,8 @@ fn stage4b_export_single_all_history_rescan_and_errors_parity() {
             .iter()
             .filter(|l| l.starts_with("POST /api/v1/projects/") && l.contains("/sources/rescan"))
             .count()
-            >= 2,
-        "expected both python and rust to hit POST /api/v1/projects/*/sources/rescan: {:?}",
+            >= 1,
+        "expected rust to hit POST /api/v1/projects/*/sources/rescan: {:?}",
         *logged
     );
 
@@ -575,7 +576,7 @@ fn stage4b_autoexport_triggers_spawns_and_throttles() {
     install_executable(
         &env.mock_bin,
         "claude",
-        "#!/usr/bin/env python3\nimport sys\nprint('# Outcome\\nAuto note done\\n')\n",
+        "#!/bin/sh\nprintf '# Outcome\\nAuto note done\\n\\n'\n",
     );
     let trig = run_rust(
         &env,
@@ -641,6 +642,7 @@ fn stage4b_autoexport_triggers_spawns_and_throttles() {
 
 #[test]
 fn stage4b_machines_publish_merge_ssh_and_remote_resume_parity() {
+    let mut g = Golden::new("stage4b/stage4b_machines_publish_merge_ssh_and_remote_resume_parity");
     let py_env = TestEnv::new("mach_py");
     let rs_env = TestEnv::new("mach_rs");
 
@@ -666,19 +668,8 @@ fn stage4b_machines_publish_merge_ssh_and_remote_resume_parity() {
             3600,
         );
 
-        // Foreign sync-dir index with one mirrored row and one remote-only row
-        let now_iso = "2026-12-06T03:00:00+00:00";
-        // Use a very recent generated_at via current wall clock so it's never stale
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        let _ = now_iso;
-        // Write via foreign json using future-proof timestamp or exact python helper:
-        // Wait — 2099 is in the future so age = now - generated < 0 <= STALE_MACHINE_SECONDS!
-        // Even better, format exact current UTC epoch with Python-compatible timestamp or 2026-12-06 if near now.
-        // Using exact current epoch formatted by python is trivial, or 2099-01-01T00:00:00Z!
-        let _ = secs;
+        // Foreign sync-dir index with one mirrored row and one remote-only row. A
+        // generated_at in the future is never stale.
         let fresh_ts = "2099-01-01T00:00:00+00:00";
         let kestrel = json!({
             "schema": 1,
@@ -719,8 +710,7 @@ fn stage4b_machines_publish_merge_ssh_and_remote_resume_parity() {
     }
 
     // 1. cw machines --json output schema matches Python
-    let p_json = run_python(
-        &py_env,
+    let p_json = reference(&mut g, &py_env,
         None,
         &["machines", "--json"],
         &[("CROSSWEAVE_MACHINE_NAME", "workstation")],
@@ -762,8 +752,7 @@ fn stage4b_machines_publish_merge_ssh_and_remote_resume_parity() {
     );
 
     // 2. Merged listing `cw sessions --machines` publishes own index and merges sync dir identically
-    let p_list = run_python(
-        &py_env,
+    let p_list = reference(&mut g, &py_env,
         None,
         &["sessions", "--machines"],
         &[
@@ -803,46 +792,8 @@ fn stage4b_machines_publish_merge_ssh_and_remote_resume_parity() {
 
     // 3. Fake `ssh` test: pull over SSH, mirror notes, remember target, remote resume, update, --forget
     let ssh_log = rs_env.root.join("ssh_calls.log");
-    let fake_ssh = format!(
-        r#"#!/usr/bin/env python3
-import json, sys, os
-log_path = {log:?}
-args = sys.argv[1:]
-with open(log_path, "a") as fh:
-    fh.write(json.dumps(args) + "\n")
-cmd = args[-1]
-if "pre%OS%post" in cmd:
-    print("prepost")
-    sys.exit(0)
-if cmd.strip() == "cw machines --notes":
-    print(json.dumps({{
-        "schema": 1,
-        "machine": "sshbox",
-        "machine_id": "dddddddddddddddddddddddddddddddd",
-        "notes": [{{"path": "proj/note1.md", "text": "---\nsession: \"s1\"\n---\n# Hi\n", "mtime": 1700000000}}]
-    }}))
-    sys.exit(0)
-if cmd.strip() == "cw machines":
-    print(json.dumps({{
-        "schema": 1,
-        "machine": "sshbox",
-        "machine_id": "dddddddddddddddddddddddddddddddd",
-        "generated_at": "2099-01-01T00:00:00+00:00",
-        "cw_version": "0.4.0",
-        "sessions": [
-            {{"tool": "codex", "id": "ssh-sess-1", "title": "Pulled SSH job", "cwd": "/srv/app", "ts": 500}}
-        ]
-    }}))
-    sys.exit(0)
-if "-t" in args:
-    sys.exit(0)
-print("ok remote update")
-print("cannot set terminal process group (-1): Inappropriate ioctl for device", file=sys.stderr)
-sys.exit(0)
-"#,
-        log = ssh_log.to_string_lossy()
-    );
-    install_executable(&rs_env.mock_bin, "ssh", &fake_ssh);
+    let fake_ssh = FAKE_SSH.replace("@LOG@", &ssh_log.to_string_lossy());
+    install_sh(&rs_env.mock_bin, "ssh", &fake_ssh);
 
     let r_pull = run_rust(
         &rs_env,
@@ -891,14 +842,14 @@ sys.exit(0)
 
 #[test]
 fn stage4b_tool_launch_hooks_context_and_steer_hint_parity() {
+    let mut g = Golden::new("stage4b/stage4b_tool_launch_hooks_context_and_steer_hint_parity");
     let py_env = TestEnv::new("hooks_py");
     let rs_env = TestEnv::new("hooks_rs");
 
     for e in [&py_env, &rs_env] {
         // Mock claude/codex dumps argv as JSON on stdout
-        let dump_py = "#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps(sys.argv))\n";
-        install_executable(&e.mock_bin, "claude", dump_py);
-        install_executable(&e.mock_bin, "codex", dump_py);
+        install_sh(&e.mock_bin, "claude", DUMP_ARGV);
+        install_sh(&e.mock_bin, "codex", DUMP_ARGV);
 
         // Vault note matching `board` (e.work folder name)
         let proj_vault = e.vault.join("board");
@@ -941,8 +892,7 @@ fn stage4b_tool_launch_hooks_context_and_steer_hint_parity() {
     }
 
     // 1. Fresh interactive `cw claude` attaches vault + LLM wiki + prints steer hint
-    let p_claude = run_python(
-        &py_env,
+    let p_claude = reference(&mut g, &py_env,
         None,
         &["claude"],
         &[
@@ -978,7 +928,7 @@ fn stage4b_tool_launch_hooks_context_and_steer_hint_parity() {
     assert!(r_err.contains("cw: 3 sessions here continue 'SPI bringup', newest 2h ago -- continue: `cw resume claude aaaaaaaa-bbbb-cccc-d`; distill: `cw note 1`"));
 
     // 2. Fresh interactive `cw codex` uses `-c developer_instructions=...`
-    let p_codex = run_python(&py_env, None, &["codex"], &[("CW_CONTEXT", "__UNSET__")]);
+    let p_codex = reference(&mut g, &py_env, None, &["codex"], &[("CW_CONTEXT", "__UNSET__")]);
     let r_codex = run_rust(&rs_env, None, &["codex"], &[("CW_CONTEXT", "__UNSET__")]);
     assert_eq!(p_codex.status.code(), Some(0));
     assert_eq!(r_codex.status.code(), Some(0));

@@ -1,0 +1,10 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"show\", \"codex\", \"019c0000-0000-7000-8000-000000000099\"] cwd=$ROOT/workdir env=[]",
+      "stderr": "",
+      "stdout": "# codex conversation\n\nSource session: `019c0000-0000-7000-8000-000000000099`\n\n## User\n\nZst transcript test\n\n## Assistant\n\nZst response ok.\n"
+    }
+  ]
+}

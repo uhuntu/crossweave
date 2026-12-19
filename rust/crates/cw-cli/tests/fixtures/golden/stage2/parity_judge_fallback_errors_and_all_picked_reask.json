@@ -1,0 +1,144 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"search\", \"exact_only_hit\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"sem_hit\")] step=false",
+      "stderr": "Scanning 6 sessions for exact matches: 'exact_only_hit' ...\nAsking step to judge 6 sessions against: 'exact_only_hit' ...\ncw search: 'step' not found on PATH\n  -> could not be run; falling back to next judge\nAsking claude to judge 6 sessions against: 'exact_only_hit' ...\n",
+      "stdout": "exact matches for 'exact_only_hit' (literal, case-insensitive):\n  #  TOOL  WHEN    ID       CWD                                       TITLE\n▸ 1  step  1h ago  fb-0001  …th_a_name_long_enough_for_tails/workdir  has exact_only_hit inside\nsemantic matches (judge: claude):\n  #  TOOL  WHEN    ID       CWD                       TITLE                          WHY\n▸ 2  step  6h ago  fb-0006  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 1\n▸ 3  step  5h ago  fb-0005  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 2\n▸ 4  step  4h ago  fb-0004  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 3\n▸ 5  step  3h ago  fb-0003  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 4\n▸ 6  step  2h ago  fb-0002  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 5\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0001",
+          "title": "has exact_only_hit inside",
+          "tool": "step",
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0006",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0005",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "5h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0004",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "4h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0003",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "3h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0002",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "2h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"exact_only_hit\"] [(\"CW_MOCK_MODE\", \"smart\"), (\"CW_MOCK_MARKER\", \"sem_hit\"), (\"CW_MOCK_FAIL_JUDGE\", \"step\")] step=true",
+      "stderr": "Scanning 6 sessions for exact matches: 'exact_only_hit' ...\nAsking step to judge 6 sessions against: 'exact_only_hit' ...\ncw: step exited with an error (6 sessions against: 'exact_only_hit')\nFailed to authenticate: token expired\n\n  -> falling back to next judge\nAsking claude to judge 6 sessions against: 'exact_only_hit' ...\n",
+      "stdout": "exact matches for 'exact_only_hit' (literal, case-insensitive):\n  #  TOOL  WHEN    ID       CWD                                       TITLE\n▸ 1  step  1h ago  fb-0001  …th_a_name_long_enough_for_tails/workdir  has exact_only_hit inside\nsemantic matches (judge: claude):\n  #  TOOL  WHEN    ID       CWD                       TITLE                          WHY\n▸ 2  step  6h ago  fb-0006  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 1\n▸ 3  step  5h ago  fb-0005  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 2\n▸ 4  step  4h ago  fb-0004  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 3\n▸ 5  step  3h ago  fb-0003  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 4\n▸ 6  step  2h ago  fb-0002  …nough_for_tails/workdir  other sem_hit candidate        reason for hit rank 5\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0001",
+          "title": "has exact_only_hit inside",
+          "tool": "step",
+          "when": "1h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0006",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "6h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0005",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "5h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0004",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "4h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0003",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "3h ago"
+        },
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0002",
+          "title": "other sem_hit candidate",
+          "tool": "step",
+          "when": "2h ago"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"--judge\", \"step\", \"exact_only_hit\"] [(\"CW_MOCK_FAIL_JUDGE\", \"step\")] step=true",
+      "stderr": "Scanning 6 sessions for exact matches: 'exact_only_hit' ...\nAsking step to judge 6 sessions against: 'exact_only_hit' ...\ncw: step exited with an error (6 sessions against: 'exact_only_hit')\nFailed to authenticate: token expired\n\n  hint: step's login has expired. Run `step` and sign in again, or use one of: --judge claude, --judge pi, --judge agy.\ncw search: semantic search failed; showing exact matches only\n",
+      "stdout": "exact matches for 'exact_only_hit' (literal, case-insensitive):\n  #  TOOL  WHEN    ID       CWD                                       TITLE\n▸ 1  step  1h ago  fb-0001  …th_a_name_long_enough_for_tails/workdir  has exact_only_hit inside\n"
+    },
+    {
+      "label": "last_list.json",
+      "value": [
+        {
+          "cwd": "$ROOT/workdir",
+          "id": "fb-0001",
+          "title": "has exact_only_hit inside",
+          "tool": "step",
+          "when": "1h ago"
+        }
+      ]
+    },
+    {
+      "code": 1,
+      "label": "[\"search\", \"--judge\", \"step\", \"no_literal_anywhere\"] [(\"CW_MOCK_FAIL_JUDGE\", \"step\")] step=true",
+      "stderr": "Scanning 6 sessions for exact matches: 'no_literal_anywhere' ...\nAsking step to judge 6 sessions against: 'no_literal_anywhere' ...\ncw: step exited with an error (6 sessions against: 'no_literal_anywhere')\nFailed to authenticate: token expired\n\n  hint: step's login has expired. Run `step` and sign in again, or use one of: --judge claude, --judge pi, --judge agy.\n",
+      "stdout": ""
+    },
+    {
+      "label": "last_list.json",
+      "value": null
+    },
+    {
+      "code": 0,
+      "label": "[\"search\", \"exact_only_hit\"] [(\"CW_MOCK_MODE\", \"all_once\"), (\"CW_MOCK_COUNT_FILE\", \"$ROOT/py_cnt.txt\")] step=true",
+      "stderr": "Scanning 6 sessions for exact matches: 'exact_only_hit' ...\nAsking step to judge 6 sessions against: 'exact_only_hit' ...\n  -> the judge picked all 6 sessions of 6 sessions against: 'exact_only_hit'; asking again\nAsking step to judge 6 sessions against: 'exact_only_hit' ...\n",
+      "stdout": "exact matches for 'exact_only_hit' (literal, case-insensitive):\n  #  TOOL  WHEN    ID       CWD                                       TITLE\n▸ 1  step  1h ago  fb-0001  …th_a_name_long_enough_for_tails/workdir  has exact_only_hit inside\nsemantic matches (judge: step):\n  #  TOOL  WHEN    ID       CWD                       TITLE                          WHY\n▸ 2  step  6h ago  fb-0006  …nough_for_tails/workdir  other sem_hit candidate        focused hit\n"
+    }
+  ]
+}

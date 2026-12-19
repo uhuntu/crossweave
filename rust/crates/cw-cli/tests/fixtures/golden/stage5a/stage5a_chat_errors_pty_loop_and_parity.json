@@ -1,0 +1,22 @@
+{
+  "calls": [
+    {
+      "code": 1,
+      "label": "[\"chat\"] [] iso_path=true",
+      "stderr": "Usage: cw chat <claude|codex|kimi|step|pi|zcode|agy|mcode> <session-id-or-prefix>\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"chat\", \"opencode\", \"abc\"] [] iso_path=true",
+      "stderr": "Usage: cw chat <claude|codex|kimi|step|pi|zcode|agy|mcode> <session-id-or-prefix>\n",
+      "stdout": ""
+    },
+    {
+      "code": 1,
+      "label": "[\"chat\", \"claude\", \"abc\"] [] iso_path=true",
+      "stderr": "cw chat: needs an interactive terminal; use the tool’s non-interactive mode\n",
+      "stdout": ""
+    }
+  ]
+}

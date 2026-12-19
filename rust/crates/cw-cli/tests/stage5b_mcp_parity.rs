@@ -354,7 +354,6 @@ fn mcp_cli_help_runs_natively_without_python() {
     let bin = env!("CARGO_BIN_EXE_cw");
     let out = Command::new(bin)
         .args(["mcp", "--help"])
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -378,7 +377,6 @@ fn mcp_service_and_shorthand_subcommands_run_natively_without_python() {
     ] {
         let out = Command::new(bin)
             .args(&args)
-            .env("CW_PY_BIN", "/nonexistent/python")
             .output()
             .unwrap();
         assert!(

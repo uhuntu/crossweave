@@ -1,21 +1,10 @@
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
 
 fn cw_bin() -> &'static str {
     env!("CARGO_BIN_EXE_cw")
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
 
 #[test]
 fn version_is_handled_natively() {
@@ -31,7 +20,6 @@ fn version_is_handled_natively() {
 fn help_is_handled_natively_without_python() {
     let out = Command::new(cw_bin())
         .arg("--help")
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -47,7 +35,6 @@ fn help_is_handled_natively_without_python() {
 fn unknown_command_is_reported_natively() {
     let out = Command::new(cw_bin())
         .arg("bogus")
-        .env("CW_PY_REPO", repo_root())
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
@@ -73,11 +60,9 @@ fn print_mode_executes_tool_natively_without_python() {
     perms.set_mode(0o755);
     fs::set_permissions(&fake_claude, perms).unwrap();
 
-    // Point CW_PY_BIN to a nonexistent binary to prove Python was NOT invoked.
     let out = Command::new(cw_bin())
         .args(["claude", "-p", "-y", "hello"])
         .env("PATH", &tmp)
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
 
@@ -98,7 +83,6 @@ fn print_mode_executes_tool_natively_without_python() {
 fn ui_help_and_non_tty_are_handled_natively_without_python() {
     let help = Command::new(cw_bin())
         .args(["ui", "--help"])
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert!(help.status.success());
@@ -107,7 +91,6 @@ fn ui_help_and_non_tty_are_handled_natively_without_python() {
 
     let bad = Command::new(cw_bin())
         .args(["ui", "extra"])
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
@@ -119,7 +102,6 @@ fn ui_help_and_non_tty_are_handled_natively_without_python() {
 
     let non_tty = Command::new(cw_bin())
         .arg("ui")
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert_eq!(non_tty.status.code(), Some(1));
@@ -135,7 +117,6 @@ fn web_and_gui_help_are_handled_natively_without_python() {
     for sub in ["web", "gui"] {
         let help = Command::new(cw_bin())
             .args([sub, "--help"])
-            .env("CW_PY_BIN", "/nonexistent/python")
             .output()
             .unwrap();
         assert!(
@@ -152,7 +133,6 @@ fn web_and_gui_help_are_handled_natively_without_python() {
 
     let bad = Command::new(cw_bin())
         .args(["web", "--port", "99999"])
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert_eq!(bad.status.code(), Some(2));
@@ -164,7 +144,6 @@ fn web_and_gui_help_are_handled_natively_without_python() {
 
     let tray_help = Command::new(cw_bin())
         .args(["tray", "--help"])
-        .env("CW_PY_BIN", "/nonexistent/python")
         .output()
         .unwrap();
     assert!(tray_help.status.success());

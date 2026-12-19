@@ -1,0 +1,26 @@
+{
+  "calls": [
+    {
+      "code": 1,
+      "label": "[\"herdr\"] [] iso_path=true",
+      "stderr": "cw herdr: herdr is not on PATH\n",
+      "stdout": ""
+    },
+    {
+      "code": 0,
+      "label": "[\"herdr\", \"show\", \"kiro\", \"a b;rm\"] [(\"HERDR_ENV\", \"1\")] iso_path=true",
+      "stderr": "",
+      "stdout": "cw herdr: opened in pane w1-2\n"
+    },
+    {
+      "label": "herdr_calls.log",
+      "value": "[\"pane\", \"split\", \"--current\", \"--direction\", \"right\"]\n[\"pane\", \"rename\", \"w1-2\", \"cw show kiro a b;rm\"]\n[\"pane\", \"run\", \"w1-2\", \"cw show kiro 'a b;rm'\"]\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"herdr\"] [] iso_path=true",
+      "stderr": "cw herdr: opened a workspace; attaching herdr\n",
+      "stdout": ""
+    }
+  ]
+}

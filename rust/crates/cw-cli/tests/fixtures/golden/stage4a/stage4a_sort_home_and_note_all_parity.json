@@ -1,0 +1,26 @@
+{
+  "calls": [
+    {
+      "code": 0,
+      "label": "[\"note\", \"--sort-home\", \"--dry-run\"] cwd=None []",
+      "stderr": "Asking step to judge the projects of 3 _home notes ...\n",
+      "stdout": "Rock 5B (new project):\n  2026-11-02 n2\nTesSmartUpdater:\n  2026-11-01 n1\nstays in _home:\n  2026-11-03 n3\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"note\", \"--sort-home\", \"-y\"] cwd=None []",
+      "stderr": "Asking step to judge the projects of 3 _home notes ...\ncw note: 2 moved out of _home, 1 stay\n",
+      "stdout": "Rock 5B (new project):\n  2026-11-02 n2\nTesSmartUpdater:\n  2026-11-01 n1\nstays in _home:\n  2026-11-03 n3\n"
+    },
+    {
+      "label": "kept _home note",
+      "value": "---\ntitle: \"Check disk\"\nsession: \"s3\"\nupdated: 2026-11-03T10:00\nnoted: 2026-11-03T11:00\nhome_sorted: true\n---\n# Check disk\n\n## Done\n- df -h\n"
+    },
+    {
+      "code": 0,
+      "label": "[\"note\", \"--all\", \"--since\", \"30d\", \"-y\"] cwd=None []",
+      "stderr": "cw note: 1 sessions from the last 30d to note (skipping 0 already noted, 0 live, 0 under 3 turns)\nAsking step to judge the note for codex 22222222-2222-2222-2 ...\ncw note: 1 noted, 0 failed\n",
+      "stdout": "noted: board/2026-12-19 u1.md\n"
+    }
+  ]
+}

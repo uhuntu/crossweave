@@ -1080,7 +1080,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let script = dir.join("cw-script");
-        fs::write(&script, "#!/usr/bin/env python3\nprint('hi')\n").unwrap();
+        fs::write(&script, "#!/bin/sh\necho hi\n").unwrap();
         let elf = dir.join("cw-elf");
         fs::write(&elf, b"\x7fELF\x02\x01\x01\x00").unwrap();
         #[cfg(unix)]

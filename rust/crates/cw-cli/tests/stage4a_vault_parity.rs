@@ -7,24 +7,17 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
+
+mod common;
+use common::{iso_utc, remove_stable_root, stable_root, Golden};
 
 fn cw_bin() -> &'static str {
     env!("CARGO_BIN_EXE_cw")
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
 
 struct TestEnv {
     root: PathBuf,
@@ -36,12 +29,7 @@ struct TestEnv {
 
 impl TestEnv {
     fn new(tag: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("cw_stage4a_{tag}_{nanos}"));
-        let _ = fs::remove_dir_all(&root);
+        let root = stable_root(&format!("cw_stage4a_{tag}"));
         let home = root.join("home");
         let vault = root.join("vault");
         let mock_bin = root.join("mock_bin");
@@ -62,7 +50,7 @@ impl TestEnv {
 
 impl Drop for TestEnv {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        remove_stable_root(&self.root);
     }
 }
 
@@ -87,7 +75,6 @@ fn run_rust(
         .env("TERM", "dumb")
         .env("CW_AUTO", "off")
         .env("CW_CONTEXT", "off")
-        .env("CW_PY_BIN", "/nonexistent/python")
         .env("TZ", "UTC")
         .env_remove("XDG_DATA_HOME")
         .env_remove("XDG_CONFIG_HOME")
@@ -107,43 +94,36 @@ fn run_rust(
     cmd.output().unwrap()
 }
 
-fn run_python(
+/// The reference output, recorded from the Python implementation before it was removed.
+/// `CW_BLESS=1` re-records it from the Rust binary.
+fn reference(
+    g: &mut Golden,
     env: &TestEnv,
     cwd: Option<&Path>,
     args: &[&str],
     extra_envs: &[(&str, &str)],
 ) -> Output {
-    let bin_cw = repo_root().join("bin").join("cw");
-    let src_dir = repo_root().join("src");
-    let mut cmd = Command::new("python3");
-    cmd.arg(bin_cw)
-        .args(args)
-        .current_dir(cwd.unwrap_or(&env.work))
-        .env("HOME", &env.home)
-        .env("CW_VAULT", &env.vault)
-        .env("PYTHONPATH", src_dir)
-        .env("PATH", path_with_mock(&env.mock_bin))
-        .env("NO_COLOR", "1")
-        .env("TERM", "dumb")
-        .env("CW_AUTO", "off")
-        .env("CW_CONTEXT", "off")
-        .env("TZ", "UTC")
-        .env_remove("XDG_DATA_HOME")
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("XDG_CACHE_HOME")
-        .env_remove("XDG_STATE_HOME")
-        .env_remove("CROSSWEAVE_EXTRA_HOMES")
-        .env_remove("CW_LLM_WIKI")
-        .env_remove("CW_LLM_WIKI_API")
-        .env_remove("LLM_WIKI_API_TOKEN");
-    for &(k, v) in extra_envs {
-        if v == "__UNSET__" {
-            cmd.env_remove(k);
-        } else {
-            cmd.env(k, v);
-        }
+    g.sub("$ROOT", &env.root);
+    let label = format!("{args:?} cwd={cwd:?} {extra_envs:?}");
+    g.output(&label, || run_reference(env, cwd, args, extra_envs))
+}
+
+/// The environments a step runs in: the reference env is only used while blessing.
+fn envs<'a>(r_env: &'a TestEnv, p_env: &'a TestEnv) -> Vec<&'a TestEnv> {
+    if common::blessing() {
+        vec![r_env, p_env]
+    } else {
+        vec![r_env]
     }
-    cmd.output().unwrap()
+}
+
+fn run_reference(
+    env: &TestEnv,
+    cwd: Option<&Path>,
+    args: &[&str],
+    extra_envs: &[(&str, &str)],
+) -> Output {
+    run_rust(env, cwd, args, extra_envs)
 }
 
 fn assert_exact_parity(label: &str, r: &Output, p: &Output) {
@@ -166,9 +146,10 @@ fn assert_exact_parity(label: &str, r: &Output, p: &Output) {
     );
 }
 
-fn install_mock_judge(dir: &Path, name: &str, py_body: &str) {
+/// Installs a POSIX sh judge; `body` reads the prompt from stdin.
+fn install_mock_judge(dir: &Path, name: &str, body: &str) {
     let path = dir.join(name);
-    let script = format!("#!/usr/bin/env python3\n{py_body}\n");
+    let script = format!("#!/bin/sh\n{body}\n");
     fs::write(&path, script).unwrap();
     let mut perms = fs::metadata(&path).unwrap().permissions();
     perms.set_mode(0o755);
@@ -263,6 +244,7 @@ fn normalize_timestamps(s: &str) -> String {
 
 #[test]
 fn stage4a_note_and_context_and_wiki_and_ask_error_parity() {
+    let mut g = Golden::new("stage4a/stage4a_note_and_context_and_wiki_and_ask_error_parity");
     let env = TestEnv::new("errors");
 
     let cases: &[(&str, &[&str])] = &[
@@ -299,20 +281,23 @@ fn stage4a_note_and_context_and_wiki_and_ask_error_parity() {
 
     for (label, args) in cases {
         let r = run_rust(&env, None, args, &[]);
-        let p = run_python(&env, None, args, &[]);
+        let p = reference(&mut g, &env, None, args, &[]);
         assert_exact_parity(label, &r, &p);
     }
 }
 
 #[test]
 fn stage4a_note_one_and_row_syntax_and_own_notes_parity() {
+    let mut g = Golden::new("stage4a/stage4a_note_one_and_row_syntax_and_own_notes_parity");
+    // Notes are named after the day of the session, seeded an hour ago.
+    let session_day = iso_utc(SystemTime::now() - Duration::from_secs(3600));
+    g.sub("$SESSION_DAY", &session_day[..10]);
     let r_env = TestEnv::new("note_rust");
     let p_env = TestEnv::new("note_py");
 
     let judge_script = r###"
-import sys
-_ = sys.stdin.read()
-print("## 做了什么\n- 修好了 USB 枚举\n\n## 为什么\n- 握手超时\n\n## 还剩什么\n- 回归测试")
+cat >/dev/null
+printf '## 做了什么\n- 修好了 USB 枚举\n\n## 为什么\n- 握手超时\n\n## 还剩什么\n- 回归测试\n'
 "###;
     for env in [&r_env, &p_env] {
         install_mock_judge(&env.mock_bin, "step", judge_script);
@@ -335,12 +320,12 @@ print("## 做了什么\n- 修好了 USB 枚举\n\n## 为什么\n- 握手超时\n
         Some(0)
     );
     assert_eq!(
-        run_python(&p_env, None, &["sessions"], &[]).status.code(),
+        reference(&mut g, &p_env, None, &["sessions"], &[]).status.code(),
         Some(0)
     );
 
     let r_out = run_rust(&r_env, None, &["1", "note"], &[]);
-    let p_out = run_python(&p_env, None, &["1", "note"], &[]);
+    let p_out = reference(&mut g, &p_env, None, &["1", "note"], &[]);
     assert_exact_parity("1 note", &r_out, &p_out);
 
     let r_notes: Vec<_> = fs::read_dir(r_env.vault.join("board"))
@@ -348,27 +333,30 @@ print("## 做了什么\n- 修好了 USB 枚举\n\n## 为什么\n- 握手超时\n
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    let p_notes: Vec<_> = fs::read_dir(p_env.vault.join("board"))
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
     let mut r_sorted = r_notes.clone();
-    let mut p_sorted = p_notes.clone();
     r_sorted.sort();
-    p_sorted.sort();
+    let p_sorted = g.value("notes in board", || {
+        let mut names: Vec<String> = fs::read_dir(p_env.vault.join("board"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        json!(names)
+    });
+    let p_sorted: Vec<String> = serde_json::from_value(p_sorted).unwrap();
     assert_eq!(r_sorted, p_sorted);
 
     // Append handwritten notes under OWN_MARKER, then re-note and verify preservation
     let note_name = r_sorted.iter().find(|n| *n != "_index.md").unwrap();
-    for env in [&r_env, &p_env] {
+    for env in envs(&r_env, &p_env) {
         let p = env.vault.join("board").join(note_name);
         let mut s = fs::read_to_string(&p).unwrap();
         s.push_str("- 手工补充条目\n");
         fs::write(&p, s).unwrap();
     }
     let r2 = run_rust(&r_env, None, &["note", "1"], &[]);
-    let p2 = run_python(&p_env, None, &["note", "1"], &[]);
+    let p2 = reference(&mut g, &p_env, None, &["note", "1"], &[]);
     assert_exact_parity("re-note 1", &r2, &p2);
 
     let r_root_s = r_env.root.to_string_lossy().into_owned();
@@ -377,47 +365,53 @@ print("## 做了什么\n- 修好了 USB 枚举\n\n## 为什么\n- 握手超时\n
         &fs::read_to_string(r_env.vault.join("board").join(note_name)).unwrap(),
     )
     .replace(&r_root_s, "<ROOT>");
-    let p_note_txt = normalize_timestamps(
-        &fs::read_to_string(p_env.vault.join("board").join(note_name)).unwrap(),
-    )
-    .replace(&p_root_s, "<ROOT>");
+    let p_note_txt = g.text("re-noted note", || {
+        normalize_timestamps(
+            &fs::read_to_string(p_env.vault.join("board").join(note_name)).unwrap(),
+        )
+        .replace(&p_root_s, "<ROOT>")
+    });
     assert_eq!(r_note_txt, p_note_txt);
     assert!(r_note_txt.contains("- 手工补充条目"));
 
     let r_idx = normalize_timestamps(
         &fs::read_to_string(r_env.vault.join("board").join("_index.md")).unwrap(),
     );
-    let p_idx = normalize_timestamps(
-        &fs::read_to_string(p_env.vault.join("board").join("_index.md")).unwrap(),
-    );
+    let p_idx = g.text("board/_index.md", || {
+        normalize_timestamps(
+            &fs::read_to_string(p_env.vault.join("board").join("_index.md")).unwrap(),
+        )
+    });
     assert_eq!(r_idx, p_idx);
 
     assert_eq!(
         fs::read_to_string(r_env.vault.join("_schema.md")).unwrap(),
-        fs::read_to_string(p_env.vault.join("_schema.md")).unwrap()
+        g.text("_schema.md", || fs::read_to_string(p_env.vault.join("_schema.md")).unwrap())
     );
     let r_log = normalize_timestamps(&fs::read_to_string(r_env.vault.join("_log.md")).unwrap());
-    let p_log = normalize_timestamps(&fs::read_to_string(p_env.vault.join("_log.md")).unwrap());
+    let p_log = g.text("_log.md", || {
+        normalize_timestamps(&fs::read_to_string(p_env.vault.join("_log.md")).unwrap())
+    });
     assert_eq!(r_log, p_log);
 
     // cw note --index parity
     let r_idx_cmd = run_rust(&r_env, None, &["note", "--index"], &[]);
-    let p_idx_cmd = run_python(&p_env, None, &["note", "--index"], &[]);
+    let p_idx_cmd = reference(&mut g, &p_env, None, &["note", "--index"], &[]);
     assert_exact_parity("note --index", &r_idx_cmd, &p_idx_cmd);
 }
 
 #[test]
 fn stage4a_sort_home_and_note_all_parity() {
+    let mut g = Golden::new("stage4a/stage4a_sort_home_and_note_all_parity");
     let r_env = TestEnv::new("sort_rust");
     let p_env = TestEnv::new("sort_py");
 
     let judge_script = r###"
-import sys
-prompt = sys.stdin.read()
-if "Sort each into the project" in prompt:
-    print("H1 -> tessmartupdater\nH2 -> new: Rock 5B\nH3 -> keep")
-else:
-    print("## Done\n- auto noted\n\n## Why\n- clean\n\n## Open\n- none")
+prompt=$(cat)
+case $prompt in
+    *"Sort each into the project"*) printf 'H1 -> tessmartupdater\nH2 -> new: Rock 5B\nH3 -> keep\n' ;;
+    *) printf '## Done\n- auto noted\n\n## Why\n- clean\n\n## Open\n- none\n' ;;
+esac
 "###;
 
     for env in [&r_env, &p_env] {
@@ -451,11 +445,11 @@ else:
     }
 
     let r_dry = run_rust(&r_env, None, &["note", "--sort-home", "--dry-run"], &[]);
-    let p_dry = run_python(&p_env, None, &["note", "--sort-home", "--dry-run"], &[]);
+    let p_dry = reference(&mut g, &p_env, None, &["note", "--sort-home", "--dry-run"], &[]);
     assert_exact_parity("sort-home dry-run", &r_dry, &p_dry);
 
     let r_run = run_rust(&r_env, None, &["note", "--sort-home", "-y"], &[]);
-    let p_run = run_python(&p_env, None, &["note", "--sort-home", "-y"], &[]);
+    let p_run = reference(&mut g, &p_env, None, &["note", "--sort-home", "-y"], &[]);
     assert_exact_parity("sort-home -y", &r_run, &p_run);
 
     assert!(r_env
@@ -470,7 +464,9 @@ else:
         .is_file());
     assert!(r_env.vault.join("_home").join("2026-11-03 n3.md").is_file());
     let r_kept = fs::read_to_string(r_env.vault.join("_home").join("2026-11-03 n3.md")).unwrap();
-    let p_kept = fs::read_to_string(p_env.vault.join("_home").join("2026-11-03 n3.md")).unwrap();
+    let p_kept = g.text("kept _home note", || {
+        fs::read_to_string(p_env.vault.join("_home").join("2026-11-03 n3.md")).unwrap()
+    });
     assert_eq!(r_kept, p_kept);
 
     let r_all = run_rust(
@@ -479,8 +475,7 @@ else:
         &["note", "--all", "--since", "30d", "-y"],
         &[],
     );
-    let p_all = run_python(
-        &p_env,
+    let p_all = reference(&mut g, &p_env,
         None,
         &["note", "--all", "--since", "30d", "-y"],
         &[],
@@ -490,6 +485,7 @@ else:
 
 #[test]
 fn stage4a_context_and_llm_wiki_mock_http_parity() {
+    let mut g = Golden::new("stage4a/stage4a_context_and_llm_wiki_mock_http_parity");
     let env = TestEnv::new("context_http");
     let board = env.vault.join("board");
     fs::create_dir_all(&board).unwrap();
@@ -506,7 +502,7 @@ fn stage4a_context_and_llm_wiki_mock_http_parity() {
 
     // Without CW_LLM_WIKI
     let r_plain = run_rust(&env, None, &["context"], &[]);
-    let p_plain = run_python(&env, None, &["context"], &[]);
+    let p_plain = reference(&mut g, &env, None, &["context"], &[]);
     assert_exact_parity("context plain", &r_plain, &p_plain);
 
     // With CW_LLM_WIKI + unreachable API (name fallback)
@@ -528,8 +524,7 @@ fn stage4a_context_and_llm_wiki_mock_http_parity() {
             ("CW_LLM_WIKI_API", "http://127.0.0.1:9"),
         ],
     );
-    let p_fb = run_python(
-        &env,
+    let p_fb = reference(&mut g, &env,
         None,
         &["context"],
         &[
@@ -570,14 +565,14 @@ fn stage4a_context_and_llm_wiki_mock_http_parity() {
     });
 
     let api_url = format!("http://127.0.0.1:{port}");
+    g.sub("$API_URL", &api_url);
     let r_api = run_rust(
         &env,
         None,
         &["context"],
         &[("CW_LLM_WIKI", &llm_str), ("CW_LLM_WIKI_API", &api_url)],
     );
-    let p_api = run_python(
-        &env,
+    let p_api = reference(&mut g, &env,
         None,
         &["context"],
         &[("CW_LLM_WIKI", &llm_str), ("CW_LLM_WIKI_API", &api_url)],
@@ -589,31 +584,45 @@ fn stage4a_context_and_llm_wiki_mock_http_parity() {
 
 #[test]
 fn stage4a_wiki_project_lint_and_ask_parity() {
+    let mut g = Golden::new("stage4a/stage4a_wiki_project_lint_and_ask_parity");
+    // `cw wiki` lists pages with the minute they were built.
+    g.sub_now();
     let r_env = TestEnv::new("wiki_rust");
     let p_env = TestEnv::new("wiki_py");
 
     let judge_script = r###"
-import sys
-prompt = sys.stdin.read()
-if "Propose the distinct topics" in prompt:
-    print("1. SCA -- 软件组成")
-elif "Write the knowledge-base page about this topic" in prompt:
-    if "Topic: SCA" in prompt:
-        print("## 概要\n- 见 SBOM 与 `grype sbom:<SBOM>` [S1]")
-    else:
-        print("## 概要\n- 用 Dependency-Track 做 SBOM [S1]")
-elif "Write the project's overview page" in prompt:
-    print("## 概要\n- board 是 USB 灯条固件。[N1]\n\n## 现状\n- 枚举已修好。[N1][N2]")
-elif "Update the page so it reflects them" in prompt:
-    print("## 概要\n- board 是 USB 灯条固件。[N2]\n\n## 现状\n- 回归已通过。[N1][N3]")
-elif "check" in prompt.lower() and "## 矛盾" in prompt:
-    print("## 矛盾\n- 无\n\n## 可能已过时\n- 旧问题已关闭。[N1]\n\n## 缺口\n- 无")
-elif "Pick the pages most likely to answer" in prompt:
-    print("E1")
-elif "Answer the question from these pages" in prompt:
-    print("用 Dependency-Track 做 SBOM。[E1]")
-else:
-    print("## Done\n- ok")
+prompt=$(cat)
+lower=$(printf '%s' "$prompt" | LC_ALL=C tr 'A-Z' 'a-z')
+case $prompt in
+    *"Propose the distinct topics"*) printf '1. SCA -- 软件组成\n' ;;
+    *"Write the knowledge-base page about this topic"*)
+        case $prompt in
+            *"Topic: SCA"*) printf '## 概要\n- 见 SBOM 与 `grype sbom:<SBOM>` [S1]\n' ;;
+            *) printf '## 概要\n- 用 Dependency-Track 做 SBOM [S1]\n' ;;
+        esac
+        ;;
+    *"Write the project's overview page"*)
+        printf '## 概要\n- board 是 USB 灯条固件。[N1]\n\n## 现状\n- 枚举已修好。[N1][N2]\n' ;;
+    *"Update the page so it reflects them"*)
+        printf '## 概要\n- board 是 USB 灯条固件。[N2]\n\n## 现状\n- 回归已通过。[N1][N3]\n' ;;
+    *)
+        case $lower in
+            *check*)
+                case $prompt in
+                    *"## 矛盾"*)
+                        printf '## 矛盾\n- 无\n\n## 可能已过时\n- 旧问题已关闭。[N1]\n\n## 缺口\n- 无\n'
+                        exit 0
+                        ;;
+                esac
+                ;;
+        esac
+        case $prompt in
+            *"Pick the pages most likely to answer"*) printf 'E1\n' ;;
+            *"Answer the question from these pages"*) printf '用 Dependency-Track 做 SBOM。[E1]\n' ;;
+            *) printf '## Done\n- ok\n' ;;
+        esac
+        ;;
+esac
 "###;
 
     for env in [&r_env, &p_env] {
@@ -670,26 +679,26 @@ else:
     assert_exact_parity(
         "wiki empty",
         &run_rust(&r_env, None, &["wiki"], &[]),
-        &run_python(&p_env, None, &["wiki"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki"], &[]),
     );
 
     // cw wiki SBOM -> SCA (crosslink + related) -> discover
     assert_exact_parity(
         "wiki SBOM",
         &run_rust(&r_env, None, &["wiki", "SBOM"], &[]),
-        &run_python(&p_env, None, &["wiki", "SBOM"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "SBOM"], &[]),
     );
     assert_exact_parity(
         "wiki SCA",
         &run_rust(&r_env, None, &["wiki", "SCA"], &[]),
-        &run_python(&p_env, None, &["wiki", "SCA"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "SCA"], &[]),
     );
     let r_sca = normalize_timestamps(
         &fs::read_to_string(r_env.vault.join("_wiki").join("SCA.md")).unwrap(),
     );
-    let p_sca = normalize_timestamps(
-        &fs::read_to_string(p_env.vault.join("_wiki").join("SCA.md")).unwrap(),
-    );
+    let p_sca = g.text("_wiki/SCA.md", || {
+        normalize_timestamps(&fs::read_to_string(p_env.vault.join("_wiki").join("SCA.md")).unwrap())
+    });
     assert_eq!(r_sca, p_sca);
     assert!(r_sca.contains("[[SBOM]]"));
     assert!(r_sca.contains("`grype sbom:<SBOM>`"));
@@ -697,17 +706,17 @@ else:
     assert_exact_parity(
         "wiki list",
         &run_rust(&r_env, None, &["wiki"], &[]),
-        &run_python(&p_env, None, &["wiki"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki"], &[]),
     );
 
     assert_exact_parity(
         "wiki --discover --dry-run",
         &run_rust(&r_env, None, &["wiki", "--discover", "--dry-run"], &[]),
-        &run_python(&p_env, None, &["wiki", "--discover", "--dry-run"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "--discover", "--dry-run"], &[]),
     );
 
     // Age SBOM.md built time so --stale & --rebuild detect it
-    for env in [&r_env, &p_env] {
+    for env in envs(&r_env, &p_env) {
         let sbom = env.vault.join("_wiki").join("SBOM.md");
         let txt = fs::read_to_string(&sbom).unwrap();
         let line = txt.lines().find(|l| l.starts_with("built: ")).unwrap();
@@ -717,24 +726,24 @@ else:
     assert_exact_parity(
         "wiki --stale",
         &run_rust(&r_env, None, &["wiki", "--stale"], &[]),
-        &run_python(&p_env, None, &["wiki", "--stale"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "--stale"], &[]),
     );
     assert_exact_parity(
         "wiki --rebuild -y",
         &run_rust(&r_env, None, &["wiki", "--rebuild", "-y"], &[]),
-        &run_python(&p_env, None, &["wiki", "--rebuild", "-y"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "--rebuild", "-y"], &[]),
     );
 
     // cw wiki --project, --projects, --lint
     assert_exact_parity(
         "wiki --project",
         &run_rust(&r_env, None, &["wiki", "--project"], &[]),
-        &run_python(&p_env, None, &["wiki", "--project"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "--project"], &[]),
     );
     assert_exact_parity(
         "wiki --projects -y (current)",
         &run_rust(&r_env, None, &["wiki", "--projects", "-y"], &[]),
-        &run_python(&p_env, None, &["wiki", "--projects", "-y"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "--projects", "-y"], &[]),
     );
 
     // Add a third note to trigger incremental update + broken link for lint
@@ -749,14 +758,16 @@ else:
     assert_exact_parity(
         "wiki --project (update)",
         &run_rust(&r_env, None, &["wiki", "--project", "board"], &[]),
-        &run_python(&p_env, None, &["wiki", "--project", "board"], &[]),
+        &reference(&mut g, &p_env, None, &["wiki", "--project", "board"], &[]),
     );
     let r_proj = normalize_timestamps(
         &fs::read_to_string(r_env.vault.join("board").join("_project.md")).unwrap(),
     );
-    let p_proj = normalize_timestamps(
-        &fs::read_to_string(p_env.vault.join("board").join("_project.md")).unwrap(),
-    );
+    let p_proj = g.text("board/_project.md", || {
+        normalize_timestamps(
+            &fs::read_to_string(p_env.vault.join("board").join("_project.md")).unwrap(),
+        )
+    });
     assert_eq!(r_proj, p_proj);
 
     // Lint with mock LLM wiki
@@ -771,8 +782,7 @@ else:
             ("CW_LLM_WIKI_API", "http://127.0.0.1:9"),
         ],
     );
-    let p_lint = run_python(
-        &p_env,
+    let p_lint = reference(&mut g, &p_env,
         None,
         &["wiki", "--lint", "-y"],
         &[
@@ -784,13 +794,14 @@ else:
     let r_lint_txt =
         normalize_timestamps(&fs::read_to_string(r_env.vault.join("_lint.md")).unwrap())
             .replace(&r_llm, "<LLM_WIKI>");
-    let p_lint_txt =
+    let p_lint_txt = g.text("_lint.md", || {
         normalize_timestamps(&fs::read_to_string(p_env.vault.join("_lint.md")).unwrap())
-            .replace(&p_llm, "<LLM_WIKI>");
+            .replace(&p_llm, "<LLM_WIKI>")
+    });
     assert_eq!(r_lint_txt, p_lint_txt);
 
     // cw ask --save
     let r_ask = run_rust(&r_env, None, &["ask", "SBOM 怎么做？", "--save"], &[]);
-    let p_ask = run_python(&p_env, None, &["ask", "SBOM 怎么做？", "--save"], &[]);
+    let p_ask = reference(&mut g, &p_env, None, &["ask", "SBOM 怎么做？", "--save"], &[]);
     assert_exact_parity("ask --save", &r_ask, &p_ask);
 }

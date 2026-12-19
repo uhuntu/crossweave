@@ -37,4 +37,5 @@ CW_BLESS=1 cargo test --manifest-path rust/Cargo.toml --locked -p cw-cli --test 
 git diff rust/crates/cw-cli/tests/fixtures/mail
 ```
 
-`mailboxes.json` is input and is never rewritten.
+`mailboxes.json` is input and is never rewritten. Re-blessing writes the JSON with two-space
+indentation (Python used one space); the content is the same.
