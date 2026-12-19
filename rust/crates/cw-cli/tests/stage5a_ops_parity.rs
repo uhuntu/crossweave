@@ -1,3 +1,7 @@
+//! Replays golden outputs recorded on Linux (see tests/fixtures/README.md) and drives
+//! POSIX sh fake tools, so it runs on Unix only.
+#![cfg(unix)]
+
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};
@@ -318,7 +322,7 @@ fn stage5a_chat_errors_pty_loop_and_parity() {
     assert_eq!(p_nontty.status.code(), r_nontty.status.code());
     assert_eq!(stderr_str(&p_nontty), stderr_str(&r_nontty));
 
-    // 3. Interactive PTY test via Python `pty` driving Rust `cw chat claude ...`
+    // 3. Interactive PTY test driving `cw chat claude ...`
     let sid = "12121212-3434-4567-8901-abcdefabcdef";
     write_claude_session(&rs_env.home, sid, &rs_env.work);
     let call_log = rs_env.root.join("claude_calls.log");

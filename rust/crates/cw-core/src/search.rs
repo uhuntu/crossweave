@@ -1232,6 +1232,7 @@ No matches (I checked all 7)
         assert_eq!(fallback_order(), vec!["step", "claude", "pi", "agy"]);
     }
 
+    #[cfg(unix)]
     fn write_exec_script(dir: &Path, name: &str, body: &str) {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
@@ -1241,6 +1242,7 @@ No matches (I checked all 7)
         fs::set_permissions(&path, perms).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn judge_timeout_returns_124_when_pinned_and_falls_back_when_unpinned() {
         let dir = TempDirGuard::new("cw-test-timeout-").unwrap();
@@ -1281,6 +1283,7 @@ No matches (I checked all 7)
         assert!(out.stdout.contains("1: recovered"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn judge_rate_limit_retries_and_succeeds() {
         let dir = TempDirGuard::new("cw-test-ratelimit-").unwrap();

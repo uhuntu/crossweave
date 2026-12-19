@@ -1,3 +1,7 @@
+//! Replays golden outputs recorded on Linux (see tests/fixtures/README.md) and drives
+//! POSIX sh fake tools, so it runs on Unix only.
+#![cfg(unix)]
+
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::TcpListener;

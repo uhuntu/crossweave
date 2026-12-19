@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run from the repository root with the staged release assets in dist/.
-# Usage: tests/linux-release-smoke.sh [asset name, default cw-x86_64-unknown-linux-gnu]
+# Usage: ci/linux-release-smoke.sh [asset name, default cw-x86_64-unknown-linux-gnu]
 set -euo pipefail
 asset="${1:-cw-x86_64-unknown-linux-gnu}"
 tmp=$(mktemp -d)

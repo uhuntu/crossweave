@@ -5,52 +5,13 @@ on:
   pull_request:
 
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      # One leg failing must not cancel the rest: a missing 3.9 build on
-      # ubuntu-latest once cancelled every Windows leg before it ran.
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ["3.9", "3.12"]
-        # ubuntu-latest moved to 26.04, which has no 3.9 build in
-        # actions/python-versions; 24.04 still does.
-        exclude:
-          - os: ubuntu-latest
-            python-version: "3.9"
-        include:
-          - os: ubuntu-24.04
-            python-version: "3.9"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[test]"
-      - run: pytest tests/ -v
-      - name: build the xweave forwarding package
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
-        run: |
-          pip install build
-          python -m build packaging/xweave
-          # not installed: its dependency on crossweave would pull the
-          # published 0.3.0 from PyPI, not this checkout. Building is the
-          # contract -- metadata lands in the wheel, nothing runs from it.
-          python - <<'EOF'
-          import zipfile, glob
-          wheel = glob.glob("packaging/xweave/dist/*.whl")[0]
-          meta = zipfile.ZipFile(wheel).read("xweave-0.4.3.dist-info/METADATA").decode()
-          assert "Requires-Dist: crossweave>=0.4.3" in meta, meta
-          print("wheel METADATA carries the forwarding dependency")
-          EOF
-
   windows-installer:
     runs-on: windows-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      # Only for the smoke test's fixture HTTP server (python -m http.server).
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -67,15 +28,17 @@ jobs:
         run: cargo build --manifest-path rust/Cargo.toml --release --locked
       - name: Check Windows source, prebuilt, and upgrade installs
         shell: pwsh
-        run: ./tests/windows-installer-smoke.ps1 -Binary ./rust/target/release/cw.exe
+        run: ./ci/windows-installer-smoke.ps1 -Binary ./rust/target/release/cw.exe
 
   rust-test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One leg failing must not cancel the other.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

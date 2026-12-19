@@ -1,3 +1,7 @@
+//! Replays golden outputs recorded on Linux (see tests/fixtures/README.md) and drives
+//! POSIX sh fake tools, so it runs on Unix only.
+#![cfg(unix)]
+
 use std::fs::{self, OpenOptions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -721,7 +725,7 @@ fn parity_alias_lifecycle_and_validation() {
     assert!(xx_ver.status.success());
     assert_eq!(
         String::from_utf8_lossy(&xx_ver.stdout).trim(),
-        "crossweave 0.4.3"
+        format!("crossweave {}", env!("CARGO_PKG_VERSION"))
     );
 
     // Put retired `cx` in manifest and run restore (`cw alias add` with no args)

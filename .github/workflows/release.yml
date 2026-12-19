@@ -1,6 +1,7 @@
 name: release
-# Publishes prebuilt `cw` binaries so installers need no Rust toolchain. Trigger: push a tag like v0.4.0 (or run manually against a
-# tag). Asset names are a contract with install.sh / install.ps1:
+# Publishes prebuilt `cw` binaries so installers need no Rust toolchain.
+# Trigger: push a tag like v0.5.0 (or run manually against a tag). Asset names
+# are a contract with install.sh, install.ps1 and cw update (update.rs):
 #   cw-<target>[.exe] and cw-<target>[.exe].sha256
 on:
   push:
@@ -89,7 +90,7 @@ jobs:
           cat "$f.sha256"
       - name: Test Linux installer and update compatibility check
         if: runner.os == 'Linux'
-        run: bash tests/linux-release-smoke.sh "cw-${{ matrix.target }}"
+        run: bash ci/linux-release-smoke.sh "cw-${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         with:
           name: cw-${{ matrix.target }}
