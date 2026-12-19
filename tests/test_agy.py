@@ -409,7 +409,7 @@ def test_agy_acp_discovery_resolve_rename_and_delete(store, monkeypatch, tmp_pat
     assert records[0]["title"] == "Fix ACP discovery"
     assert records[0]["ts"] == int(datetime(2026, 12, 5, 13, 51, 10, tzinfo=timezone.utc).timestamp())
     assert agy.agy_resolve("1a74a1ec") == [acp_sid]
-    assert agy.agy_session_cwd(acp_sid) == "/home/hunt/work/crossweave"
+    assert agy.agy_session_cwd(acp_sid) == os.path.normpath("/home/hunt/work/crossweave")
 
     assert rename._rename_agy(acp_sid, "Zed ACP Thread") is True
     assert agy.agy_light_records()[0]["title"] == "Zed ACP Thread"
