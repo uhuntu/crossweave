@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "crossweave"
 version = "0.4.3"
-description = "Unified CLI wrapper + cross-tool session manager for Claude Code, Codex CLI, Kimi CLI, step, pi, opencode, ZCode, and Antigravity (agy)"
+description = "Unified CLI wrapper + cross-tool session manager for Claude Code, Codex CLI, Kimi CLI, step, pi, opencode, Kiro CLI, ZCode, Antigravity (agy), and MiniMax Code (mcode)"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Hunt Lin", email = "uhuntu@gmail.com" }]
