@@ -246,16 +246,30 @@ fn update_outside_prebuilt_and_checkout_asks_to_reinstall() {
     fs::create_dir_all(tmp.join("home")).unwrap();
     let exe = tmp.join(if cfg!(windows) { "cw.exe" } else { "cw" });
     fs::copy(cw_bin(), &exe).unwrap();
-    let out = Command::new(&exe)
-        .arg("update")
-        .env("HOME", tmp.join("home"))
-        .env("USERPROFILE", tmp.join("home"))
-        .env_remove("CROSSWEAVE_REPO_DIR")
-        .env_remove("CLISWEAVE_REPO_DIR")
-        .env_remove("AIMUX_REPO_DIR")
-        .env("PATH", &tmp)
-        .output()
-        .unwrap();
+    let run = || {
+        Command::new(&exe)
+            .arg("update")
+            .env("HOME", tmp.join("home"))
+            .env("USERPROFILE", tmp.join("home"))
+            .env_remove("CROSSWEAVE_REPO_DIR")
+            .env_remove("CLISWEAVE_REPO_DIR")
+            .env_remove("AIMUX_REPO_DIR")
+            .env("PATH", &tmp)
+            .output()
+    };
+    // A test thread forking at the moment fs::copy held the copy open for
+    // writing leaves that fd in its child, so exec can briefly see ETXTBSY.
+    let mut out = run();
+    for _ in 0..50 {
+        match &out {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                out = run();
+            }
+            _ => break,
+        }
+    }
+    let out = out.unwrap();
     let _ = fs::remove_dir_all(&tmp);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{stderr}");

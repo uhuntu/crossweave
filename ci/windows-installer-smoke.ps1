@@ -146,6 +146,7 @@ try {
         Set-Content -LiteralPath (Join-Path $env:CROSSWEAVE_BIN_DIR "$name.cmd") -Value "@echo off`r`necho not-Crossweave-$name" -Encoding oem
     }
     Invoke-Installer
+    $target = Join-Path $env:CW_SMOKE_HOME '.local\share\crossweave-bin\cw.exe'
     foreach ($name in 'cw', 'cx', 'ai') {
         $actual = (& (Join-Path $env:CROSSWEAVE_BIN_DIR "$name.cmd") | Out-String).Trim()
         Assert-That ($actual -ceq "not-Crossweave-$name") "Unrelated $name.cmd was replaced"
