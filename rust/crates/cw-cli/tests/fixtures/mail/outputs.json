@@ -1,0 +1,443 @@
+[
+ {
+  "args": [
+   "status"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"messages\": 11,\n  \"mailboxes\": 2\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "MT7"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<minus0@example>\",\n    \"date\": \"Tue, 01 Dec 2026 23:59:59 -0000\",\n    \"subject\": \"m0 MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"id\": \"<naive@example>\",\n    \"date\": \"Tue, 01 Dec 2026 12:00:00 -0000\",\n    \"subject\": \"naive MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"id\": \"<y2@example>\",\n    \"date\": \"Thu, 01 Jan 1970 00:00:01 -0500\",\n    \"subject\": \"y2 MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"id\": \"<old@example>\",\n    \"date\": \"Mon, 01 Jan 1900 00:00:00 +0000\",\n    \"subject\": \"old MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "测试"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"新版本SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "Café"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<latin@example>\",\n    \"date\": \"Thu, 03 Dec 2026 10:00:00 +0000\",\n    \"subject\": \"Café crème\",\n    \"sender\": \"张三 <z@example.cn>\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"Café au lait continued\\n\",\n    \"body_length\": 23,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "简体"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<alt@example>\",\n    \"date\": \"garbage date\",\n    \"subject\": \"alternative\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"简体中文正文\",\n    \"body_length\": 6,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "bold"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "MT7",
+   "--attachment-type",
+   ".PDF"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "测试",
+   "--sender",
+   "张三",
+   "--recipient",
+   "support",
+   "--since",
+   "2026-12-01",
+   "--before",
+   "2026-12-03",
+   "--attachment-type",
+   ".PDF"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"新版本SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "测试",
+   "--sender",
+   "nobody"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "测试",
+   "--attachment-type",
+   "doc"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "测试",
+   "--since",
+   "2026-12-03"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "测试",
+   "--before",
+   "2026-12-02"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "MT7",
+   "--since",
+   "2026-12-02",
+   "--limit",
+   "2",
+   "--offset",
+   "1"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "timeline",
+   "MT7"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"in_reply_to\": \"\",\n    \"local_time\": \"1900-01-01 00:00:00\",\n    \"id\": \"<old@example>\",\n    \"date\": \"Mon, 01 Jan 1900 00:00:00 +0000\",\n    \"subject\": \"old MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"in_reply_to\": \"\",\n    \"local_time\": \"1970-01-01 05:00:01\",\n    \"id\": \"<y2@example>\",\n    \"date\": \"Thu, 01 Jan 1970 00:00:01 -0500\",\n    \"subject\": \"y2 MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"in_reply_to\": \"\",\n    \"local_time\": \"2026-12-01 12:00:00\",\n    \"id\": \"<naive@example>\",\n    \"date\": \"Tue, 01 Dec 2026 12:00:00 -0000\",\n    \"subject\": \"naive MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"in_reply_to\": \"\",\n    \"local_time\": \"2026-12-01 23:59:59\",\n    \"id\": \"<minus0@example>\",\n    \"date\": \"Tue, 01 Dec 2026 23:59:59 -0000\",\n    \"subject\": \"m0 MT7\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"x\\n\",\n    \"body_length\": 2,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "timeline",
+   "example",
+   "--before",
+   "2026-12-03"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"in_reply_to\": \"<first@example>\",\n    \"local_time\": \"2026-12-02 13:30:00\",\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"新版本SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "contacts",
+   "example"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<latin@example>\",\n    \"date\": \"Thu, 03 Dec 2026 10:00:00 +0000\",\n    \"subject\": \"Café crème\",\n    \"sender\": \"张三 <z@example.cn>\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"Café au lait continued\\n\",\n    \"body_length\": 23,\n    \"mailbox\": \"$ROOT/Inbox\"\n  },\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"新版本SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "contacts",
+   "张三"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<latin@example>\",\n    \"date\": \"Thu, 03 Dec 2026 10:00:00 +0000\",\n    \"subject\": \"Café crème\",\n    \"sender\": \"张三 <z@example.cn>\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"Café au lait continued\\n\",\n    \"body_length\": 23,\n    \"mailbox\": \"$ROOT/Inbox\"\n  },\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"新版本SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "contacts",
+   "  "
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: Enter a contact name or email address\n"
+ },
+ {
+  "args": [
+   "read",
+   "<cn@example>",
+   "--offset",
+   "3"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "read",
+   "<alt@example>"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<alt@example>\",\n    \"date\": \"garbage date\",\n    \"subject\": \"alternative\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"简体中文正文\",\n    \"body_length\": 6,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "thread",
+   "<cn@example>"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<first@example>\",\n    \"date\": \"\",\n    \"subject\": \"duplicate id\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"dup\\n\",\n    \"body_length\": 4,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"新版本SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "thread",
+   "<first@example>"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<first@example>\",\n    \"date\": \"\",\n    \"subject\": \"duplicate id\",\n    \"sender\": \"\",\n    \"recipients\": \" \",\n    \"attachments\": \"\",\n    \"body\": \"dup\\n\",\n    \"body_length\": 4,\n    \"mailbox\": \"$ROOT/Archives.sbd/2026\"\n  },\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"sender\": \"张三 <zhang@example.cn>\",\n    \"recipients\": \" Team <support@example.net>\",\n    \"attachments\": \"性能测试.pdf\\nsample.docx\\nsample.xlsx\\nbad.docx\",\n    \"body\": \"新版本SDK更新说明\\n第二行 ä ö\\n\",\n    \"body_length\": 19,\n    \"mailbox\": \"$ROOT/Inbox\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "attachments",
+   "RainMode"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"filename\": \"sample.xlsx\",\n    \"excerpt\": \"RainMode 42 ab inl\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "attachments",
+   "测试报"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"filename\": \"sample.docx\",\n    \"excerpt\": \"MT7 测试报告\\nline2\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "attachments",
+   "inl"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"filename\": \"sample.xlsx\",\n    \"excerpt\": \"RainMode 42 ab inl\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "attachments",
+   "报告 pdf"
+  ],
+  "code": 0,
+  "stdout": "[\n  {\n    \"id\": \"<cn@example>\",\n    \"date\": \"Wed, 02 Dec 2026 08:30:00 -0500\",\n    \"subject\": \"测试报告 =?bogus\",\n    \"filename\": \"性能测试.pdf\",\n    \"excerpt\": \"pdf text 报告 MT7\\n\"\n  }\n]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "related",
+   "触摸屏遇水误触"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"mode\": \"keyword_fallback\",\n  \"terms\": [\n    \"触摸屏遇水误触\",\n    \"rain mode\",\n    \"rain immunity\",\n    \"rainmode\",\n    \"雨水模式\",\n    \"雨天模式\",\n    \"防雨模式\",\n    \"ghost touch\",\n    \"false touch\",\n    \"phantom touch\",\n    \"误触\",\n    \"誤觸\"\n  ],\n  \"results\": []\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "related",
+   "MT7 rain"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"mode\": \"keyword_fallback\",\n  \"terms\": [\n    \"MT7 rain\"\n  ],\n  \"results\": []\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "related",
+   "!!"
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: No searchable words\n"
+ },
+ {
+  "args": [
+   "locate",
+   "<multi@example>"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"id\": \"<multi@example>\",\n  \"mailbox\": \"$ROOT/Archives.sbd/2026\",\n  \"offset\": 3886,\n  \"attachments\": [\n    {\n      \"number\": 1,\n      \"name\": \"文件.bin\",\n      \"type\": \"application/octet-stream\"\n    },\n    {\n      \"number\": 2,\n      \"name\": \"名字.txt\",\n      \"type\": \"application/octet-stream\"\n    },\n    {\n      \"number\": 3,\n      \"name\": null,\n      \"type\": \"text/plain\"\n    }\n  ]\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "locate",
+   "<cn@example>"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"id\": \"<cn@example>\",\n  \"mailbox\": \"$ROOT/Inbox\",\n  \"offset\": 628,\n  \"attachments\": [\n    {\n      \"number\": 1,\n      \"name\": \"性能测试.pdf\",\n      \"type\": \"application/pdf\"\n    },\n    {\n      \"number\": 2,\n      \"name\": \"sample.docx\",\n      \"type\": \"application/octet-stream\"\n    },\n    {\n      \"number\": 3,\n      \"name\": \"sample.xlsx\",\n      \"type\": \"application/octet-stream\"\n    },\n    {\n      \"number\": 4,\n      \"name\": \"bad.docx\",\n      \"type\": \"application/octet-stream\"\n    }\n  ]\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "locate",
+   "<crlf@example>"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"id\": \"<crlf@example>\",\n  \"mailbox\": \"$ROOT/Archives.sbd/2026\",\n  \"offset\": 4405,\n  \"attachments\": []\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "locate",
+   "nope"
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: Unknown message ID\n"
+ },
+ {
+  "args": [
+   "read",
+   "nope"
+  ],
+  "code": 0,
+  "stdout": "[]\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "search",
+   "x",
+   "--since",
+   "2026-13-01"
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: time data '2026-13-01' does not match format '%Y-%m-%d'\n"
+ },
+ {
+  "args": [
+   "search",
+   "x",
+   "--attachment-type",
+   "a-b"
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: Expected a file extension\n"
+ },
+ {
+  "args": [
+   "search",
+   "  "
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: Enter 1–512 characters\n"
+ },
+ {
+  "args": [
+   "extract",
+   "<multi@example>",
+   "1",
+   "$ROOT/../out1.bin"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"output\": \"$ROOT/../out1.bin\",\n  \"bytes\": 5,\n  \"sha256\": \"a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e\"\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "extract",
+   "<multi@example>",
+   "1",
+   "$ROOT/../out1.bin"
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: [Errno 17] File exists: '$ROOT/../out1.bin'\n"
+ },
+ {
+  "args": [
+   "extract",
+   "<multi@example>",
+   "2",
+   "$ROOT/../out2.bin"
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: Damaged Base64 attachment\n"
+ },
+ {
+  "args": [
+   "extract",
+   "<multi@example>",
+   "3",
+   "$ROOT/../out3.bin"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"output\": \"$ROOT/../out3.bin\",\n  \"bytes\": 8,\n  \"sha256\": \"17d72fdf1868464ade4f11f794ecd73b655db1e8eed322d2f66bdcba5bcfdad5\"\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "extract",
+   "<multi@example>",
+   "9",
+   "$ROOT/../out9.bin"
+  ],
+  "code": 1,
+  "stdout": "",
+  "stderr": "cw mail: Unknown attachment number. Run cw mail locate ID first\n"
+ },
+ {
+  "args": [
+   "locate",
+   "<cn@example>",
+   "--eml",
+   "$ROOT/../copy.eml"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"id\": \"<cn@example>\",\n  \"mailbox\": \"$ROOT/Inbox\",\n  \"offset\": 628,\n  \"attachments\": [\n    {\n      \"number\": 1,\n      \"name\": \"性能测试.pdf\",\n      \"type\": \"application/pdf\"\n    },\n    {\n      \"number\": 2,\n      \"name\": \"sample.docx\",\n      \"type\": \"application/octet-stream\"\n    },\n    {\n      \"number\": 3,\n      \"name\": \"sample.xlsx\",\n      \"type\": \"application/octet-stream\"\n    },\n    {\n      \"number\": 4,\n      \"name\": \"bad.docx\",\n      \"type\": \"application/octet-stream\"\n    }\n  ],\n  \"eml\": \"$ROOT/../copy.eml\"\n}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "doctor",
+   "--mail"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"messages\": 11,\n  \"mailboxes\": 2,\n  \"index\": \"$CACHE/crossweave/mail/index.sqlite3\",\n  \"index_bytes\": \"$BYTES\",\n  \"sqlite\": \"ok\",\n  \"timer\": \"active\",\n  \"last_result\": \"success\",\n  \"unavailable\": [],\n  \"missing\": [],\n  \"new\": [],\n  \"changed\": [],\n  \"ok\": true\n}\n",
+  "stderr": ""
+ }
+]
