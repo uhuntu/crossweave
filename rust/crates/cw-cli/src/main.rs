@@ -45,7 +45,35 @@ fn contains_id_char(s: &str) -> bool {
         .any(|c| c.is_ascii_digit() || c == '_' || c == '-')
 }
 
+/// `println!` panics when stdout is a pipe the reader closed (`cw stats | head`).
+/// Treat that as the reader being done, the way the listing already does: exit 0
+/// quietly. Other panics, and other stdout errors such as a full disk, still report.
+fn exit_quietly_on_closed_stdout() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let msg = info
+            .payload()
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| info.payload().downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        if is_closed_stdout_panic(msg) {
+            std::process::exit(0);
+        }
+        default(info);
+    }));
+}
+
+fn is_closed_stdout_panic(msg: &str) -> bool {
+    // EPIPE on Unix; ERROR_BROKEN_PIPE (109) and ERROR_NO_DATA (232) on Windows.
+    msg.starts_with("failed printing to stdout")
+        && ["(os error 32)", "(os error 109)", "(os error 232)"]
+            .iter()
+            .any(|code| msg.ends_with(code))
+}
+
 fn main() -> ExitCode {
+    exit_quietly_on_closed_stdout();
     let mut args: Vec<String> = env::args().collect();
     // Launcher scripts (Windows .cmd, a bash launcher where symlinks are unavailable) name
     // the command in CW_PROG. Drop it so the tools cw starts do not inherit it.
@@ -353,5 +381,22 @@ fn exec_or_die(cmd: &[String]) -> ExitCode {
                 ExitCode::from(1)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn closed_stdout_panics_are_recognised() {
+        assert!(super::is_closed_stdout_panic(
+            "failed printing to stdout: Broken pipe (os error 32)"
+        ));
+        assert!(super::is_closed_stdout_panic(
+            "failed printing to stdout: The pipe is being closed. (os error 232)"
+        ));
+        assert!(!super::is_closed_stdout_panic(
+            "failed printing to stdout: No space left on device (os error 28)"
+        ));
+        assert!(!super::is_closed_stdout_panic("index out of bounds"));
     }
 }

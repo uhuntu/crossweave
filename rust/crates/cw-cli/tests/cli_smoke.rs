@@ -277,3 +277,27 @@ fn update_outside_prebuilt_and_checkout_asks_to_reinstall() {
     assert!(stderr.contains("install.ps1 | iex"), "{stderr}");
     assert!(!stderr.to_ascii_lowercase().contains("pip"), "{stderr}");
 }
+
+#[cfg(unix)]
+#[test]
+fn closed_stdout_pipe_exits_quietly() {
+    // `cw stats | head` and `cw doctor | head`: the reader is gone before cw writes.
+    let tmp = std::env::temp_dir().join(format!("cw_closed_pipe_{}", std::process::id()));
+    fs::create_dir_all(&tmp).unwrap();
+    for cmd in ["stats", "doctor"] {
+        let mut child = Command::new(cw_bin())
+            .arg(cmd)
+            .env("HOME", &tmp)
+            .env("CW_AUTO", "off")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let out = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("panicked"), "{cmd}: {stderr}");
+        assert_eq!(out.status.code(), Some(0), "{cmd}: {stderr}");
+    }
+    let _ = fs::remove_dir_all(&tmp);
+}
