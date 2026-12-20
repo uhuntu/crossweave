@@ -1290,6 +1290,47 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
+/// `checkupdates` syncs a temporary copy of the package databases over the network, so a
+/// slow or stuck mirror must not hold up `cw update tools` (the Python version waited 15 s).
+const PACMAN_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Runs `argv` and returns its exit code and stdout, or None if it can't start, is killed
+/// by a signal, or is still running after `timeout` (then it is killed).
+fn run_with_timeout(argv: &[String], timeout: std::time::Duration) -> Option<(i32, Vec<u8>)> {
+    use std::io::Read;
+    let mut child = Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut pipe = child.stdout.take()?;
+    // Read on a thread so a full pipe can't block the child while we wait for it.
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = pipe.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // A grandchild may still hold the pipe open; don't wait for the reader.
+                return None;
+            }
+        }
+    };
+    let stdout = reader.join().ok()?;
+    Some((status.code()?, stdout))
+}
+
 pub fn check_pacman_updates(packages: &[String]) -> Option<HashMap<String, (String, String)>> {
     let wanted: HashSet<&str> = packages.iter().map(String::as_str).collect();
     if wanted.is_empty() {
@@ -1308,12 +1349,11 @@ pub fn check_pacman_updates(packages: &[String]) -> Option<HashMap<String, (Stri
         )
     };
 
-    let out = Command::new(&argv[0]).args(&argv[1..]).output().ok()?;
-    let rc = out.status.code().unwrap_or(-1);
+    let (rc, stdout) = run_with_timeout(&argv, PACMAN_CHECK_TIMEOUT)?;
     if !ok_codes.contains(&rc) {
         return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout);
+    let text = String::from_utf8_lossy(&stdout);
     let mut updates = HashMap::new();
     for line in text.lines() {
         let trimmed = line.trim();
@@ -1524,6 +1564,21 @@ pub fn cmd_update(argv: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn run_with_timeout_returns_output_and_kills_a_stuck_command() {
+        let sh = |script: &str| vec!["sh".to_string(), "-c".to_string(), script.to_string()];
+        let long = std::time::Duration::from_secs(10);
+        assert_eq!(
+            run_with_timeout(&sh("echo hi; exit 2"), long),
+            Some((2, b"hi\n".to_vec()))
+        );
+        let started = std::time::Instant::now();
+        let short = std::time::Duration::from_millis(200);
+        assert_eq!(run_with_timeout(&sh("exec sleep 30"), short), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
 
     #[test]
     fn prebuilt_path_is_detected_by_parent_dir() {
