@@ -82,7 +82,7 @@
       "code": 0,
       "label": "[\"ask\", \"SBOM 怎么做？\", \"--save\"] cwd=None []",
       "stderr": "Asking step to judge the pages for 'SBOM 怎么做？' (6 in the catalog) ...\nAsking step to judge the answer (1 pages) ...\n",
-      "stdout": "用 Dependency-Track 做 SBOM。[E1]\n\nSources:\n  [E1] note · 2099-01-01 · 回归通过 (board) — board/2099-01-01 回归通过.md\nsaved: _wiki/answers/2026-12-19 SBOM 怎么做？.md\n"
+      "stdout": "用 Dependency-Track 做 SBOM。[E1]\n\nSources:\n  [E1] note · 2099-01-01 · 回归通过 (board) — board/2099-01-01 回归通过.md\nsaved: _wiki/answers/$TODAY SBOM 怎么做？.md\n"
     }
   ]
 }

@@ -82,6 +82,10 @@ impl Golden {
             subs.push(("$NOW_T".into(), iso[..16].to_string()));
             subs.push(("$NOW_SP".into(), iso[..16].replace('T', " ")));
         }
+        // Today's date shows up in note and answer file names. Recorded as $TODAY and
+        // replayed as the day of the run, so the goldens don't expire at midnight UTC.
+        let iso = iso_utc(std::time::SystemTime::now());
+        subs.push(("$TODAY".into(), iso[..10].to_string()));
         subs
     }
 

@@ -293,9 +293,8 @@ fn stage4a_note_and_context_and_wiki_and_ask_error_parity() {
 #[test]
 fn stage4a_note_one_and_row_syntax_and_own_notes_parity() {
     let mut g = Golden::new("stage4a/stage4a_note_one_and_row_syntax_and_own_notes_parity");
-    // Notes are named after the day of the session, seeded an hour ago.
-    let session_day = iso_utc(SystemTime::now() - Duration::from_secs(3600));
-    g.sub("$SESSION_DAY", &session_day[..10]);
+    // `cw N` resolves a codex row with no timestamp, so the note is named after today
+    // (as in Python); $TODAY is replayed as the day of the run.
     let r_env = TestEnv::new("note_rust");
     let p_env = TestEnv::new("note_py");
 
@@ -407,6 +406,10 @@ printf '## 做了什么\n- 修好了 USB 枚举\n\n## 为什么\n- 握手超时\
 #[test]
 fn stage4a_sort_home_and_note_all_parity() {
     let mut g = Golden::new("stage4a/stage4a_sort_home_and_note_all_parity");
+    // `note --all` names each note after its session's day; the session is seeded an hour
+    // ago, which is yesterday during the first hour of a UTC day.
+    let session_day = iso_utc(SystemTime::now() - Duration::from_secs(3600));
+    g.sub("$SESSION_DAY", &session_day[..10]);
     let r_env = TestEnv::new("sort_rust");
     let p_env = TestEnv::new("sort_py");
 

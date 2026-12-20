@@ -20,7 +20,7 @@
       "code": 0,
       "label": "[\"note\", \"--all\", \"--since\", \"30d\", \"-y\"] cwd=None []",
       "stderr": "cw note: 1 sessions from the last 30d to note (skipping 0 already noted, 0 live, 0 under 3 turns)\nAsking step to judge the note for codex 22222222-2222-2222-2 ...\ncw note: 1 noted, 0 failed\n",
-      "stdout": "noted: board/2026-12-19 u1.md\n"
+      "stdout": "noted: board/$SESSION_DAY u1.md\n"
     }
   ]
 }
