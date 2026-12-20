@@ -626,7 +626,7 @@ cw ask "Which projects use PN7220?"
 
 All memory commands accept `--vault DIR`. Ingestion sends the project name, section and generated bullet text to the selected judge. Manual sections and source note bodies are excluded from classification. The judge returns labels only. CrossWeave copies the evidence from the overview, links each claim to its source notes and skips claims with missing sources. Check the labels against the linked evidence when accuracy matters.
 
-The judge's answer is read as data, not as code: a JSON array, one object per line, or an array inside other text all work, and extra fields are ignored. A label that would break a wiki link is cleaned instead of refusing the whole batch, and a fact the judge left unlabelled is reported and skipped rather than losing the other facts of that batch.
+The judge's answer is read as data, not as code: a JSON array, one object per line, an array inside other text, or the same answer given twice all work, and extra fields are ignored. A label that would break a wiki link is cleaned instead of refusing the whole batch, and a fact the judge left unlabelled is reported and skipped rather than losing the other facts of that batch.
 
 - `_memory/entities/` and `_memory/concepts/` hold pages grouped by project. Names differing only in case or whitespace share a page within each category. Distinct aliases stay separate. Put personal annotations below the marker.
 - `_memory/labels.json` caches labels by project, section and fact text. Changing only a citation number does not require another judge call. Use `cw memory ingest board --full` to reclassify all cited facts for one project.

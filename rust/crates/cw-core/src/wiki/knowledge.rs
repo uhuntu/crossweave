@@ -169,22 +169,27 @@ Input: {}"#,
 }
 
 /// The judge's answer is shaped like the data, not like code: accept a plain
-/// array, one object per line, or an array wrapped in prose or a code fence.
+/// array, one object per line, an array wrapped in prose or a code fence, and
+/// an answer the model gave twice.
 fn parse_label_rows(json: &str) -> Result<Vec<Value>> {
     if let Ok(rows) = serde_json::from_str::<Vec<Value>>(json) {
         return Ok(rows);
     }
-    let stream = serde_json::Deserializer::from_str(json)
-        .into_iter::<Value>()
-        .collect::<std::result::Result<Vec<Value>, _>>();
-    if let Ok(mut values) = stream {
-        if values.len() == 1 && values[0].is_array() {
-            return Ok(values.remove(0).as_array().unwrap().clone());
-        }
-        if !values.is_empty() {
-            return Ok(values);
+    // One object per line, or the same answer more than once.
+    let mut rows = Vec::new();
+    let mut parsed = false;
+    for value in serde_json::Deserializer::from_str(json).into_iter::<Value>() {
+        let Ok(value) = value else { break };
+        parsed = true;
+        match value {
+            Value::Array(items) => rows.extend(items),
+            other => rows.push(other),
         }
     }
+    if parsed && !rows.is_empty() {
+        return Ok(rows);
+    }
+    // An array wrapped in prose or a code fence.
     if let Some(start) = json.find('[') {
         if let Some(end) = json[start..].rfind(']') {
             if let Ok(rows) = serde_json::from_str::<Vec<Value>>(&json[start..=start + end]) {
@@ -563,6 +568,16 @@ mod tests {
         assert_eq!(lines.len(), 2);
         let wrapped = parse_label_rows("Here you go:\n[{\"id\":1,\"entities\":[\"Rust\"]}]").unwrap();
         assert_eq!(wrapped.len(), 1);
+    }
+
+    #[test]
+    fn label_rows_accept_an_answer_the_model_gave_twice() {
+        let once = r#"[{"id":1,"entities":["Rust"],"concepts":[]}]"#;
+        let twice = format!("{once}\n{once}");
+        let rows = parse_label_rows(&twice).unwrap();
+        assert_eq!(rows.len(), 2);
+        let pretty = format!("{}\n\n{}", once, once.replace("\",\"", "\": ").replace("[", "[ ").replace("]", " ]"));
+        assert!(parse_label_rows(&pretty).is_ok());
     }
 
     #[test]
