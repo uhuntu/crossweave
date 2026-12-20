@@ -644,6 +644,7 @@ struct TrayCliOpts {
     install_shortcut: bool,
     uninstall_shortcut: bool,
     autostart: bool,
+    no_icon: bool,
 }
 
 fn parse_tray_args(args: &[String]) -> Result<Option<TrayCliOpts>, String> {
@@ -655,14 +656,16 @@ fn parse_tray_args(args: &[String]) -> Result<Option<TrayCliOpts>, String> {
         install_shortcut: false,
         uninstall_shortcut: false,
         autostart: false,
+        no_icon: false,
     };
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "Usage: cw tray [--port N] [--home DIR] [--open] [--browser] [--install-shortcut] [--uninstall-shortcut] [--autostart]\n\n\
-                     CrossWeave 系统托盘常驻工作台 (native Rust background daemon)."
+                    "Usage: cw tray [--port N] [--home DIR] [--open] [--browser] [--no-icon] [--install-shortcut] [--uninstall-shortcut] [--autostart]\n\n\
+                     CrossWeave 系统托盘常驻工作台 (native Rust background daemon).\n\
+                     --no-icon  run in the background without a tray icon"
                 );
                 return Ok(None);
             }
@@ -671,6 +674,7 @@ fn parse_tray_args(args: &[String]) -> Result<Option<TrayCliOpts>, String> {
             "--install-shortcut" => opts.install_shortcut = true,
             "--uninstall-shortcut" => opts.uninstall_shortcut = true,
             "--autostart" => opts.autostart = true,
+            "--no-icon" => opts.no_icon = true,
             "--port" => {
                 i += 1;
                 let raw = args.get(i).ok_or("--port requires a value")?;
@@ -765,7 +769,7 @@ pub fn cmd_tray(paths: &StorePaths, args: &[String]) -> i32 {
     }
 
     let eff = paths.with_extra_home(opts.home.as_deref());
-    let controller = TrayController::new(eff, opts.port, opts.home, !opts.browser);
+    let controller = Arc::new(TrayController::new(eff, opts.port, opts.home, !opts.browser));
     let url = match controller.start_server() {
         Ok(u) => u,
         Err(e) => {
@@ -783,9 +787,19 @@ pub fn cmd_tray(paths: &StorePaths, args: &[String]) -> i32 {
     println!("CrossWeave tray daemon running at {url}");
     let _ = io::stdout().flush();
 
-    // Keep the background workspace and daily scheduler alive until stdin EOF or process signal.
-    let mut line = String::new();
-    let _ = io::stdin().read_line(&mut line);
+    let shown = !opts.no_icon
+        && match crate::tray_icon::run(Arc::clone(&controller)) {
+            Ok(()) => true, // 退出 was chosen
+            Err(e) => {
+                eprintln!("cw tray: no tray icon ({e}); running without one");
+                false
+            }
+        };
+    if !shown {
+        // Keep the background workspace and daily scheduler alive until stdin EOF or a signal.
+        let mut line = String::new();
+        let _ = io::stdin().read_line(&mut line);
+    }
 
     controller.stop_server();
     clear_running_instance(&paths.home);

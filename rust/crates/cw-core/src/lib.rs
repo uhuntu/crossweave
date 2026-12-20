@@ -39,6 +39,7 @@ pub mod show;
 pub mod stats;
 pub mod stores;
 pub mod tray;
+pub mod tray_icon;
 pub mod ui;
 pub mod update;
 pub mod vault_index;
