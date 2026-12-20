@@ -33,8 +33,16 @@ use crate::ui;
 use crate::zcode::{which_on_path, zcode_cli_on_path};
 
 const INDEX_HTML: &str = include_str!("../web_assets/index.html");
-const APP_JS: &str = include_str!("../web_assets/app.js");
-const STYLE_CSS: &str = include_str!("../web_assets/style.css");
+const APP_JS: &str = concat!(
+    include_str!("../web_assets/memory.js"),
+    "\n",
+    include_str!("../web_assets/app.js")
+);
+const STYLE_CSS: &str = concat!(
+    include_str!("../web_assets/style.css"),
+    "\n",
+    include_str!("../web_assets/memory.css")
+);
 
 pub const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <rect width="128" height="128" rx="28" fill="#1f6956"/>
@@ -1404,6 +1412,19 @@ fn handle_get(req: Request, state: &Arc<WebState>, path: &str, query_str: &str) 
                 Err(msg) => send_json(req, 404, &json!({ "error": msg })),
             }
         }
+        "/api/memory/graph" => {
+            let vault = state.paths.vault_dir.clone().unwrap_or_else(|| {
+                match env::var("CW_VAULT") {
+                    Ok(dir) if !dir.trim().is_empty() =>
+                        crate::common::expand_user_path(dir.trim(), &state.paths.home),
+                    _ => state.paths.default_vault_path(),
+                }
+            });
+            match crate::wiki::graph::web_snapshot(&vault) {
+                Ok(data) => send_json(req, 200, &data),
+                Err(_) => send_json(req, 500, &json!({"error":"无法读取记忆图谱，请检查知识库后刷新。"})),
+            }
+        }
         "/api/wiki/graph" => {
             let data = wiki_graph(&state.paths);
             send_json(req, 200, &data);
@@ -2128,6 +2149,42 @@ mod tests {
 
         handle.shutdown();
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn memory_graph_serves_only_active_generated_evidence() {
+        let home = env::temp_dir().join(format!("cw_graph_web_{}", std::process::id()));
+        let mut paths = StorePaths::for_home(&home);
+        let vault = home.join("vault");
+        paths.vault_dir = Some(vault.clone());
+        let mut server = start_web_server(paths, 0, String::new()).unwrap();
+        let read_graph = || {
+            let (status, _, body) = http_raw(server.port, "GET", "/api/memory/graph", &[], None);
+            assert_eq!(status, 200);
+            serde_json::from_str::<Value>(&body).unwrap()
+        };
+        assert_eq!(read_graph(), json!({"nodes": [], "facts": []}));
+        for (dir, kind, title, active) in [
+            ("entities", "entity", "PN7220", true),
+            ("concepts", "concept", "NFC", true),
+            ("concepts", "concept", "retired", false),
+        ] {
+            let folder = vault.join("_memory").join(dir);
+            fs::create_dir_all(&folder).unwrap();
+            let page = format!(
+                "---\nkind: cw-{kind}\nactive: {active}\ntitle: {title}\n---\n# {title}\n\n- **现状** · 读卡正常 [[board/test|test]]\n{}\n- **私有** · manual [[board/private|private]]",
+                crate::wiki::OWN_MARKER
+            );
+            fs::write(folder.join(format!("{title}.md")), page).unwrap();
+        }
+        let data = read_graph();
+        assert_eq!(data["nodes"].as_array().unwrap().len(), 2);
+        assert_eq!(data["nodes"][0]["facts"], json!([0]));
+        assert_eq!(data["nodes"][1]["facts"], json!([0]));
+        assert_eq!(data["facts"], json!([{"section":"现状","text":"读卡正常","sources":["board/test"]}]));
+        assert!(!data.to_string().contains("retired"));
+        server.shutdown();
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

@@ -149,6 +149,7 @@ fn main() -> ExitCode {
         "machines" => return ExitCode::from(cmd_machines(&paths, rest) as u8),
         "note" => return ExitCode::from(cmd_note(&paths, rest) as u8),
         "context" => return ExitCode::from(cmd_context(&paths, rest) as u8),
+        "memory" => return ExitCode::from(cw_core::wiki::cmd_memory(&paths, rest) as u8),
         "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
         "ask" => return ExitCode::from(cmd_ask(&paths, rest) as u8),
         "ui" => return ExitCode::from(cmd_ui(&paths, rest) as u8),

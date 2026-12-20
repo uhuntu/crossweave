@@ -71,6 +71,16 @@ pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|a
        cw note --all [--since 7d] [-y]   # every session with no note, or a stale one
        cw note --index          # rebuild each project's _index.md from its notes
        cw context [DIR] [--limit N]   # print that project's newest notes, for a new session
+       cw memory ingest [PROJECT] [--full] [--enqueue] [--retries N]
+       cw memory queue [status | run | retry ID] # inspect or resume ingestion
+       cw memory entities|concepts # list knowledge pages
+       cw memory embed [--full] # index generated pages with an optional embedding service
+       cw memory search QUERY [--depth 0..2] [--no-embedding] # hybrid retrieval
+       cw memory graph NAME [--depth 1..2] [--limit N] # trace shared sources
+       cw memory review [PROJECT] # inspect rejected project updates
+       cw memory diff [PROJECT] [--since 7d] # compare saved project knowledge
+       cw memory history [PROJECT] [--since 7d] # list project versions
+       cw memory rollback PROJECT VERSION [--dry-run | -y] # restore generated knowledge
        cw wiki <topic>          # one page per topic in the vault's _wiki/, from every session about it
        cw wiki --project [NAME] # the project's overview page, kept up to date from its notes
        cw wiki --lint [-y]      # check the vault: pages behind, broken links, contradictions -> _lint.md

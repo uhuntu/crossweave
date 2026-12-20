@@ -85,6 +85,9 @@ fn run_rust(
         .env_remove("XDG_CACHE_HOME")
         .env_remove("XDG_STATE_HOME")
         .env_remove("CROSSWEAVE_EXTRA_HOMES")
+        .env_remove("CW_EMBEDDING_URL")
+        .env_remove("CW_EMBEDDING_MODEL")
+        .env_remove("CW_EMBEDDING_API_KEY")
         .env_remove("CW_LLM_WIKI")
         .env_remove("CW_LLM_WIKI_API")
         .env_remove("LLM_WIKI_API_TOKEN");
@@ -811,4 +814,598 @@ esac
     let r_ask = run_rust(&r_env, None, &["ask", "SBOM 怎么做？", "--save"], &[]);
     let p_ask = reference(&mut g, &p_env, None, &["ask", "SBOM 怎么做？", "--save"], &[]);
     assert_exact_parity("ask --save", &r_ask, &p_ask);
+}
+
+#[test]
+fn project_review_preserves_page_and_renumbers_evidence() {
+    let env = TestEnv::new("project_review");
+    let folder = env.vault.join("board");
+    fs::create_dir_all(&folder).unwrap();
+    let add = |id, date| {
+        fs::write(
+            folder.join(format!("{id}.md")),
+            format!("---\ntitle: \"{id}\"\ntool: \"claude\"\nsession: \"{id}\"\nnoted: {date}T11:00\n---\n# {id}\n\n## Done\n- {id}\n"),
+        ).unwrap();
+    };
+    add("first", "2026-01-01");
+    let generate = |bullet| {
+        install_mock_judge(
+            &env.mock_bin,
+            "step",
+            &format!("cat >/dev/null\nprintf '## Key decisions\\n- {bullet}\\n'"),
+        );
+        run_rust(
+            &env,
+            None,
+            &["wiki", "--project", "board", "--judge", "step"],
+            &[],
+        )
+    };
+    assert!(generate("Use Rust [N1]").status.success());
+    let path = folder.join("_project.md");
+    let original = fs::read_to_string(&path).unwrap() + "manual note\n";
+    fs::write(&path, &original).unwrap();
+    add("second", "2026-02-01");
+    let rejected = generate("Use Go [N1]");
+    assert!(!rejected.status.success());
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    let review: Value =
+        serde_json::from_slice(&fs::read(folder.join("_project.review.json")).unwrap()).unwrap();
+    assert_eq!(review["notes"]["first"], 2);
+    assert!(review["previous"]
+        .as_str()
+        .unwrap()
+        .contains("Use Rust [N2]"));
+    assert!(review["candidate"]
+        .as_str()
+        .unwrap()
+        .contains("Use Go [N1]"));
+    let list = run_rust(&env, None, &["memory", "review"], &[]);
+    assert!(list.status.success());
+    assert!(String::from_utf8_lossy(&list.stdout).contains("board — lost or changed fact"));
+    let detail = run_rust(&env, None, &["memory", "review", "board"], &[]);
+    assert!(detail.status.success());
+    let output = String::from_utf8_lossy(&detail.stdout);
+    for expected in ["Use Rust [N2]", "Use Go [N1]", "[N1] second", "[N2] first"] {
+        assert!(output.contains(expected), "{output}");
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    let invalid = run_rust(&env, None, &["memory", "review", "../board"], &[]);
+    assert_eq!(invalid.status.code(), Some(2));
+    let diff = |args: &[&str]| {
+        let result = run_rust(&env, None, args, &[]);
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    assert!(diff(&["memory", "diff"]).contains("No comparable"));
+    let rebuilt = run_rust(
+        &env,
+        None,
+        &["wiki", "--project", "board", "--full", "--judge", "step"],
+        &[],
+    );
+    assert!(rebuilt.status.success());
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Use Go [[second|N1]]"));
+    assert!(text.contains("manual note"));
+
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        r#"cat >/dev/null
+echo 'concurrent edit' >> "$CW_VAULT/board/_project.md"
+printf '## Summary\n- Another version [N1]\n'"#,
+    );
+    let raced = run_rust(
+        &env,
+        None,
+        &["wiki", "--project", "board", "--full", "--judge", "step"],
+        &[],
+    );
+    assert!(!raced.status.success());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        text + "concurrent edit\n"
+    );
+    let changes = diff(&["memory", "diff", "board"]);
+    assert!(changes.contains("board (#1 → #2)"));
+    assert!(changes.contains("- [Key decisions] Use Rust [[first]]"));
+    assert!(changes.contains("+ [Key decisions] Use Go [[second]]"));
+    assert!(!changes.contains("manual note"));
+    assert_eq!(changes, diff(&["memory", "diff", "--since", "7d"]));
+    let bad = run_rust(&env, None, &["memory", "diff", "--since", "七天"], &[]);
+    assert_eq!(bad.status.code(), Some(2));
+
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        r#"cat >/dev/null; echo '[{"id":1,"entities":["Go"],"concepts":[]}]'"#,
+    );
+    diff(&["memory", "ingest", "board", "--judge", "step"]);
+    assert!(diff(&["memory", "entities"]).contains("entity · Go"));
+    let history = diff(&["memory", "history", "board", "--since", "7d"]);
+    assert!(history.starts_with("board #2 "));
+    assert!(history.contains("board #1 "));
+    fs::create_dir_all(env.vault.join("other")).unwrap();
+    let wrong_project = run_rust(&env, None, &["memory", "rollback", "other", "1", "-y"], &[]);
+    assert!(!wrong_project.status.success());
+    assert!(String::from_utf8_lossy(&wrong_project.stderr).contains("not found for other"));
+    let before = fs::read_to_string(&path).unwrap();
+    let preview = diff(&["memory", "rollback", "board", "1", "--dry-run"]);
+    assert!(preview.contains("+ [Key decisions] Use Rust [[first]]"));
+    for args in [
+        &["memory", "rollback", "board", "1"][..],
+        &["memory", "rollback", "board", "99", "-y"],
+        &["memory", "rollback", "board", "1", "-y", "--dry-run"],
+    ] {
+        assert!(!run_rust(&env, None, args, &[]).status.success());
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert_eq!(diff(&["memory", "history", "board"]), history);
+    diff(&["memory", "rollback", "board", "1", "-y"]);
+    assert!(!diff(&["memory", "entities"]).contains("entity · Go"));
+    let restored = fs::read_to_string(&path).unwrap();
+    assert!(restored.contains(r#"read: ["second", "first"]"#));
+    assert!(restored.contains("Use Rust [[first|N1]]"));
+    assert!(restored.contains("manual note\nconcurrent edit"));
+    assert!(diff(&["memory", "history"]).starts_with("board #3 "));
+    diff(&["memory", "rollback", "board", "1", "-y"]);
+    assert!(diff(&["memory", "history"]).starts_with("board #3 "));
+    diff(&["memory", "rollback", "board", "2", "-y"]);
+    assert!(diff(&["memory", "entities"]).contains("entity · Go"));
+    assert!(fs::read_to_string(&path)
+        .unwrap()
+        .contains("Use Go [[second|N1]]"));
+    fs::rename(folder.join("first.md"), folder.join("first.bak")).unwrap();
+    let missing = run_rust(&env, None, &["memory", "rollback", "board", "1", "-y"], &[]);
+    assert!(!missing.status.success());
+    assert!(diff(&["memory", "history"]).starts_with("board #4 "));
+}
+
+#[test]
+fn knowledge_ingest_merges_projects_and_keeps_evidence() {
+    let env = TestEnv::new("knowledge");
+    let seed = |project: &str, fact: &str, n: usize| {
+        let folder = env.vault.join(project);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("source.md"), "original").unwrap();
+        fs::write(folder.join("_project.md"), format!(
+            "---\nkind: cw-project\nbuilt: 2026-01-01T12:00\n---\n# {project}\n\n## 现状\n- {fact} [[source|N{n}]]\n\n## 来源 / Notes\n\n{}\nprivate remark\n",
+            cw_core::wiki::OWN_MARKER
+        )).unwrap();
+    };
+    seed("board", "PN7220 已支持 NFC", 1);
+    seed("reader", "PN7220 测试通过", 2);
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        r#"
+prompt=$(cat)
+case "$prompt" in *"private remark"*) exit 1;; esac
+echo '[{"id":1,"entities":["PN7220","PN7220"],"concepts":["NFC"]},{"id":2,"entities":["pn7220"],"concepts":[]}]'
+"#,
+    );
+    let memory = |args: &[&str]| {
+        let out = run_rust(&env, None, &[&["memory"][..], args].concat(), &[]);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(memory(&["ingest", "--judge", "step"]).contains("2 classified"));
+    assert_eq!(memory(&["entities"]).lines().count(), 1);
+    assert!(memory(&["concepts"]).contains("concept · NFC"));
+    let result = memory(&["search", "pn7220"]);
+    assert!(result.contains("[[board/source|source]]"));
+    assert!(result.contains("[[reader/source|source]]"));
+    assert!(!result.contains("private remark"));
+    let entries = cw_core::ask::catalog(&env.vault);
+    let path = &entries.iter().find(|e| e.kind == "entity").unwrap().path;
+    assert!(entries.iter().any(|e| e.kind == "concept"));
+    let original = fs::read_to_string(path).unwrap() + "manual annotation\n";
+    assert_eq!(original.matches("[[board/source|source]]").count(), 1);
+    fs::write(path, &original).unwrap();
+    seed("reader", "PN7220 测试通过", 7);
+    install_mock_judge(&env.mock_bin, "step", "cat >/dev/null; echo '[]'");
+    assert!(memory(&["ingest", "--judge", "step"]).contains("0 classified"));
+    let bad = run_rust(
+        &env,
+        None,
+        &["memory", "ingest", "--full", "--judge", "step"],
+        &[],
+    );
+    assert!(!bad.status.success());
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    seed("reader", "USB 调试完成", 3);
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        r#"cat >/dev/null; echo '[{"id":1,"entities":[],"concepts":["USB"]}]'"#,
+    );
+    assert!(memory(&["ingest", "reader", "--judge", "step"]).contains("1 classified"));
+    let updated = fs::read_to_string(path).unwrap();
+    assert!(updated.contains("manual annotation"));
+    assert!(!updated.contains("reader/source"));
+    assert!(memory(&["search", "USB"]).contains("调试完成"));
+    fs::rename(
+        env.vault.join("board/source.md"),
+        env.vault.join("board/source.bak"),
+    )
+    .unwrap();
+    memory(&["ingest"]);
+    assert!(!memory(&["entities"]).contains("PN7220"));
+    assert!(fs::read_to_string(path)
+        .unwrap()
+        .contains("manual annotation"));
+}
+
+#[test]
+fn graph_expands_shared_evidence_and_bounds_ask() {
+    let env = TestEnv::new("memory_graph");
+    let seed = |name: &str, body: &str, active: bool| {
+        let dir = env.vault.join("_memory/entities");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{name}.md")), format!(
+            "---\nkind: cw-entity\ntitle: {name}\nactive: {active}\n---\n# {name}\n{body}\n{}\n- **Manual** · private-{name} [[other/a|a]]\n",
+            cw_core::wiki::OWN_MARKER
+        )).unwrap();
+    };
+    let shared = "- **State** · chip ready [[board/a|a]]";
+    seed("PN7220", shared, true);
+    seed("Adapter", "- **State** · adapter ready [[board/a|a]]", true);
+    seed(
+        "NFC",
+        &format!("{shared}\n- **Plan** · test [[board/b|b]]"),
+        true,
+    );
+    seed("HAL", "- **State** · HAL ready [[board/b|b]]", true);
+    seed("Unrelated", "- **State** · other [[other/a|a]]", true);
+    seed("Retired", shared, false);
+    let run = |args: &[&str]| {
+        let o = run_rust(&env, None, args, &[]);
+        assert!(o.status.success(), "{o:?}");
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let graph = run(&["memory", "graph", "pn7220", "--depth", "2"]);
+    assert_eq!(graph.lines().count(), 4, "{graph}");
+    assert!(graph
+        .lines()
+        .nth(1)
+        .unwrap()
+        .contains("+1 PN7220 → entity · NFC"));
+    assert!(graph.contains("shared facts: 1, notes: 1, via [[board/a]]"));
+    assert!(graph.contains("+2 NFC → entity · HAL"));
+    assert!(!graph.contains("Unrelated") && !graph.contains("Retired"));
+    let limited = run(&["memory", "graph", "PN7220", "--limit", "1"]);
+    assert_eq!(limited.lines().count(), 2);
+    assert!(limited.contains("NFC"));
+    let simple = run(&["memory", "search", "PN7220", "--depth", "0"]);
+    assert!(!simple.contains("Adapter"));
+    let expanded = run(&["memory", "search", "PN7220"]);
+    assert!(expanded.contains("adapter ready"));
+    assert!(!expanded.contains("HAL ready"));
+    assert!(!expanded.contains("private-"));
+    let bad = run_rust(
+        &env,
+        None,
+        &["memory", "graph", "PN7220", "--depth", "3"],
+        &[],
+    );
+    assert_eq!(bad.status.code(), Some(2));
+
+    let entries = cw_core::ask::catalog(&env.vault);
+    let id = |name: &str| entries.iter().position(|e| e.title == name).unwrap() + 1;
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        &format!(
+            r#"
+prompt=$(cat)
+case "$prompt" in
+    *"Pick the pages most likely"*) echo E{} ;;
+    *"private-NFC"*|*"private-Adapter"*|*"HAL ready"*) echo 'unexpected evidence' ;;
+    *"adapter ready"*) echo 'expanded [E{}]' ;;
+    *) echo 'direct only [E{}]' ;;
+esac"#,
+            id("PN7220"),
+            id("Adapter"),
+            id("PN7220")
+        ),
+    );
+    let ask = run(&["ask", "PN7220", "--no-save", "--judge", "step"]);
+    assert!(
+        ask.contains("expanded [E") && ask.contains("Adapter.md"),
+        "{ask}"
+    );
+    let direct = run(&[
+        "ask",
+        "PN7220",
+        "--no-save",
+        "--judge",
+        "step",
+        "--no-graph",
+    ]);
+    assert!(direct.contains("direct only") && !direct.contains("Adapter.md"));
+}
+
+#[test]
+fn memory_queue_checkpoints_batches_and_recovers_abandoned_jobs() {
+    let env = TestEnv::new("memory_queue");
+    let folder = env.vault.join("board");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("source.md"), "evidence").unwrap();
+    let bullets = (1..=33)
+        .map(|i| format!("- fact {i} [[source|N1]]\n"))
+        .collect::<String>();
+    fs::write(
+        folder.join("_project.md"),
+        format!(
+            "---\nkind: cw-project\n---\n# board\n## State\n{bullets}\n{}",
+            cw_core::wiki::OWN_MARKER
+        ),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let out = run_rust(&env, None, args, &[]);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let status = || run(&["memory", "queue", "status"]);
+    let submit = ["memory", "ingest", "board", "--enqueue", "--judge", "step"];
+    assert!(status().contains("No memory jobs"));
+    assert_eq!(run(&submit), run(&submit));
+    assert_eq!(status().lines().count(), 1);
+    assert!(status().contains("#1 queued board 0/2"));
+    let labels = (1..=32)
+        .map(|id| json!({"id":id,"entities":["Board"],"concepts":[]}))
+        .collect::<Vec<_>>();
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        &format!(
+            r#"
+prompt=$(cat)
+echo call >> "$HOME/calls"
+case "$prompt" in
+    *"fact 33"*) echo '[]' ;;
+    *) echo '{}' ;;
+esac"#,
+            serde_json::to_string(&labels).unwrap()
+        ),
+    );
+    let failed = run_rust(&env, None, &["memory", "queue", "run"], &[]);
+    assert!(!failed.status.success());
+    assert!(status().contains("#1 failed board 1/2"));
+    assert!(status().contains("batch 2"));
+    assert!(!env.vault.join("_memory/labels.json").exists());
+    let calls = || {
+        fs::read_to_string(env.home.join("calls"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    assert_eq!(calls(), 2);
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        r#"
+cat >/dev/null
+echo call >> "$HOME/calls"
+echo '[{"id":1,"entities":["Reader"],"concepts":[]}]'
+"#,
+    );
+    run(&["memory", "queue", "retry", "1"]);
+    assert_eq!(calls(), 3);
+    assert!(status().contains("#1 done board 2/2 batches · attempts 2"));
+    let entities = run(&["memory", "entities"]);
+    assert!(entities.contains("Board") && entities.contains("Reader"));
+    assert!(
+        !run_rust(&env, None, &["memory", "queue", "retry", "1"], &[])
+            .status
+            .success()
+    );
+    // Simulate process death after claim. The worker lock must protect a live owner.
+    run(&submit);
+    let root = env.vault.join("_memory");
+    let db = rusqlite::Connection::open(root.join("queue.sqlite3")).unwrap();
+    db.execute("UPDATE jobs SET state='running', attempts=1 WHERE id=2", [])
+        .unwrap();
+    let lock = OpenOptions::new()
+        .write(true)
+        .open(root.join(".worker.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    assert!(status().contains("#2 running"));
+    assert!(!run_rust(&env, None, &["memory", "queue", "run"], &[])
+        .status
+        .success());
+    drop(lock);
+    assert!(status().contains("#2 interrupted"));
+    run(&["memory", "queue", "run"]);
+    assert!(status().contains("#2 done board 0/0 batches · attempts 2"));
+    assert_eq!(calls(), 3);
+}
+
+#[test]
+fn memory_queue_skips_obsolete_inputs_and_retries_transient_failures() {
+    let env = TestEnv::new("memory_retry");
+    let folder = env.vault.join("board");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("source.md"), "evidence").unwrap();
+    let seed = |text: &str| {
+        fs::write(
+            folder.join("_project.md"),
+            format!(
+                "---\nkind: cw-project\n---\n# board\n## State\n- {text} [[source|N1]]\n{}",
+                cw_core::wiki::OWN_MARKER
+            ),
+        )
+        .unwrap()
+    };
+    seed("old");
+    let run = |args: &[&str]| {
+        let out = run_rust(&env, None, args, &[]);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    run(&["memory", "ingest", "--enqueue", "--judge", "step"]);
+    seed("new");
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        r#"
+cat >/dev/null
+if test -f "$HOME/attempt"; then
+  echo '[{"id":1,"entities":[],"concepts":["Recovery"]}]'
+else
+  echo first > "$HOME/attempt"
+  echo '[]'
+fi
+"#,
+    );
+    run(&["memory", "queue", "run"]);
+    assert!(!env.home.join("attempt").exists());
+    run(&["memory", "ingest", "--judge", "step", "--retries", "1"]);
+    assert!(run(&["memory", "concepts"]).contains("Recovery"));
+    assert!(run(&["memory", "queue"]).contains("#2 done"));
+    assert!(
+        !run_rust(&env, None, &["memory", "ingest", "--retries", "4"], &[])
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn hybrid_search_caches_vectors_and_falls_back_to_fts() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::Mutex;
+    let env = TestEnv::new("hybrid");
+    let dir = env.vault.join("_memory/entities");
+    fs::create_dir_all(&dir).unwrap();
+    let page = |name: &str, text: &str| {
+        fs::write(dir.join(format!("{name}.md")),format!(
+            "---\nkind: cw-entity\ntitle: {name}\nactive: true\n---\n# {name}\n- **State** · {text} [[project/{name}|{name}]]\n{}\n- private text\n",cw_core::wiki::OWN_MARKER)).unwrap();
+    };
+    page("Board", "无线设备支持刷卡");
+    page("Other", "磁盘容量增加");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1/embeddings", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let log = calls.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let quit = stop.clone();
+    let server = thread::spawn(move || {
+        while !quit.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut r = BufReader::new(&stream);
+            let mut len = 0;
+            let mut auth = false;
+            loop {
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length: ") {
+                    len = n.trim().parse().unwrap();
+                }
+                if line.trim() == "Authorization: Bearer test-key" {
+                    auth = true;
+                }
+            }
+            assert!(auth);
+            let mut raw = vec![0u8; len];
+            r.read_exact(&mut raw).unwrap();
+            let msg: Value = serde_json::from_slice(&raw).unwrap();
+            assert_eq!(msg["model"], "mock");
+            let inputs = msg["input"].as_array().unwrap();
+            assert!(!msg.to_string().contains("private text"));
+            log.lock().unwrap().push(inputs.len());
+            let rows = inputs
+                .iter()
+                .enumerate()
+                .rev()
+                .map(|(index, s)| {
+                    let v = if s.as_str().unwrap().contains("Other") {
+                        [0, 1]
+                    } else {
+                        [1, 0]
+                    };
+                    json!({"index":index,"embedding":v})
+                })
+                .collect::<Vec<_>>();
+            let body = json!({"data":rows}).to_string();
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let invoke = |args: &[&str], model: &str| {
+        let out = run_rust(
+            &env,
+            None,
+            args,
+            &[
+                ("CW_EMBEDDING_URL", &url),
+                ("CW_EMBEDDING_MODEL", model),
+                ("CW_EMBEDDING_API_KEY", "test-key"),
+            ],
+        );
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let run = |args: &[&str]| invoke(args, "mock");
+    let query = ["memory", "search", "contactless"];
+    assert!(run(&query).contains("No matching"));
+    assert!(run(&["memory", "embed"]).contains("2 embedded"));
+    assert!(run(&["memory", "embed"]).contains("2 cached"));
+    let semantic = run(&query);
+    assert!(
+        semantic.contains("Board")
+            && semantic.contains("cosine 1.000")
+            && !semantic.contains("Other"),
+        "{semantic}"
+    );
+    assert!(invoke(&query, "different").contains("No matching"));
+    assert!(run(&["memory", "search", "contactless", "--no-embedding"]).contains("No matching"));
+    let lexical = run(&["memory", "search", "刷卡 无线", "--no-embedding"]);
+    assert!(
+        lexical.contains("Board") && lexical.contains("FTS"),
+        "{lexical}"
+    );
+    assert!(!run(&["memory", "search", "private", "--no-embedding"]).contains("Board"));
+    let both = run(&["memory", "search", "磁盘 刷卡"]);
+    assert!(both.lines().next().unwrap().contains("Board") && both.contains("FTS, cosine"));
+    install_mock_judge(
+        &env.mock_bin,
+        "step",
+        r#"
+prompt=$(cat)
+case "$prompt" in
+  *"Pick the pages most likely"*) printf '%s\n' "$prompt" | sed -n 's/^\[\(E[0-9]*\)\].*/\1/p' | head -1 ;;
+  *"无线设备"*) echo 'selected Board' ;;
+  *) echo 'selected Other' ;;
+esac"#,
+    );
+    let answer = run(&["ask", "contactless", "--no-save", "--judge", "step"]);
+    assert!(answer.contains("selected Board"), "{answer}");
+    run(&[
+        "ask",
+        "contactless",
+        "--no-save",
+        "--judge",
+        "step",
+        "--no-embedding",
+    ]);
+    assert_eq!(calls.lock().unwrap().len(), 4);
+    page("Board", "无线设备已更新");
+    assert!(!run(&query).contains("Board"));
+    assert!(run(&["memory", "embed"]).contains("1 embedded"));
+    stop.store(true, Ordering::Relaxed);
+    server.join().unwrap();
+    assert_eq!(*calls.lock().unwrap(), vec![2, 1, 1, 1, 1, 1]);
+    assert!(run(&["memory", "search", "无线 更新"]).contains("Board"));
 }

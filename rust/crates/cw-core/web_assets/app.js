@@ -828,12 +828,19 @@ async function setMode(mode) {
   state.mode = mode;
   for (const [m, id, railId] of [
     ['sessions', 'tab-sessions', 'rail-sessions'],
+    ['memory', 'tab-memory', 'rail-memory'],
     ['wiki', 'tab-wiki', 'rail-wiki'],
     ['graph', 'tab-graph', 'rail-graph'],
   ]) {
     $(id).classList.toggle('active', mode === m);
     $(id).setAttribute('aria-selected', String(mode === m));
     $(railId).classList.toggle('active', mode === m);
+  }
+  document.body.classList.toggle('memory-mode', mode === 'memory');
+  $('memory').hidden = mode !== 'memory';
+  if (mode === 'memory') {
+    composer();
+    return memory.load();
   }
   $('library-title').textContent = mode === 'sessions' ? '会话库' : (state.wiki.name || '知识库');
   $('search').value = '';
@@ -863,12 +870,15 @@ $('search').oninput = () => (state.mode === 'sessions' ? drawList() : drawWikiLi
 $('tool').onchange = () => (state.mode === 'sessions' ? drawList() : drawWikiList());
 $('home').onchange = drawList;
 $('refresh').onclick = () => {
+  if (state.mode === 'memory') return memory.load();
   loadWikiStatus();
   if (state.mode === 'wiki') loadWikiPages();
   else if (state.mode === 'graph') loadWikiGraph();
   else load();
 };
 $('tab-sessions').onclick = () => setMode('sessions');
+const memory = createMemoryGraph();
+$('tab-memory').onclick = $('rail-memory').onclick = () => setMode('memory');
 $('tab-wiki').onclick = () => setMode('wiki');
 $('tab-graph').onclick = () => setMode('graph');
 $('rail-sessions').onclick = () => setMode('sessions');
@@ -1345,4 +1355,5 @@ $('launch-form').onsubmit = async e => {
 };
 
 loadWikiStatus();
-load();
+if (location.hash === "#memory") setMode("memory");
+else load();

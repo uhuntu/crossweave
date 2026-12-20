@@ -226,6 +226,8 @@ Run `cw web` to start the local GUI and open it in your browser. It listens only
 on `http://127.0.0.1:8765`; `cw web --port 9000 --no-open` changes the port and
 leaves opening the browser to you. Stop it with Ctrl-C.
 
+Open **记忆图谱** or go directly to [the local memory graph](http://127.0.0.1:8765/#memory) while the server is running. It reads the active entity and concept pages from the same vault as `cw memory ingest`. The external LLM Wiki graph remains a separate view. See [Exploring the memory graph](#exploring-the-memory-graph).
+
 Search and filter sessions on the left, select one to read its saved text, or
 export it as Markdown. Sessions from Claude Code, Codex, Kimi, Step, Pi,
 and ZCode have a message box when their CLI is installed:
@@ -577,7 +579,127 @@ cw wiki --projects [-y]        # every project page that is missing or behind
 cw wiki --projects --full -y   # every project page from scratch (after a lint, or a _schema.md change)
 ```
 
-The first time, it reads the folder's topic notes and the session notes no topic note covers, newest first (twenty at most), and asks the judge for one page: `概要`, `现状`, `关键决定` (each with why), `常用步骤与命令`, `踩过的坑`, `还没解决` — or their English counterparts, in the language the notes use. Newer notes win where they disagree, and open items a newer note shows as done are dropped. Every bullet cites its notes as `[[note|N2]]`, the source list under the page is cw's, and what you write under the marker at the end survives rebuilds. The page is `_project.md` beside `_index.md`, which links to it at the top; it has no `session:` line, so nothing that reads notes takes it for one. Folders starting with `_` (`_home`, `_unsorted`, `_wiki`, `_machines`) are not projects and get none. A page is behind when a note in its folder was written or rewritten after it was built, or a new one appeared — and then it is *edited*, not rebuilt: the judge gets the page as it stands (its citations renumbered to the notes as they are now), the titles of all the notes, and only the new or rewritten ones in full, and folds them in — current state moved on, finished items dropped, everything still true kept. The knowledge compounds instead of being re-derived each time, and a rebuild cannot quietly lose what an older note said. A page with nothing new costs no judge call. It is built from scratch when a note it read has gone from the folder, or with `--full`.
+The first time, it reads the folder's topic notes and the session notes no topic note covers, newest first (twenty at most), and asks the judge for one page: `概要`, `现状`, `关键决定` (each with why), `常用步骤与命令`, `踩过的坑`, `还没解决` — or their English counterparts, in the language the notes use. Newer notes win where they disagree, and open items a newer note shows as done are dropped. Every bullet cites its notes as `[[note|N2]]`, the source list under the page is cw's, and what you write under the marker at the end survives rebuilds. The page is `_project.md` beside `_index.md`, which links to it at the top; it has no `session:` line, so nothing that reads notes takes it for one. Folders starting with `_` (`_home`, `_unsorted`, `_wiki`, `_machines`) are not projects and get none. A page is behind when a note in its folder was written or rewritten after it was built, or a new one appeared — and then it is *edited*, not rebuilt: the judge gets the page as it stands (its citations renumbered to the notes as they are now), the titles of all the notes, and only the new or rewritten ones in full, and folds them in — current state moved on, finished items dropped, everything still true kept. A page with nothing new costs no judge call. It is built from scratch when a note it read has gone from the folder, or with `--full`.
+
+**Reviewing a project update.** CrossWeave checks each generated bullet for valid note numbers. Automatic updates must preserve the wording and citations of existing facts. A current-state or open item can change when a separate replacement bullet cites an original source and a new or rewritten note. The checks compare text and references. They can flag harmless paraphrases and cannot verify whether the cited notes prove a claim.
+
+If validation fails or the judge flags an unresolved contradiction, CrossWeave leaves `_project.md` untouched and saves the latest rejected proposal in `_project.review.json` beside it. Run `cw memory review` to list recorded rejections across projects, or `cw memory review NAME` to inspect one proposal and its numbered sources. Both accept `--vault DIR`. Compare `previous` with `candidate` and use `notes` to match note names to citation numbers. Correct the source notes and retry, or run `cw wiki --project NAME --full` to generate a fresh overview without preserving earlier generated facts. A full rebuild still checks citations and keeps your manual section. The review file remains as a record of the last rejection and can be deleted after review.
+
+**Project knowledge history.** Each successful project build records changed generated content in `.cw-history.sqlite3` at the vault root. When updating an existing page for the first time, CrossWeave also captures its prior generated content. Snapshots omit the manual section and build metadata, and use note names for citations so renumbering alone produces no change. Rejected proposals stay in the review file. The database retains past generated text even after a source note is deleted. Treat it as private vault data and exclude it from live file sync across machines.
+
+```bash
+cw memory diff                  # latest two snapshots for each project
+cw memory diff board            # one project
+cw memory diff board --since 7d # net change over the last week
+```
+
+Use `--vault DIR` to choose the vault. A minus sign marks a removed fact and a plus sign marks an addition. The comparison ignores ordering and duplicate lines within a section. A time window uses the last snapshot before the window, or the earliest available snapshot if tracking began later. Projects need two snapshots to show a change. These are knowledge comparisons, not backups of complete Markdown files.
+
+**Inspecting and restoring versions.** History shows project names, vault-wide version IDs, local save times and a short preview, newest first within each project. Use the numeric ID without the `#` prefix. All commands accept `--vault DIR`.
+
+```bash
+cw memory history                     # all current project folders
+cw memory history board --since 7d    # versions recorded in the past week
+cw memory rollback board 12 --dry-run # preview changes and check sources
+cw memory rollback board 12           # show changes and ask for confirmation
+```
+
+Rollback requires an existing project page with its manual section marker and a version belonging to that project. It restores generated content, rebuilds the page header and source list from current notes, and preserves the current manual section. It does not restore the underlying notes or their past contents. Missing source notes stop the operation. Renamed notes may need their old names restored. A rollback keeps the list of previously processed notes so routine upkeep does not immediately reapply them.
+
+A changed page gets a new version. To undo a rollback, restore the version you were using before it. Restoring identical knowledge does nothing. Use `-y` to skip confirmation in scripts. Markdown and SQLite are separate files, so a failed history commit after a successful page write is reported explicitly.
+
+#### Entity and concept memory
+
+`cw memory ingest` groups cited facts across project overviews into Markdown pages. An **entity** is a named device, product, person or organization such as PN7220. A **concept** is a reusable idea, method or protocol such as NFC. Start with one project to check how your judge classifies its facts.
+
+```bash
+cw wiki --project board               # create or update the overview
+cw memory ingest board --judge step   # classify its cited bullets
+cw memory ingest                      # process new facts across all projects
+cw memory entities
+cw memory concepts
+cw memory search "PN7220"
+cw ask "Which projects use PN7220?"
+```
+
+All memory commands accept `--vault DIR`. Ingestion sends the project name, section and generated bullet text to the selected judge. Manual sections and source note bodies are excluded from classification. The judge returns labels only. CrossWeave copies the evidence from the overview, links each claim to its source notes and skips claims with missing sources. Check the labels against the linked evidence when accuracy matters.
+
+- `_memory/entities/` and `_memory/concepts/` hold pages grouped by project. Names differing only in case or whitespace share a page within each category. Distinct aliases stay separate. Put personal annotations below the marker.
+- `_memory/labels.json` caches labels by project, section and fact text. Changing only a citation number does not require another judge call. Use `cw memory ingest board --full` to reclassify all cited facts for one project.
+- After the first ingestion, project builds and rollbacks refresh pages from cached labels without additional model calls. Run ingestion again to classify new text or to refresh after external edits. A page with no remaining evidence keeps its file and manual section but leaves the active catalog.
+- `cw memory search` matches titles, generated facts and source links locally. Active pages also enter the regular `cw ask` catalog. Questions may send selected pages to the judge under the usual `cw ask` behavior.
+
+#### Persistent ingestion queue
+
+`cw memory ingest` records the job before calling the judge and normally runs it immediately. Add `--enqueue` to schedule work without starting a model. The queue is local to the vault. No background worker is installed.
+
+```bash
+cw memory ingest board --enqueue --retries 2
+cw memory queue status             # also available as cw memory queue
+cw memory queue run                # process queued and interrupted jobs
+cw memory queue retry 12           # resume one failed job by numeric ID
+```
+
+All four commands accept `--vault DIR`. Status shows the project (`*` for all projects), completed batches, job attempts, last update in UTC and any error. An attempt counts a worker starting the job. `--retries N` allows 0–3 extra classification attempts per batch with delays of 1, 2 and 4 seconds. The default is zero extra attempts beyond the judge's own retry and fallback behavior. Retrying may incur additional model charges.
+
+- **Resume.** The worker checkpoints each successful batch of up to 32 facts in `_memory/queue.sqlite3`. It publishes the labels and pages after all batches succeed. If the worker exits, the next `queue run` reuses saved results. A model call interrupted before its checkpoint may repeat. If publication fails, retrying reuses completed classifications and rebuilds the pages. Markdown files are replaced individually.
+- **Inputs.** The queue stores fact hashes, settings, errors and intermediate labels. It reads facts again from current overviews. Removed or changed facts are skipped. Run ingestion again to include new text. An unavailable named project fails the job. A repeated request for the same project scope, fact set, judge and full-build flag reuses the unfinished job.
+- **Concurrency.** A local file lock allows one worker per vault. If another worker owns the lock, an immediate ingestion reports the pending job ID. Run `queue run` after the worker exits. It handles jobs queued when it starts in ID order, continues after failures and returns a failure status if any job fails. Failed jobs wait for an explicit retry or matching ingestion request. Keep the queue database and lock files out of live cross-machine sync.
+
+#### Hybrid search and optional embeddings
+
+After ingestion, `cw memory search` and `cw ask` use SQLite FTS5 on the active entity and concept pages. Literal title and body matches come first. Full-text search uses BM25 with extra weight on titles and a character index for Chinese phrases. For example, `cw memory search "刷卡 无线"` can find a page where the two terms occur in a different order. No embedding service is required.
+
+To enable semantic retrieval, configure a trusted OpenAI-compatible embeddings endpoint and explicitly index the pages. The URL must include the entire endpoint path. For example, with a local server and a model already available on it:
+
+```bash
+export CW_EMBEDDING_URL=http://127.0.0.1:11434/v1/embeddings
+export CW_EMBEDDING_MODEL=nomic-embed-text
+cw memory embed                      # index new or changed pages
+cw memory search "contactless reader"
+cw ask "Which board supports contactless payments?"
+cw memory search "无线 刷卡" --no-embedding
+cw ask "Which board supports NFC?" --no-embedding
+```
+
+- **Provider.** CrossWeave uses `curl` with HTTPS or loopback HTTP. Set `CW_EMBEDDING_API_KEY` in your environment if the service requires bearer authentication. It must accept an array of input strings and return indexed numeric vectors in `data`.
+- **Data sent.** `cw memory embed` sends the page type, title and generated bullet text, up to 4,000 characters per page. It excludes the manual section and strips trailing source links. Calls are batched in groups of up to 16 pages. A remote provider can see this content and may charge for it. Once matching vectors exist, search and ask send the query to the configured embedding endpoint. `--no-embedding` skips that request. The normal judge calls for `cw ask` are separate.
+- **Cache.** The local index at `_memory/retrieval.sqlite3` contains generated text and vectors. Keep it private. Vector keys depend on endpoint, model and input. Changed inputs stop matching old vectors. Rerun `cw memory embed` after ingestion or rollback. Use `--full` to recompute all active pages, for example after replacing a model under the same name.
+- **Ranking.** Search combines keyword and cosine rankings by reciprocal rank fusion. It considers up to 32 full-text results and eight vector matches with cosine similarity of at least 0.35. Shared evidence gives related candidates another ranking signal. `FTS` and `cosine` identify how a result matched. `cw ask` puts up to eight retrieval suggestions first in the judge's catalog. An unavailable embedding service or a dimension mismatch produces a warning and leaves local retrieval available.
+
+#### Graph retrieval
+
+After `cw memory ingest`, search expands direct matches by one hop. The graph uses active entity and concept pages. It reads citations from generated bullets above the manual marker. Two pages connect when they cite the same note in the same project. Sharing a project or a filename across projects is insufficient.
+
+```bash
+cw memory search PN7220                 # direct results, then related evidence
+cw memory search PN7220 --depth 0       # skip graph expansion
+cw memory graph PN7220 --depth 2        # trace links through an intermediate page
+cw memory graph NFC --limit 4           # up to four additional pages
+cw ask "How is PN7220 tested?" --no-graph
+```
+
+`graph` starts with exact page titles, falling back to partial titles. `search` also matches fact text and links. Both commands ignore case and accept `--vault DIR`. The default expansion limit is eight pages, adjustable from 1 to 100. Literal matches do not count against it. Additional hybrid results and graph neighbors share the limit. The traversal visits each page once, nearest first. Within each hop, more identical cited bullets rank first, followed by more shared notes. Each result names its parent and one source so you can check the connection. A shared source is a retrieval clue, not proof that two claims imply each other.
+
+When the judge picks an entity or concept in `cw ask`, CrossWeave uses remaining space in the eight-page budget for up to two one-hop evidence excerpts. Each gets its own catalog citation. This adds no model call. `--no-graph` keeps only the original picks. The local graph is rebuilt from the Markdown pages at query time and requires no graph server.
+
+#### Exploring the memory graph
+
+Build the overview and run ingestion first if your vault has no memory pages yet. Use the same `CW_VAULT` for the CLI and web workspace.
+
+```bash
+cw wiki --project board
+cw memory ingest board
+cw web
+```
+
+In **记忆图谱**, search the directory by node name, fact or source. Press Enter to center the first result. The type buttons filter the directory. The project selector restricts the graph and evidence to the selected project. Use the depth selector to switch between direct neighbors and two hops.
+
+- Green circles represent entities and amber diamonds represent concepts. The number inside each node counts cited facts. Solid lines indicate a shared fact. Dashed lines indicate a shared note with distinct facts.
+- Click a node to inspect its facts and note paths. Double-click it or use **以此节点为中心** to explore its neighborhood. Click a line to inspect the shared evidence.
+- Drag the background to pan, use the mouse wheel or zoom controls to change scale, and choose **复位** to reset the viewport. The canvas displays at most ten direct and fourteen second-hop neighbors at once. Use the directory or the neighbor list to reach other nodes.
+
+Refresh after ingestion or rollback. The read-only `/api/memory/graph` endpoint deduplicates cited facts and excludes manual sections and retired pages. Viewing the graph uses local Markdown and requires no judge, embedding service or external graph database.
 
 #### Sorting `_home`
 
@@ -601,7 +723,7 @@ cw ask "..." --save            # file the answer into _wiki/answers/
 
 `--lint` is the health check of the LLM Wiki pattern. What cw can tell by itself comes first, each with the command that fixes it: project pages behind their notes, topic pages behind their sessions, notes behind their sessions (not counting a session a current topic note speaks for), how many sessions of three turns or more have no note (the tools' own sessions not counted), and links in cw's generated pages that point at no file. Then, after a yes, the judge reads each project's overview page against its newest notes — four projects at a time — for claims that contradict each other, open items or current-state claims a newer note suggests are done, and gaps the notes keep coming back to that the page does not say, each citing the notes. With `CW_LLM_WIKI` set, the report gains an LLM Wiki section: the app's Review queue as it stands — the items still unresolved, contradictions first, each with the pages it touches, read from its API or, when that does not answer, from the project's `.llm-wiki/review.json` — and its pages that may be one thing: names that differ only in case, spaces or hyphens (`devgetter`, `dev-getter`, `DevGetter`), and entity names one word longer than another (`codex` · `codex-cli`; a hint, since `claude` · `claude-desktop` are two things). Merge those in the app and put the one spelling into its `schema.md`, so the next ingest keeps to it. All of it goes into `_lint.md` at the vault's root, rewritten each run; nothing is changed until you run the commands it names.
 
-`cw ask` reads the vault the way the pattern's index is meant to be read: the judge first sees a catalog — one line per project page, topic page, note and earlier answer, newest first, each with a short gist — picks up to eight pages, and answers from those alone, citing them as `[E3]`; the sources are listed under the answer with their paths. If nothing fits it says so rather than guess. An answer worth keeping (`--save`, or `y` when it asks) goes into `_wiki/answers/` with its citations as Obsidian links, and from then on it is in the catalog: what was worked out once is not worked out again. Answers are not topic pages — `cw wiki` and its staleness never see them.
+`cw ask` reads the vault the way the pattern's index is meant to be read: the judge first sees a catalog — one line per project page, topic page, memory page, note and earlier answer, with retrieval suggestions first and a short gist for each — picks up to eight pages, and answers from those alone, citing them as `[E3]`; the sources are listed under the answer with their paths. If nothing fits it says so rather than guess. An answer worth keeping (`--save`, or `y` when it asks) goes into `_wiki/answers/` with its citations as Obsidian links, and from then on it is in the catalog: what was worked out once is not worked out again. Answers are not topic pages — `cw wiki` and its staleness never see them.
 
 The listing marks the sessions a page was built from: `⌗` after the title, next to the `✎` a note would put there; `cw ui`'s preview names the pages. Where `✎` says *this session was written up*, `⌗` says *this session is part of a page* — the difference between what one conversation did and what is known about the topic now.
 

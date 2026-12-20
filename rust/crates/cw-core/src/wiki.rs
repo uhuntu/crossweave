@@ -1,3 +1,10 @@
+pub(crate) mod graph;
+pub(crate) mod knowledge;
+mod history;
+mod project_merge;
+mod review;
+pub use review::cmd_memory;
+
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -1530,6 +1537,9 @@ fn renumber_project_links(text: &str, numbers: &HashMap<String, usize>) -> Strin
                         if !label.is_empty() && label.bytes().all(|b| b.is_ascii_digit()) {
                             if let Some(n) = numbers.get(stem) {
                                 out.push_str(&format!("[N{n}]"));
+                            } else {
+                                // Preserve unresolved evidence for review on automatic rebuilds.
+                                out.push_str(&text[i..i + 2 + rel_close + 2]);
                             }
                             i = i + 2 + rel_close + 2;
                             continue;
@@ -1552,6 +1562,14 @@ pub fn page_for_update(path: &Path, numbers: &HashMap<String, usize>) -> String 
     let Ok(text) = fs::read_to_string(path) else {
         return String::new();
     };
+    project_body(&text, numbers)
+}
+
+fn project_body(text: &str, numbers: &HashMap<String, usize>) -> String {
+    renumber_project_links(&generated_body(text), numbers)
+}
+
+fn generated_body(text: &str) -> String {
     let after_front = text.split_once("\n---\n").map(|(_, r)| r).unwrap_or("");
     let before_own = after_front
         .split_once(OWN_MARKER)
@@ -1571,7 +1589,7 @@ pub fn page_for_update(path: &Path, numbers: &HashMap<String, usize>) -> String 
                 .unwrap_or_default();
         }
     }
-    renumber_project_links(&main, numbers)
+    main
 }
 
 pub fn render_project(
@@ -1687,6 +1705,19 @@ pub fn build_project(
         format!("[N{n}] {when} · {kind} — {title}\n{text}")
     };
 
+    let original = match fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("cw wiki: cannot read {}: {e}", path.display());
+            return None;
+        }
+    };
+    let mut changed_numbers = HashSet::new();
+    let previous = original
+        .as_ref()
+        .filter(|_| !full)
+        .map(|text| project_body(text, &numbers));
     let got = if full { None } else { project_page_meta(&path) };
     let update = got
         .as_ref()
@@ -1706,6 +1737,7 @@ pub fn build_project(
                     .filter(|s| !s.is_empty())
                     .unwrap_or(stem.as_str())
                     .to_string();
+                changed_numbers.insert(n);
                 changed_titles.push(title);
                 changed.push(format_block(n, stem, meta, body));
             }
@@ -1731,7 +1763,7 @@ pub fn build_project(
             .collect();
         let p = project_update_prompt(
             project,
-            &page_for_update(&path, &numbers),
+            previous.as_deref().unwrap_or_default(),
             &changed,
             &catalog,
         );
@@ -1756,6 +1788,20 @@ pub fn build_project(
         (p, l, Vec::new())
     };
 
+    if !update {
+        changed_numbers.extend(numbers.values().copied());
+    }
+    let mut prompt = prompt;
+    prompt.push_str(
+        "\nUse one cited bullet per line. Flag unresolved contradictions with [CONFLICT].\n",
+    );
+    if update {
+        prompt.push_str(concat!(
+            "Preserve unchanged facts verbatim with their citations. ",
+            "For each status change or closed item, cite both the original and ",
+            "updated evidence in a separate status bullet.\n",
+        ));
+    }
     let prompt = with_schema(&prompt, Some(vault));
     let mut body = String::new();
     let mut used = judge.to_string();
@@ -1782,6 +1828,23 @@ pub fn build_project(
         return None;
     }
 
+    if let Err(reason) =
+        project_merge::validate(previous.as_deref(), &body, sources.len(), &changed_numbers)
+    {
+        let review = path.with_extension("review.json");
+        let proposal = serde_json::json!({
+            "reason": reason,
+            "previous": previous,
+            "candidate": body,
+            "notes": numbers,
+        });
+        eprintln!("cw wiki: {reason}. Project page unchanged.");
+        match write_atomic(&review, &proposal.to_string()) {
+            Ok(()) => eprintln!("cw wiki: review {}", review.display()),
+            Err(e) => eprintln!("cw wiki: cannot save review: {e}"),
+        }
+        return None;
+    }
     let used_ns = extract_bracket_citations(&body, 'N');
     let cited: Vec<(usize, String, HashMap<String, Value>)> = sources
         .iter()
@@ -1809,10 +1872,13 @@ pub fn build_project(
         }
     });
     let read_stems: Vec<String> = sources.iter().map(|(stem, _, _)| stem.clone()).collect();
-    let own = own_part(&path);
-    let text = render_project(project, &body, &cited, own.as_deref(), &used, &read_stems);
-    if let Err(e) = write_atomic(&path, &text) {
-        eprintln!("cw wiki: failed to write {}: {e}", path.display());
+    let own = original
+        .as_deref()
+        .and_then(|text| text.split_once(OWN_MARKER))
+        .map(|(_, tail)| tail.trim_start_matches('\n'));
+    let text = render_project(project, &body, &cited, own, &used, &read_stems);
+    if let Err(e) = history::publish(vault, project, &path, original.as_deref(), &text) {
+        eprintln!("cw wiki: failed to publish {}: {e}", path.display());
         return None;
     }
     let _ = write_note_index(&folder);

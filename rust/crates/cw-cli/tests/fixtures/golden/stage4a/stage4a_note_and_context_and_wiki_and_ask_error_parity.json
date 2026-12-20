@@ -117,7 +117,7 @@
     {
       "code": 2,
       "label": "[\"ask\"] cwd=None []",
-      "stderr": "Usage: cw ask \"<question>\" [--save | --no-save] [--judge T] [--vault DIR]\n  Answers from your vault -- project pages, topic pages, notes and\n  earlier answers -- citing the pages it used. --save files the\n  answer into _wiki/answers/ (asked after the answer otherwise),\n  where later questions find it.\n",
+      "stderr": "Usage: cw ask \"<question>\" [--save | --no-save] [--no-graph] [--no-embedding] [--judge T] [--vault DIR]\n  Answers from your vault -- project pages, topic pages, notes and\n  earlier answers -- citing the pages it used. --save files the\n  answer into _wiki/answers/ (asked after the answer otherwise),\n  where later questions find it.\n",
       "stdout": ""
     },
     {
