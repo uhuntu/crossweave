@@ -77,7 +77,7 @@ pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|a
        cw memory embed [--full] # index generated pages with an optional embedding service
        cw memory search QUERY [--depth 0..2] [--no-embedding] # hybrid retrieval
        cw memory graph NAME [--depth 1..2] [--limit N] # trace shared sources
-       cw memory review [PROJECT] # inspect rejected project updates
+       cw memory review [PROJECT] [--approve] # inspect or approve rejected project updates
        cw memory diff [PROJECT] [--since 7d] # compare saved project knowledge
        cw memory history [PROJECT] [--since 7d] # list project versions
        cw memory rollback PROJECT VERSION [--dry-run | -y] # restore generated knowledge

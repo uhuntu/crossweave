@@ -92,7 +92,8 @@ pub(super) fn validate(
     let Some(previous) = previous else {
         return Ok(());
     };
-    let old = facts(previous, count)?;
+    let old = facts(previous, count)
+        .map_err(|e| format!("the previous page no longer resolves: {e}"))?;
     let mut replacements = new
         .iter()
         .filter(|n| {

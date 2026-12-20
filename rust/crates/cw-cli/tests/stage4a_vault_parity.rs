@@ -817,6 +817,129 @@ esac
 }
 
 #[test]
+fn approved_review_applies_the_proposal_without_a_full_rebuild() {
+    let env = TestEnv::new("project_approve");
+    let folder = env.vault.join("board");
+    fs::create_dir_all(&folder).unwrap();
+    let add = |id, date| {
+        fs::write(
+            folder.join(format!("{id}.md")),
+            format!("---\ntitle: \"{id}\"\ntool: \"claude\"\nsession: \"{id}\"\nnoted: {date}T11:00\n---\n# {id}\n\n## Done\n- {id}\n"),
+        )
+        .unwrap();
+    };
+    let generate = |bullet| {
+        install_mock_judge(
+            &env.mock_bin,
+            "step",
+            &format!("cat >/dev/null\nprintf '## Key decisions\\n- {bullet}\\n'"),
+        );
+        run_rust(
+            &env,
+            None,
+            &["wiki", "--project", "board", "--judge", "step"],
+            &[],
+        )
+    };
+    add("first", "2026-01-01");
+    assert!(generate("Use Rust [N1]").status.success());
+    let path = folder.join("_project.md");
+    let original = fs::read_to_string(&path).unwrap() + "manual note\n";
+    fs::write(&path, &original).unwrap();
+    add("second", "2026-02-01");
+    let refused = generate("Use Go [N1]");
+    assert!(!refused.status.success());
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert!(folder.join("_project.review.json").exists());
+
+    // A proposal needs a project to approve.
+    let no_project = run_rust(&env, None, &["memory", "review", "--approve"], &[]);
+    assert_eq!(no_project.status.code(), Some(2));
+
+    // Approving applies the recorded proposal and keeps the manual section.
+    let approved = run_rust(
+        &env,
+        None,
+        &["memory", "review", "board", "--approve", "-y"],
+        &[],
+    );
+    assert!(approved.status.success(), "{approved:?}");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Use Go [[second|N1]]"), "{text}");
+    assert!(text.contains("manual note"), "{text}");
+    assert!(!folder.join("_project.review.json").exists());
+    let history = run_rust(&env, None, &["memory", "history", "board"], &[]);
+    assert!(history.status.success());
+    assert!(
+        String::from_utf8_lossy(&history.stdout).contains("board #2"),
+        "{}",
+        String::from_utf8_lossy(&history.stdout)
+    );
+
+    // With no proposal left, approving says so and changes nothing.
+    let again = run_rust(
+        &env,
+        None,
+        &["memory", "review", "board", "--approve", "-y"],
+        &[],
+    );
+    assert!(!again.status.success());
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+}
+
+#[test]
+fn approving_drops_the_facts_whose_note_is_gone() {
+    let env = TestEnv::new("project_approve_delete");
+    let folder = env.vault.join("board");
+    fs::create_dir_all(&folder).unwrap();
+    let add = |id, date| {
+        fs::write(
+            folder.join(format!("{id}.md")),
+            format!("---\ntitle: \"{id}\"\ntool: \"claude\"\nsession: \"{id}\"\nnoted: {date}T11:00\n---\n# {id}\n\n## Done\n- {id}\n"),
+        )
+        .unwrap();
+    };
+    let generate = |body| {
+        install_mock_judge(
+            &env.mock_bin,
+            "step",
+            &format!("cat >/dev/null\nprintf '%s\\n' '{}'", body),
+        );
+        run_rust(
+            &env,
+            None,
+            &["wiki", "--project", "board", "--judge", "step"],
+            &[],
+        )
+    };
+    add("first", "2026-01-01");
+    assert!(generate("## Key decisions\n- Use Rust [N1]").status.success());
+    let path = folder.join("_project.md");
+    let original = fs::read_to_string(&path).unwrap() + "manual note\n";
+    fs::write(&path, &original).unwrap();
+    add("second", "2026-02-01");
+    // The note behind the old fact is deleted; the page cannot keep that fact.
+    fs::remove_file(folder.join("first.md")).unwrap();
+    let refused = generate("## Key decisions\n- Use Go [[first|N2]]\n- Still here [N1]");
+    assert!(!refused.status.success());
+    assert!(folder.join("_project.review.json").exists());
+
+    // Approving keeps what still has its notes and drops what lost them.
+    let approved = run_rust(
+        &env,
+        None,
+        &["memory", "review", "board", "--approve", "-y"],
+        &[],
+    );
+    assert!(approved.status.success(), "{approved:?}");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Still here"), "{text}");
+    assert!(!text.contains("Use Go"), "{text}");
+    assert!(text.contains("manual note"), "{text}");
+    assert!(!folder.join("_project.review.json").exists());
+}
+
+#[test]
 fn project_review_preserves_page_and_renumbers_evidence() {
     let env = TestEnv::new("project_review");
     let folder = env.vault.join("board");

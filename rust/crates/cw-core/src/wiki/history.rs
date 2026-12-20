@@ -115,12 +115,15 @@ pub(super) fn diff(vault: &Path, project: &str, since: Option<f64>) -> Result<bo
     Ok(true)
 }
 
-fn print_changes(before: &BTreeSet<(&str, &str)>, after: &BTreeSet<(&str, &str)>) {
+pub(super) fn print_changes<S: AsRef<str> + Ord>(
+    before: &BTreeSet<(S, S)>,
+    after: &BTreeSet<(S, S)>,
+) {
     for (heading, item) in before.difference(after) {
-        println!("- [{heading}] {item}");
+        println!("- [{}] {}", heading.as_ref(), item.as_ref());
     }
     for (heading, item) in after.difference(before) {
-        println!("+ [{heading}] {item}");
+        println!("+ [{}] {}", heading.as_ref(), item.as_ref());
     }
 }
 
