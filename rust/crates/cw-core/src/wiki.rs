@@ -1483,6 +1483,39 @@ fn project_prompt(project: &str, blocks: &[String]) -> String {
     )
 }
 
+/// The judge sometimes cites a note in the page's own link form, `[[stem|N2]]`.
+/// A known stem is a valid citation, so rewrite it to the short form the
+/// validator reads; an unknown stem is left alone and rejected.
+fn normalize_page_citations(body: &str, numbers: &HashMap<String, usize>) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(start) = rest.find("[[") {
+        let (head, tail) = rest.split_at(start);
+        out.push_str(head);
+        let Some(end) = tail.find("]]") else {
+            out.push_str(tail);
+            return out;
+        };
+        let inner = &tail[2..end];
+        let Some((stem, num)) = inner.rsplit_once("|N") else {
+            out.push_str(tail);
+            return out;
+        };
+        if num.parse::<usize>().is_err() {
+            out.push_str(tail);
+            return out;
+        }
+        let Some(&real) = numbers.get(stem) else {
+            out.push_str(tail);
+            return out;
+        };
+        out.push_str(&format!("[N{real}]"));
+        rest = &tail[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn project_update_prompt(
     project: &str,
     page: &str,
@@ -1828,6 +1861,7 @@ pub fn build_project(
         return None;
     }
 
+    let mut body = normalize_page_citations(&body, &numbers);
     if let Err(reason) =
         project_merge::validate(previous.as_deref(), &body, sources.len(), &changed_numbers)
     {
@@ -2056,5 +2090,51 @@ mod tests {
         assert!(body.contains("枚举已修好 [N1]"));
         assert!(body.contains("- 记得换天线"));
         assert!(!body.contains("来源 / Notes"));
+    }
+
+    #[test]
+    fn project_facts_allow_bracket_placeholders_in_prose() {
+        // A page may quote a command that takes a bracketed placeholder, such as
+        // `cw memory review [NAME]`. That prose is not a broken citation.
+        let prose = "## Current state\n- Review proposals with `cw memory review [NAME]`. [N1]\n";
+        assert!(
+            project_merge::validate(None, prose, 1, &HashSet::new()).is_ok(),
+            "prose with a placeholder must not be rejected"
+        );
+        // A citation that did not parse is still rejected.
+        let malformed = "## Current state\n- Broken [N1x] beside a good one [N1].\n";
+        assert!(
+            project_merge::validate(None, malformed, 1, &HashSet::new()).is_err(),
+            "a malformed citation must still be rejected"
+        );
+    }
+
+    #[test]
+    fn project_facts_accept_a_cited_paragraph() {
+        // The summary may be prose rather than bullets, as the prompt asks for.
+        let prose = "## Summary\ncrossweave is a Rust CLI for sessions. [N1]\n";
+        assert!(
+            project_merge::validate(None, prose, 1, &HashSet::new()).is_ok(),
+            "a cited paragraph must be read as a fact"
+        );
+        // A page still needs evidence.
+        let uncited = "## Summary\ncrossweave is a Rust CLI for sessions.\n";
+        assert!(
+            project_merge::validate(None, uncited, 1, &HashSet::new()).is_err(),
+            "a page without a cited fact must be rejected"
+        );
+    }
+
+    #[test]
+    fn page_citations_in_link_form_are_normalized() {
+        let mut numbers = HashMap::new();
+        numbers.insert("note one".to_string(), 2usize);
+        let body = "## Current state\n- From note one [[note one|N2]], but not from [[ghost|N3]].\n";
+        let got = normalize_page_citations(body, &numbers);
+        assert!(got.contains("[N2]"), "a known stem becomes a short citation: {got}");
+        assert!(
+            got.contains("[[ghost|N3]]"),
+            "an unknown stem stays for the validator to reject: {got}"
+        );
     }
 }

@@ -127,47 +127,121 @@ Input: {}"#,
         "entity and concept labels",
     )
     .map_err(|e| format!("judge failed ({})", e.code))?;
-    #[derive(Deserialize)]
-    struct Row {
-        id: usize,
-        #[serde(flatten)]
-        labels: Labels,
-    }
     let raw = out.stdout.trim();
     let json = raw
         .strip_prefix("```json")
         .or_else(|| raw.strip_prefix("```"))
         .and_then(|s| s.strip_suffix("```"))
         .unwrap_or(raw);
-    let rows: Vec<Row> = serde_json::from_str(json)?;
+    let rows = parse_label_rows(json)?;
     let mut result = Cache::new();
     for row in rows {
-        if !(1..=batch.len()).contains(&row.id) {
-            return Err("unknown fact id".into());
+        let Some(id) = row_id(&row) else {
+            eprintln!("cw memory: skipped a label row without an id");
+            continue;
+        };
+        if !(1..=batch.len()).contains(&id) {
+            eprintln!("cw memory: skipped a label row for unknown fact {id}");
+            continue;
         }
-        for names in [&row.labels.entities, &row.labels.concepts] {
-            if names.len() > 8
-                || names.iter().any(|s| {
-                    s.trim().is_empty()
-                        || s.chars().count() > 80
-                        || s.chars().any(char::is_control)
-                        || s.contains(['<', '>', '[', ']'])
-                })
-            {
-                return Err("invalid entity or concept label".into());
-            }
+        let key = batch[id - 1].key.clone();
+        if result.contains_key(&key) {
+            eprintln!("cw memory: skipped a repeated label row for fact {id}");
+            continue;
         }
-        if result
-            .insert(batch[row.id - 1].key.clone(), row.labels)
-            .is_some()
-        {
-            return Err("duplicate fact id".into());
-        }
+        let labels = Labels {
+            entities: clean_labels(&row_names(&row, "entities")),
+            concepts: clean_labels(&row_names(&row, "concepts")),
+        };
+        result.insert(key, labels);
+    }
+    if result.is_empty() {
+        return Err("no fact labels".into());
     }
     if result.len() != batch.len() {
-        return Err("incomplete fact labels".into());
+        eprintln!(
+            "cw memory: labelled {} of {} facts",
+            result.len(),
+            batch.len()
+        );
     }
     Ok(result)
+}
+
+/// The judge's answer is shaped like the data, not like code: accept a plain
+/// array, one object per line, or an array wrapped in prose or a code fence.
+fn parse_label_rows(json: &str) -> Result<Vec<Value>> {
+    if let Ok(rows) = serde_json::from_str::<Vec<Value>>(json) {
+        return Ok(rows);
+    }
+    let stream = serde_json::Deserializer::from_str(json)
+        .into_iter::<Value>()
+        .collect::<std::result::Result<Vec<Value>, _>>();
+    if let Ok(mut values) = stream {
+        if values.len() == 1 && values[0].is_array() {
+            return Ok(values.remove(0).as_array().unwrap().clone());
+        }
+        if !values.is_empty() {
+            return Ok(values);
+        }
+    }
+    if let Some(start) = json.find('[') {
+        if let Some(end) = json[start..].rfind(']') {
+            if let Ok(rows) = serde_json::from_str::<Vec<Value>>(&json[start..=start + end]) {
+                return Ok(rows);
+            }
+        }
+    }
+    Err("the judge did not return a JSON array of labels".into())
+}
+
+fn row_id(row: &Value) -> Option<usize> {
+    match row.get("id")? {
+        Value::Number(n) => n.as_u64().map(|n| n as usize),
+        Value::String(s) => s.trim().parse::<usize>().ok(),
+        _ => None,
+    }
+}
+
+fn row_names(row: &Value, key: &str) -> Vec<String> {
+    row.get(key)
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Labels come from a model, so keep the usable ones: drop the characters that
+/// would break a wiki link, drop empty names, and keep the first eight.
+fn clean_labels(names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(names.len().min(8));
+    for name in names {
+        let cleaned: String = name
+            .chars()
+            .map(|c| {
+                if c.is_control() || matches!(c, '<' | '>' | '[' | ']') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+        let cleaned: String = cleaned.chars().take(80).collect();
+        let cleaned = cleaned.trim().to_string();
+        if cleaned.is_empty() || out.contains(&cleaned) {
+            continue;
+        }
+        out.push(cleaned);
+        if out.len() == 8 {
+            break;
+        }
+    }
+    out
 }
 
 #[derive(Default)]
@@ -471,5 +545,44 @@ pub(super) fn cmd(paths: &StorePaths, args: &[String]) -> i32 {
             eprintln!("cw memory {mode}: {e}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn label_rows_accept_the_shapes_a_model_returns() {
+        let array = parse_label_rows(r#"[{"id":1,"entities":["Rust"],"concepts":[]}]"#).unwrap();
+        assert_eq!(array.len(), 1);
+        let lines = parse_label_rows(
+            "{\"id\":1,\"entities\":[\"Rust\"],\"concepts\":[]}\n{\"id\":2,\"entities\":[],\"concepts\":[\"NFC\"]}",
+        )
+        .unwrap();
+        assert_eq!(lines.len(), 2);
+        let wrapped = parse_label_rows("Here you go:\n[{\"id\":1,\"entities\":[\"Rust\"]}]").unwrap();
+        assert_eq!(wrapped.len(), 1);
+    }
+
+    #[test]
+    fn labels_are_cleaned_instead_of_rejecting_the_batch() {
+        let names = vec![
+            "cw memory review [NAME]".to_string(),
+            String::new(),
+            "Rust".to_string(),
+            "Rust".to_string(),
+        ];
+        assert_eq!(
+            clean_labels(&names),
+            vec!["cw memory review NAME".to_string(), "Rust".to_string()]
+        );
+    }
+
+    #[test]
+    fn label_rows_carry_ids_and_names() {
+        let row = serde_json::json!({"id": "2", "entities": ["Rust", 7], "concepts": [], "note": "x"});
+        assert_eq!(row_id(&row), Some(2));
+        assert_eq!(row_names(&row, "entities"), vec!["Rust".to_string()]);
     }
 }

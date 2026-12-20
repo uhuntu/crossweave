@@ -6,6 +6,30 @@ struct Fact<'a> {
     sources: HashSet<usize>,
 }
 
+/// A leftover bracket token means a citation that did not parse, such as
+/// `[Nx]` or `[N3x]`. An uppercase placeholder such as `[NAME]` -- the way cw
+/// documents its own arguments -- is prose, not a citation, and stays allowed.
+fn has_dangling_citation(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b'[' && bytes[i + 1] == b'N' {
+            let rest = &text[i + 2..];
+            let end = rest.find(']').unwrap_or(rest.len());
+            let token = &rest[..end];
+            let placeholder = !token.is_empty()
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b == b'_' || b == b'-');
+            if !placeholder {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn facts(body: &str, count: usize) -> Result<Vec<Fact<'_>>, String> {
     let mut section = "";
     let mut result = Vec::new();
@@ -17,11 +41,19 @@ fn facts(body: &str, count: usize) -> Result<Vec<Fact<'_>>, String> {
             section = title.trim();
             continue;
         }
-        let Some(item) = ["- ", "* ", "+ "]
+        let item = match ["- ", "* ", "+ "]
             .into_iter()
             .find_map(|prefix| line.strip_prefix(prefix))
-        else {
-            return Err(format!("expected a heading or cited bullet: {line}"));
+        {
+            Some(item) => item,
+            // A summary may run as a paragraph instead of bullets. Keep it when
+            // it carries evidence; a line with no citation is prose, not a fact.
+            None => {
+                if extract_bracket_citations(line, 'N').is_empty() {
+                    continue;
+                }
+                line
+            }
         };
         let sources = extract_bracket_citations(item, 'N');
         let text = replace_bracket_citations(item, 'N', |_, _| String::new());
@@ -30,7 +62,7 @@ fn facts(body: &str, count: usize) -> Result<Vec<Fact<'_>>, String> {
             || text.is_empty()
             || sources.is_empty()
             || sources.iter().any(|n| !(1..=count).contains(n))
-            || text.contains("[N")
+            || has_dangling_citation(&text)
             || item.contains("|N")
         {
             return Err(format!("invalid fact or note citation: {line}"));

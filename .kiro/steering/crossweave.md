@@ -1,7 +1,7 @@
 # crossweave 项目说明
 
 ## 项目概况
-- Rust 实现（当前版本 0.6.0），一个原生 `cw` 可执行文件。Cargo 工作区在 `rust/`：`rust/crates/cw-core`（库，按工具分的会话读取器在 `src/stores/`）和 `rust/crates/cw-cli`（`cw` 二进制，`src/main.rs` 分发子命令）。
+- Rust 实现（当前版本 0.6.1），一个原生 `cw` 可执行文件。Cargo 工作区在 `rust/`：`rust/crates/cw-core`（库，按工具分的会话读取器在 `src/stores/`）和 `rust/crates/cw-cli`（`cw` 二进制，`src/main.rs` 分发子命令）。
 - 统一封装多个 AI 编程 CLI（Claude Code、Codex、Kimi、step、pi、opencode 等），并跨工具发现、恢复、交接会话。
 - 直接读取各工具的本地会话存储，没有守护进程，运行时不依赖 Python。
 - 0.5.0 起删除了 Python 实现（原 `src/crossweave/`）和 pip 渠道；PyPI 上的 crossweave 0.3.0 不再更新。
