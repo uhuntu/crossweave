@@ -13,6 +13,48 @@ pub const RELEASES_LATEST_URL: &str = "https://github.com/openai/codex/releases/
 
 const MIB: usize = 1024 * 1024;
 
+const CURL_ATTEMPTS: usize = 3;
+const CURL_RETRY_DELAY_SECS: u64 = 2;
+
+/// Run curl, retrying curl-level failures (connection resets -- curl 56,
+/// "unexpected eof while reading" -- and timeouts). Returns the last
+/// attempt's output; callers inspect its status as usual.
+///
+/// Deliberately not curl's own --retry: curl writes a failed attempt's
+/// response body to stdout before retrying, which would corrupt
+/// fetch_latest_version's body+http_code parsing, and --retry would also
+/// stall the 403/429 fast path to the redirect fallback. HTTP error
+/// responses exit 0, so they are never retried here.
+fn curl_output_with_retries(build: impl Fn() -> Command) -> std::io::Result<std::process::Output> {
+    retry_command(
+        build,
+        CURL_ATTEMPTS,
+        std::time::Duration::from_secs(CURL_RETRY_DELAY_SECS),
+    )
+}
+
+fn retry_command(
+    build: impl Fn() -> Command,
+    attempts: usize,
+    delay: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    let mut out = build().output()?;
+    for attempt in 1..attempts {
+        if out.status.success() {
+            break;
+        }
+        eprintln!(
+            "  curl failed ({}); retry {attempt}/{attempts} ...",
+            out.status
+        );
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
+        }
+        out = build().output()?;
+    }
+    Ok(out)
+}
+
 pub fn find_standalone_install() -> Option<(PathBuf, String, String)> {
     find_standalone_install_from_which(crate::zcode::which_on_path("codex").as_deref())
 }
@@ -110,28 +152,29 @@ fn pct_decode(s: &str) -> String {
 
 pub fn fetch_latest_version(proxy: Option<&str>) -> Result<(String, String), String> {
     let ua = format!("crossweave/{VERSION}");
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-sS",
-        "--max-time",
-        "30",
-        "-H",
-        &format!("User-Agent: {ua}"),
-        "-H",
-        "Accept: application/vnd.github+json",
-        "-w",
-        "\n%{http_code}",
-    ]);
-    if let Some(p) = proxy.filter(|s| !s.is_empty()) {
-        cmd.args(["-x", p]);
-    }
-    if let Some(tok) = github_token() {
-        cmd.args(["-H", &format!("Authorization: Bearer {tok}")]);
-    }
-    cmd.arg(RELEASES_API);
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to run curl: {e}"))?;
+    let out = curl_output_with_retries(|| {
+        let mut cmd = Command::new("curl");
+        cmd.args([
+            "-sS",
+            "--max-time",
+            "30",
+            "-H",
+            &format!("User-Agent: {ua}"),
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-w",
+            "\n%{http_code}",
+        ]);
+        if let Some(p) = proxy.filter(|s| !s.is_empty()) {
+            cmd.args(["-x", p]);
+        }
+        if let Some(tok) = github_token() {
+            cmd.args(["-H", &format!("Authorization: Bearer {tok}")]);
+        }
+        cmd.arg(RELEASES_API);
+        cmd
+    })
+    .map_err(|e| format!("failed to run curl: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "curl failed: {}",
@@ -163,25 +206,26 @@ pub fn fetch_latest_version(proxy: Option<&str>) -> Result<(String, String), Str
 }
 
 fn fetch_latest_tag_from_redirect(proxy: Option<&str>, ua: &str) -> Result<String, String> {
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-sSLI",
-        "--max-time",
-        "30",
-        "-H",
-        &format!("User-Agent: {ua}"),
-        "-o",
-        "/dev/null",
-        "-w",
-        "%{url_effective}",
-    ]);
-    if let Some(p) = proxy.filter(|s| !s.is_empty()) {
-        cmd.args(["-x", p]);
-    }
-    cmd.arg(RELEASES_LATEST_URL);
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to run curl redirect check: {e}"))?;
+    let out = curl_output_with_retries(|| {
+        let mut cmd = Command::new("curl");
+        cmd.args([
+            "-sSLI",
+            "--max-time",
+            "30",
+            "-H",
+            &format!("User-Agent: {ua}"),
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{url_effective}",
+        ]);
+        if let Some(p) = proxy.filter(|s| !s.is_empty()) {
+            cmd.args(["-x", p]);
+        }
+        cmd.arg(RELEASES_LATEST_URL);
+        cmd
+    })
+    .map_err(|e| format!("failed to run curl redirect check: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "redirect check failed: {}",
@@ -210,27 +254,25 @@ pub fn download_package(
         "https://github.com/openai/codex/releases/download/{tag}/codex-package-{target}.tar.gz"
     );
     let ua = format!("crossweave/{VERSION}");
-    let mut cmd = Command::new("curl");
-    cmd.args(["-fsSL", "--connect-timeout", "60", "-A", &ua, "-o"])
-        .arg(dest);
-    if let Some(p) = proxy.filter(|s| !s.is_empty()) {
-        cmd.args(["-x", p]);
-    }
-    cmd.arg(&url);
-    let mut child = cmd
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to run curl: {e}"))?;
-    let status = child
-        .wait()
-        .map_err(|e| format!("curl download failed: {e}"))?;
-    if !status.success() {
-        let mut msg = String::new();
-        if let Some(mut err) = child.stderr {
-            let _ = err.read_to_string(&mut msg);
+    // Each attempt is a fresh curl with -o, so a retried download restarts
+    // into a truncated dest file rather than appending to a partial one.
+    let out = curl_output_with_retries(|| {
+        let mut cmd = Command::new("curl");
+        cmd.args(["-fsSL", "--connect-timeout", "60", "-A", &ua, "-o"])
+            .arg(dest);
+        if let Some(p) = proxy.filter(|s| !s.is_empty()) {
+            cmd.args(["-x", p]);
         }
-        return Err(format!("download failed ({}): {}", status, msg.trim()));
+        cmd.arg(&url);
+        cmd
+    })
+    .map_err(|e| format!("failed to run curl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "download failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
     if let Ok(meta) = fs::metadata(dest) {
         let mib = (meta.len() as usize) / MIB;
@@ -600,5 +642,49 @@ mod tests {
         assert_eq!(ver, "0.163.0");
         assert_eq!(tgt, "x86_64-unknown-linux-gnu");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn retry_command_retries_until_success() {
+        let calls = std::cell::Cell::new(0);
+        let out = retry_command(
+            || {
+                let n = calls.get();
+                calls.set(n + 1);
+                let mut cmd = Command::new("sh");
+                cmd.arg("-c").arg(if n == 0 {
+                    "echo first attempt fails >&2; exit 56"
+                } else {
+                    "echo recovered"
+                });
+                cmd
+            },
+            3,
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        assert!(out.status.success());
+        assert_eq!(calls.get(), 2);
+        assert!(String::from_utf8_lossy(&out.stdout).contains("recovered"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn retry_command_gives_up_after_last_attempt() {
+        let calls = std::cell::Cell::new(0);
+        let out = retry_command(
+            || {
+                calls.set(calls.get() + 1);
+                let mut cmd = Command::new("sh");
+                cmd.arg("-c").arg("exit 56");
+                cmd
+            },
+            3,
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        assert!(!out.status.success());
+        assert_eq!(calls.get(), 3);
     }
 }
