@@ -254,6 +254,30 @@ fn handoff_seed_texts(tool: &str, d: &Value) -> Vec<String> {
             }
             all_text_blocks(message.get("content"), &["text"])
         }
+        "kiro" => {
+            let Some(payload) = dict_field(d, "payload") else {
+                return Vec::new();
+            };
+            if !matches!(
+                payload.get("type").and_then(|v| v.as_str()),
+                Some("user" | "assistant")
+            ) {
+                return Vec::new();
+            }
+            all_text_blocks(payload.get("content"), &["text"])
+        }
+        "mcode" => {
+            let Some(message) = dict_field(d, "message") else {
+                return Vec::new();
+            };
+            if !matches!(
+                message.get("role").and_then(|v| v.as_str()),
+                Some("user" | "assistant")
+            ) {
+                return Vec::new();
+            }
+            all_text_blocks(message.get("content"), &["text"])
+        }
         "opencode" | "zcode" => Vec::new(),
         _ => {
             if kind == Some("turn.prompt") {
@@ -322,6 +346,9 @@ pub fn handoff_source_from_path(path: &Path, tool: &str) -> Option<(String, Stri
 }
 
 fn transcript_path(paths: &StorePaths, r: &LightRecord) -> Option<PathBuf> {
+    if matches!(r.tool.as_str(), "kiro" | "mcode") {
+        return r.path.as_ref().map(|d| d.join("messages.jsonl"));
+    }
     if let Some(ref p) = r.path {
         return Some(p.clone());
     }
@@ -340,6 +367,10 @@ pub fn handoff_source_of(paths: &StorePaths, r: &LightRecord) -> Option<(String,
     }
     if r.tool == "agy" {
         let first = agy::first_user_text(paths, &r.id);
+        return parse_handoff_seed(first.trim_start());
+    }
+    if r.tool == "zcode" {
+        let first = zcode::first_user_text(paths, &r.id);
         return parse_handoff_seed(first.trim_start());
     }
     let path = transcript_path(paths, r)?;
@@ -527,14 +558,18 @@ pub fn resolve_title_and_cwd(
     };
     let cwd_show = cwd_opt.unwrap_or_else(|| "?".to_string());
 
-    let codex_topic_title = r.tool == "codex"
-        && r.title.as_deref().is_some_and(|s| !s.is_empty())
+    let has_stored_topic_title = match r.tool.as_str() {
+        "codex" | "mcode" => r.title.as_deref().is_some_and(|s| !s.is_empty()),
+        "kiro" => r.path.as_deref().and_then(kiro::stored_title).is_some(),
+        _ => false,
+    };
+    let own_topic_title = has_stored_topic_title
         && title != "(no title)"
         && !is_trivial_title(&title)
         && !title.starts_with(HANDOFF_PROMPT_PREFIX)
         && !is_seed_restatement(&title);
 
-    if depth < HANDOFF_MAX_DEPTH && !codex_topic_title && !has_user_title(paths, r) {
+    if depth < HANDOFF_MAX_DEPTH && !own_topic_title && !has_user_title(paths, r) {
         if let Some((src_tool, src_id)) = handoff_source_of(paths, r) {
             if let Some(src_rec) = find_record(paths, &src_tool, &src_id) {
                 let (src_title, _) = resolve_title_and_cwd(paths, &src_rec, depth + 1);
@@ -1093,5 +1128,98 @@ mod tests {
             Some(("codex".into(), "019eb5f4-abc".into()))
         );
         assert_eq!(parse_handoff_seed("hello world"), None);
+    }
+
+    #[test]
+    fn kiro_mcode_zcode_handoff_grouping() {
+        let base = std::env::temp_dir().join(format!(
+            "cw-handoff-group-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let paths = StorePaths::for_home(&base);
+
+        // 1. kiro session handed off from codex
+        let kiro_dir = base.join("kiro_sess");
+        std::fs::create_dir_all(&kiro_dir).unwrap();
+        std::fs::write(
+            kiro_dir.join("messages.jsonl"),
+            concat!(
+                "{\"payload\":{\"type\":\"user\",\"content\":\"Continue the work from this codex session (codex-1). Read the export.\"}}\n",
+                "{\"payload\":{\"type\":\"assistant\",\"content\":\"On it.\"}}\n"
+            ),
+        )
+        .unwrap();
+        let mut kiro_rec = LightRecord::new("kiro", "sess_kiro_1", 200.0);
+        kiro_rec.path = Some(kiro_dir);
+
+        // 2. mcode session handed off from kiro
+        let mcode_dir = base.join("mcode_sess");
+        std::fs::create_dir_all(&mcode_dir).unwrap();
+        std::fs::write(
+            mcode_dir.join("messages.jsonl"),
+            concat!(
+                "{\"message_id\":\"m1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Continue the work from this kiro session (sess_kiro_1). Read the export.\"}]}}\n",
+                "{\"message_id\":\"m2\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Continuing.\"}]}}\n"
+            ),
+        )
+        .unwrap();
+        let mut mcode_rec = LightRecord::new("mcode", "mvs_1", 300.0);
+        mcode_rec.path = Some(mcode_dir);
+
+        // 3. zcode session handed off from mcode
+        std::fs::create_dir_all(paths.zcode_db.parent().unwrap()).unwrap();
+        let con = rusqlite::Connection::open(&paths.zcode_db).unwrap();
+        con.execute_batch(
+            "CREATE TABLE session (id TEXT, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER, parent_id TEXT);
+             CREATE TABLE message (id TEXT, session_id TEXT, sequence INTEGER, data TEXT);
+             CREATE TABLE part (id TEXT, session_id TEXT, message_id TEXT, sequence INTEGER, data TEXT);
+             INSERT INTO session VALUES ('z-1', '/tmp', '', 400000, 400000, NULL);
+             INSERT INTO message VALUES ('msg-1', 'z-1', 1, '{\"role\":\"user\"}');
+             INSERT INTO part VALUES ('p-1', 'z-1', 'msg-1', 1, '{\"type\":\"text\",\"text\":\"Continue the work from this mcode session (mvs_1). Read the export.\"}');",
+        )
+        .unwrap();
+        let zcode_rec = LightRecord::new("zcode", "z-1", 400.0);
+
+        // 4. unrelated kiro session (handoff text only in 2nd message should not link)
+        let kiro_other_dir = base.join("kiro_other");
+        std::fs::create_dir_all(&kiro_other_dir).unwrap();
+        std::fs::write(
+            kiro_other_dir.join("messages.jsonl"),
+            concat!(
+                "{\"payload\":{\"type\":\"user\",\"content\":\"normal opening prompt\"}}\n",
+                "{\"payload\":{\"type\":\"user\",\"content\":\"Continue the work from this codex session (codex-1).\"}}\n"
+            ),
+        )
+        .unwrap();
+        let mut kiro_other = LightRecord::new("kiro", "sess_kiro_other", 500.0);
+        kiro_other.path = Some(kiro_other_dir);
+
+        let codex_rec = LightRecord::new("codex", "codex-1", 100.0);
+
+        assert_eq!(
+            handoff_source_of(&paths, &kiro_rec),
+            Some(("codex".into(), "codex-1".into()))
+        );
+        assert_eq!(
+            handoff_source_of(&paths, &mcode_rec),
+            Some(("kiro".into(), "sess_kiro_1".into()))
+        );
+        assert_eq!(
+            handoff_source_of(&paths, &zcode_rec),
+            Some(("mcode".into(), "mvs_1".into()))
+        );
+        assert_eq!(handoff_source_of(&paths, &kiro_other), None);
+
+        let recs = [&zcode_rec, &mcode_rec, &kiro_rec, &codex_rec, &kiro_other];
+        let groups = link_groups(&paths, &recs);
+        let g_codex = groups[&("codex".into(), "codex-1".into())];
+        assert_eq!(groups[&("kiro".into(), "sess_kiro_1".into())], g_codex);
+        assert_eq!(groups[&("mcode".into(), "mvs_1".into())], g_codex);
+        assert_eq!(groups[&("zcode".into(), "z-1".into())], g_codex);
+        assert_ne!(groups[&("kiro".into(), "sess_kiro_other".into())], g_codex);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

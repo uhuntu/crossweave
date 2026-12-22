@@ -424,6 +424,26 @@ pub fn last_message(paths: &StorePaths, sid: &str) -> Option<String> {
     None
 }
 
+pub fn first_user_text(paths: &StorePaths, sid: &str) -> String {
+    for (db, _) in all_dbs(paths) {
+        let Some(con) = open_ro(&db) else {
+            continue;
+        };
+        for (role, mid) in iter_messages_in_con(&con, sid) {
+            if role.as_deref() != Some("user") {
+                continue;
+            }
+            for part in message_parts_in_con(&con, &mid) {
+                let text = part_text(&part);
+                if !text.trim().is_empty() {
+                    return text.to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
 pub fn record_by_id(paths: &StorePaths, sid: &str) -> Option<LightRecord> {
     light_records(paths, true).into_iter().find(|r| r.id == sid)
 }
