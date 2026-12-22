@@ -9,7 +9,7 @@
     {
       "code": 2,
       "label": "[\"rename\"] []",
-      "stderr": "Usage: cw rename <N> <title>   (or: cw <N> rename <title>)\n       cw <N> rename            (no title: the judge proposes one)\n       cw rename --auto [<N>... | --trivial] [-y] [--judge T]\n  <N> is a row from the last `cw`/`cw sessions` listing. Renames\n  write through to the store itself (zcode, codex, claude, step,\n  pi, kimi).\n  A bare `cw <N> rename` asks the judge for a title for that one\n  row and applies it. --auto proposes titles for several rows at\n  once and asks before writing; --trivial sweeps every session\n  whose title says nothing (and implies --auto).\n",
+      "stderr": "Usage: cw rename <N> <title>   (or: cw <N> rename <title>)\n       cw <N> rename            (no title: the judge proposes one)\n       cw rename --auto [<N>... | --trivial] [-y] [--judge T]\n  <N> is a row from the last `cw`/`cw sessions` listing. Renames\n  write through to the store itself (zcode, codex, claude, step,\n  pi, kimi, mcode).\n  A bare `cw <N> rename` asks the judge for a title for that one\n  row and applies it. --auto proposes titles for several rows at\n  once and asks before writing; --trivial sweeps every session\n  whose title says nothing (and implies --auto).\n",
       "stdout": ""
     },
     {

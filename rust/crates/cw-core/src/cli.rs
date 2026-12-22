@@ -139,7 +139,7 @@ Examples:
   cw pi -p "summarize this repo"
   cw mcode -p "summarize this repo"    # `mcode exec`
   cw mcode            # its TUI, rooted in this directory; its sessions show
-                      #   in `cw sessions` too (read-only: no rename/delete)
+                      #   in `cw sessions` too (cw renames and deletes them)
   cw opencode -p "summarize this repo"   # `opencode run`
   cw zcode            # open the ZCode app on this directory (its sessions
                       #   show in `cw sessions` too)
@@ -175,9 +175,9 @@ Examples:
                       #   install; `cw alias add` with no names restores every
                       #   name in the manifest (the fresh-machine move)
   cw rename 12 "USB 枚举握手排查"   # rename row 12 in the store itself --
-                            #   zcode/codex/claude/step/pi/kimi today; --auto
-                            #   proposes titles for the trivial ones via the judge
-                            #   (mcode rows are read-only -- rename them in the app)
+                            #   zcode/codex/claude/step/pi/kimi/mcode today;
+                            #   --auto proposes titles for the trivial ones
+                            #   via the judge
   cw 12 rename "USB 枚举握手排查"   # the same command, row first
   CW_VAULT=~/Notes cw note 3   # row 3 as a done/why/open note in the vault,
                             #   one folder per project; again rewrites it

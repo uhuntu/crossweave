@@ -11,7 +11,8 @@ use serde_json::{json, Map, Value};
 use crate::cache::read_list_cache;
 use crate::common::{find_uuid, StorePaths};
 use crate::model::LightRecord;
-use crate::stores::{agy, codex, find_record};
+use crate::rename;
+use crate::stores::{agy, codex, find_record, mcode};
 
 static DELETE_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -130,6 +131,9 @@ fn target_paths(paths: &StorePaths, record: &LightRecord) -> Vec<PathBuf> {
         }
         "kimi" => record.dir.clone().into_iter().collect(),
         "kiro" | "claude" | "step" | "pi" => record.path.clone().into_iter().collect(),
+        // A MiniMax Code session is a directory: the runtime keeps the
+        // transcript (manifest.json + messages.jsonl) inside it.
+        "mcode" => record.dir.clone().into_iter().collect(),
         "agy" => {
             let sid = &record.id;
             let mut out = Vec::new();
@@ -380,6 +384,159 @@ fn zcode_delete_db(paths: &StorePaths, sid: &str, extra_home: Option<&str>) -> R
     Ok(())
 }
 
+/// The MiniMax Code runtime's per-session tables, cleared together with
+/// the session row.
+///
+/// The row cw lists lives in `local_runtime_sessions`; the others are the
+/// rows the runtime keeps beside it -- the columnar message store, the
+/// search index, the key table pointing at it. Leaving them behind would
+/// keep the session findable in the app's own search after the row itself
+/// is gone. Every table is optional: a runtime that has none of them, or
+/// that renames one, simply has less to clear.
+const MCODE_SESSION_TABLES: &[&str] = &[
+    "local_runtime_message_search_docs",
+    "local_runtime_message_search_state",
+    "local_runtime_messages",
+    "local_runtime_message_rows",
+    "local_runtime_session_fts_keys",
+    "local_runtime_sessions_fts",
+    "local_runtime_sessions",
+];
+
+/// True when `table` exists in this database and carries a `session_id`
+/// column. A runtime that renames a table is a table cw leaves alone.
+fn has_session_id(con: &Connection, table: &str) -> bool {
+    let sql = format!("PRAGMA table_info({table})");
+    let Ok(mut stmt) = con.prepare(&sql) else {
+        return false;
+    };
+    let Ok(mut rows) = stmt.query([]) else {
+        return false;
+    };
+    while let Ok(Some(row)) = rows.next() {
+        let Ok(name) = row.get::<_, String>(1) else {
+            continue;
+        };
+        if name == "session_id" {
+            return true;
+        }
+    }
+    false
+}
+
+/// One row of `table` as a JSON object, or None when the table is absent
+/// or holds no such row.
+fn db_row_object(con: &Connection, table: &str, sid: &str) -> Option<Value> {
+    if !has_session_id(con, table) {
+        return None;
+    }
+    let sql = format!("SELECT * FROM {table} WHERE session_id = ?1");
+    let mut stmt = con.prepare(&sql).ok()?;
+    let cols: Vec<String> = stmt.column_names().iter().map(|s| (*s).to_string()).collect();
+    let mut rows = stmt.query(params![sid]).ok()?;
+    let row = rows.next().ok()??;
+    let mut obj = Map::new();
+    for (idx, col) in cols.into_iter().enumerate() {
+        if let Ok(vr) = row.get_ref(idx) {
+            obj.insert(col, sqlite_val_to_json(vr, false));
+        }
+    }
+    Some(Value::Object(obj))
+}
+
+/// Every row of `table` that belongs to one session, as JSON objects.
+fn db_rows_for_session(con: &Connection, table: &str, sid: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    if !has_session_id(con, table) {
+        return out;
+    }
+    let sql = format!("SELECT * FROM {table} WHERE session_id = ?1 ORDER BY rowid");
+    let Ok(mut stmt) = con.prepare(&sql) else {
+        return out;
+    };
+    let cols: Vec<String> = stmt.column_names().iter().map(|s| (*s).to_string()).collect();
+    let Ok(mut rows) = stmt.query(params![sid]) else {
+        return out;
+    };
+    while let Ok(Some(row)) = rows.next() {
+        let mut obj = Map::new();
+        for (idx, col) in cols.iter().enumerate() {
+            if let Ok(vr) = row.get_ref(idx) {
+                obj.insert(col.clone(), sqlite_val_to_json(vr, false));
+            }
+        }
+        out.push(Value::Object(obj));
+    }
+    out
+}
+
+/// The MiniMax Code session row and its message rows, as the backup
+/// manifest carries them.
+fn mcode_backup_rows(paths: &StorePaths, sid: &str) -> Option<Value> {
+    for db in mcode::writable_state_dbs(paths) {
+        let Some(con) = open_ro(&db) else {
+            continue;
+        };
+        let Some(session) = db_row_object(&con, "local_runtime_sessions", sid) else {
+            continue;
+        };
+        let messages = db_rows_for_session(&con, "local_runtime_message_rows", sid);
+        return Some(json!({
+            "session": session,
+            "messages": messages,
+        }));
+    }
+    None
+}
+
+/// Remove a MiniMax Code session from the runtime's state database.
+///
+/// The rows beside the session point at it, so they go first and the
+/// session row closes the set.
+fn mcode_delete_db(paths: &StorePaths, sid: &str) -> Result<(), String> {
+    for db in mcode::writable_state_dbs(paths) {
+        if !db.is_file() {
+            continue;
+        }
+        let mut con = open_rw(&db)?;
+        let tx = con.transaction().map_err(|e| e.to_string())?;
+        for table in MCODE_SESSION_TABLES {
+            if !has_session_id(&tx, table) {
+                continue;
+            }
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE session_id = ?1"),
+                params![sid],
+            )
+            .map_err(|e| format!("{table}: {e}"))?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Why a MiniMax Code row must not be deleted, or None when it may be.
+///
+/// The store belongs to a live runtime: a session it wrote to in the last
+/// five minutes is still in flight, and its transcript is being appended
+/// to right now. And a session under an extra home belongs to another
+/// machine's store -- cw reads those but does not write them.
+fn mcode_delete_block(paths: &StorePaths, record: &LightRecord) -> Option<String> {
+    if let Some(eh) = record.extra_home.as_deref().filter(|s| !s.is_empty()) {
+        return Some(format!(
+            "that mcode session lives in the read-only extra home {eh} -- refusing to modify"
+        ));
+    }
+    if rename::is_live(paths, record) {
+        return Some(
+            "that mcode session is still live -- the MiniMax Code runtime may still be writing \
+             to it; close it in the app first"
+                .to_string(),
+        );
+    }
+    None
+}
+
 fn copy_dir_all(src: &Path, dst: &Path) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
@@ -447,7 +604,13 @@ pub fn delete_record(paths: &StorePaths, record: &LightRecord) -> Result<PathBuf
     let extra_home = record.extra_home.as_deref();
     let files = target_paths(paths, record);
 
-    if files.is_empty() && !matches!(tool, "agy" | "opencode" | "zcode") {
+    if tool == "mcode" {
+        if let Some(why) = mcode_delete_block(paths, record) {
+            return Err(why);
+        }
+    }
+
+    if files.is_empty() && !matches!(tool, "agy" | "opencode" | "zcode" | "mcode") {
         return Err(format!("{tool} deletion is not supported"));
     }
 
@@ -473,6 +636,11 @@ pub fn delete_record(paths: &StorePaths, record: &LightRecord) -> Result<PathBuf
         }
         "zcode" => {
             if let Some(rows) = zcode_backup_rows(paths, sid, extra_home) {
+                manifest["db_rows"] = rows;
+            }
+        }
+        "mcode" => {
+            if let Some(rows) = mcode_backup_rows(paths, sid) {
                 manifest["db_rows"] = rows;
             }
         }
@@ -505,6 +673,7 @@ pub fn delete_record(paths: &StorePaths, record: &LightRecord) -> Result<PathBuf
             "agy" => agy_delete_db(paths, sid, extra_home)?,
             "opencode" => opencode_delete_db(paths, sid, extra_home)?,
             "zcode" => zcode_delete_db(paths, sid, extra_home)?,
+            "mcode" => mcode_delete_db(paths, sid)?,
             _ => {}
         }
         Ok(())
@@ -571,17 +740,15 @@ pub fn cmd_delete(paths: &StorePaths, argv: &[String]) -> i32 {
     };
 
     if entry.tool == "mcode" {
-        // Why a mcode row is never deleted: the store is the runtime own
-        // state, and cw only reads it.
-        eprintln!(
-            "cw delete: mcode sessions belong to the MiniMax Code runtime and cw only reads that store -- delete the session from the app or the CLI instead"
-        );
-        return 1;
+        if let Some(why) = mcode_delete_block(&lookup_paths, &record) {
+            eprintln!("cw delete: {why}");
+            return 1;
+        }
     }
 
     let extra_home = record.extra_home.as_deref();
     let files = target_paths(&lookup_paths, &record);
-    if files.is_empty() && !matches!(entry.tool.as_str(), "agy" | "opencode" | "zcode") {
+    if files.is_empty() && !matches!(entry.tool.as_str(), "agy" | "opencode" | "zcode" | "mcode") {
         eprintln!("cw delete: {} deletion is not supported", entry.tool);
         return 1;
     }
@@ -672,6 +839,118 @@ mod tests {
 
         assert_eq!(cmd_delete(&paths, &["1".into(), "-y".into()]), 0);
         assert!(!f.exists());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn delete_mcode_removes_the_row_and_moves_the_session_dir() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("cw_del_mcode_{nanos}"));
+        let paths = StorePaths::for_home(&tmp);
+        let sid = "mvs_11111111111111111111111111111111";
+
+        // The runtime's own state database, with the columns its reader
+        // selects and the message rows beside the session.
+        let db_dir = paths.home.join(".minimax").join("v2").join("sqlite");
+        fs::create_dir_all(&db_dir).unwrap();
+        let db = db_dir.join("runtime-state.sqlite");
+        {
+            let con = Connection::open(&db).unwrap();
+            con.execute_batch(
+                "CREATE TABLE local_runtime_sessions (
+                     session_id TEXT PRIMARY KEY,
+                     title TEXT,
+                     workspace_dir TEXT,
+                     created_at_ms INTEGER,
+                     updated_at_ms INTEGER,
+                     archived INTEGER,
+                     visibility TEXT,
+                     session_kind TEXT,
+                     parent_session_id TEXT);
+                 CREATE TABLE local_runtime_message_rows (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     session_id TEXT NOT NULL,
+                     data_json TEXT);
+                 INSERT INTO local_runtime_sessions VALUES
+                     ('mvs_11111111111111111111111111111111', 'Sandbox', '/w',
+                      1700000000000, 1700000000000, 0, 'visible', 'conversation', NULL);
+                 INSERT INTO local_runtime_message_rows VALUES
+                     (1, 'mvs_11111111111111111111111111111111', '{}');",
+            )
+            .unwrap();
+        }
+
+        // And the session's own directory: the manifest names the session,
+        // the transcript is what the runtime appends to.
+        let sdir = paths
+            .home
+            .join(".minimax")
+            .join("v2")
+            .join("sessions")
+            .join("2026")
+            .join("01")
+            .join("02")
+            .join("04-05-06-789-session_bXZzXzQyN2FmOTZiNzcyMTQ5NWE4YTAwNTdiOWIyMDc5NjYy");
+        fs::create_dir_all(&sdir).unwrap();
+        fs::write(
+            sdir.join("manifest.json"),
+            format!(
+                "{{\"sessionId\":\"{sid}\",\"createdAtMs\":1700000000000,\"updatedAtMs\":1700000000000}}"
+            ),
+        )
+        .unwrap();
+        fs::write(sdir.join("messages.jsonl"), "{}\n").unwrap();
+
+        write_list_cache(
+            &paths.list_cache_file,
+            &[ListCacheEntry {
+                tool: "mcode".into(),
+                id: sid.into(),
+                when: Some("now".into()),
+                cwd: None,
+                title: None,
+                extra_home: None,
+                topic_members: None,
+                machine: None,
+                ssh: None,
+            }],
+        );
+
+        assert_eq!(cmd_delete(&paths, &["1".into(), "-y".into()]), 0);
+
+        // The directory is gone from the runtime's own tree ...
+        assert!(!sdir.exists());
+        // ... and the session is gone from its database, rows and all.
+        let con = Connection::open(&db).unwrap();
+        let left: i64 = con
+            .query_row(
+                "SELECT COUNT(*) FROM local_runtime_sessions WHERE session_id = ?1",
+                params![sid],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        let msgs: i64 = con
+            .query_row(
+                "SELECT COUNT(*) FROM local_runtime_message_rows WHERE session_id = ?1",
+                params![sid],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(msgs, 0);
+
+        // The backup keeps what was taken out.
+        let mut dirs = fs::read_dir(&paths.deleted_dir).unwrap().flatten();
+        let backup = dirs.next().unwrap().path();
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(backup.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["tool"], "mcode");
+        assert_eq!(manifest["db_rows"]["session"]["session_id"], sid);
+        assert_eq!(manifest["db_rows"]["messages"].as_array().unwrap().len(), 1);
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -744,15 +744,6 @@ pub fn is_live(paths: &StorePaths, r: &LightRecord) -> bool {
 }
 
 fn not_renamable(r: &LightRecord) {
-    if r.tool == "mcode" {
-        // The only title field sits in the MiniMax Code runtime's own state
-        // database, which cw opens read-only; and a session directory the
-        // runtime is still writing must not be touched underneath it.
-        eprintln!(
-            "cw rename: a mcode session's title lives in the MiniMax Code runtime's own store, which cw only reads -- rename it in the app"
-        );
-        return;
-    }
     eprintln!(
         "cw rename: {} sessions have no rename surface cw knows -- refusing to guess",
         r.tool
@@ -1068,7 +1059,7 @@ fn usage() -> i32 {
             "       cw rename --auto [<N>... | --trivial] [-y] [--judge T]\n",
             "  <N> is a row from the last `cw`/`cw sessions` listing. Renames\n",
             "  write through to the store itself (zcode, codex, claude, step,\n",
-            "  pi, kimi).\n",
+            "  pi, kimi, mcode).\n",
             "  A bare `cw <N> rename` asks the judge for a title for that one\n",
             "  row and applies it. --auto proposes titles for several rows at\n",
             "  once and asks before writing; --trivial sweeps every session\n",

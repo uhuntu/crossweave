@@ -25,12 +25,13 @@
 //! when it is not -- a title from the first genuine prompt, a timestamp from
 //! the manifest, and no cwd at all.
 //!
-//! Nothing here writes. The store belongs to a live runtime: the SQLite
-//! connection is opened read-only (never created, never checkpointed, no
-//! lock the app could trip over), and the session files are only ever read.
-//! That is also why `cw rename` and `cw delete` refuse mcode rows -- the
-//! only title field sits in the runtime's database, and a session directory
-//! the runtime is still writing must not be moved or removed underneath it.
+//! This reader never writes. The store belongs to a live runtime: the
+//! SQLite connection is opened read-only (never created, never
+//! checkpointed, no lock the app could trip over), and the session files
+//! are only ever read. Writing to the store is a separate, explicit act:
+//! `cw rename` and `cw delete` open the state database read-write for the
+//! one row they are about, and leave a session the runtime is still using
+//! alone.
 
 use std::collections::HashMap;
 use std::fs;
