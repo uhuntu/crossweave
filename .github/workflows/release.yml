@@ -36,18 +36,16 @@ jobs:
             build_target: aarch64-unknown-linux-musl
             exe: ""
           # Intel runner images (macos-13) are retired and queue forever;
-          # cross-compile on Apple Silicon instead. The binary can't be
-          # smoke-run there without Rosetta, hence cross: true.
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            exe: ""
-            cross: true
+          # build both Apple Silicon and Intel (cross-compiled) on one macos-latest
+          # runner so releases only queue for a single macOS host.
           - os: macos-latest
             target: aarch64-apple-darwin
+            extra_target: x86_64-apple-darwin
             exe: ""
     runs-on: ${{ matrix.os }}
     env:
       BUILD_TARGET: ${{ matrix.build_target || matrix.target }}
+      EXTRA_TARGET: ${{ matrix.extra_target }}
     steps:
       - uses: actions/checkout@v4
       - name: Install musl compiler for bundled SQLite and zstd
@@ -55,39 +53,54 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ env.BUILD_TARGET }}
+          targets: ${{ matrix.extra_target && format('{0},{1}', matrix.build_target || matrix.target, matrix.extra_target) || (matrix.build_target || matrix.target) }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-          key: ${{ env.BUILD_TARGET }}
-      - run: cargo build --manifest-path rust/Cargo.toml --release --locked --target ${{ env.BUILD_TARGET }}
+          key: ${{ env.BUILD_TARGET }}-${{ env.EXTRA_TARGET }}
+      - name: Build release binary
+        shell: bash
         env:
           # cc looks for aarch64-linux-musl-gcc; on the native arm64 runner Ubuntu's
           # musl-tools provides musl-gcc instead.
           CC_aarch64_unknown_linux_musl: musl-gcc
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --release --locked --target "$BUILD_TARGET"
+          if [[ -n "$EXTRA_TARGET" ]]; then
+            cargo build --manifest-path rust/Cargo.toml --release --locked --target "$EXTRA_TARGET"
+          fi
       - name: stage asset and checksum
         shell: bash
         run: |
-          mkdir dist
-          src="rust/target/$BUILD_TARGET/release/cw${{ matrix.exe }}"
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            readelf -l -d "$src" > elf-info.txt
-            if grep -Eq 'INTERP|NEEDED' elf-info.txt; then
-              echo "Linux cw must run without a dynamic loader or shared libraries" >&2
-              exit 1
+          mkdir -p dist
+          stage_one() {
+            local btarget="$1" atarget="$2" is_cross="$3"
+            local src="rust/target/$btarget/release/cw${{ matrix.exe }}"
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              readelf -l -d "$src" > elf-info.txt
+              if grep -Eq 'INTERP|NEEDED' elf-info.txt; then
+                echo "Linux cw must run without a dynamic loader or shared libraries" >&2
+                exit 1
+              fi
             fi
+            local f="cw-${atarget}${{ matrix.exe }}"
+            local dst="dist/$f"
+            cp "$src" "$dst"
+            if [[ "$is_cross" != "true" ]]; then "$dst" --version; else file "$dst"; fi
+            (
+              cd dist
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum "$f" | awk '{print $1}' > "$f.sha256"
+              else
+                shasum -a 256 "$f" | awk '{print $1}' > "$f.sha256"
+              fi
+              cat "$f.sha256"
+            )
+          }
+          stage_one "$BUILD_TARGET" "${{ matrix.target }}" "${{ matrix.cross }}"
+          if [[ -n "$EXTRA_TARGET" ]]; then
+            stage_one "$EXTRA_TARGET" "$EXTRA_TARGET" "true"
           fi
-          dst="dist/cw-${{ matrix.target }}${{ matrix.exe }}"
-          cp "$src" "$dst"
-          if [[ "${{ matrix.cross }}" != "true" ]]; then "$dst" --version; else file "$dst"; fi
-          cd dist
-          f="cw-${{ matrix.target }}${{ matrix.exe }}"
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "$f" | awk '{print $1}' > "$f.sha256"
-          else
-            shasum -a 256 "$f" | awk '{print $1}' > "$f.sha256"
-          fi
-          cat "$f.sha256"
       - name: Test Linux installer and update compatibility check
         if: runner.os == 'Linux'
         run: bash ci/linux-release-smoke.sh "cw-${{ matrix.target }}"

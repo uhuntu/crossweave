@@ -5,13 +5,16 @@ pub mod kimi;
 pub mod kiro;
 pub mod mcode;
 pub mod opencode;
+pub mod registry;
 pub mod step;
 pub mod zcode;
+
+pub use registry::{store_for, ToolStore, ALL_STORES};
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rayon::prelude::*;
 use serde_json::Value;
@@ -30,19 +33,9 @@ pub const LAST_MESSAGE_MAX: usize = 400;
 const LAST_MESSAGE_WINDOWS: &[u64] = &[16384, 262144, 2_097_152];
 
 pub fn light_records_for_tool(paths: &StorePaths, tool: &str, show_all: bool) -> Vec<LightRecord> {
-    match tool {
-        "claude" => claude::light_records(paths),
-        "codex" => codex::light_records(paths),
-        "kimi" => kimi::light_records(paths, show_all),
-        "kiro" => kiro::light_records(paths),
-        "mcode" => mcode::light_records(paths, show_all),
-        "step" => step::step_light_records(paths, show_all),
-        "pi" => step::pi_light_records(paths, show_all),
-        "opencode" => opencode::light_records(paths, show_all),
-        "zcode" => zcode::light_records(paths, show_all),
-        "agy" => agy::light_records(paths, show_all),
-        _ => Vec::new(),
-    }
+    store_for(tool)
+        .map(|s| s.light_records(paths, show_all))
+        .unwrap_or_default()
 }
 
 pub fn gather_light_records(
@@ -62,54 +55,15 @@ pub fn gather_light_records(
 }
 
 pub fn snippet_for(paths: &StorePaths, r: &LightRecord) -> String {
-    match r.tool.as_str() {
-        "claude" => r
-            .path
-            .as_deref()
-            .map(|p| claude::snippet(p, 12, 800))
-            .unwrap_or_default(),
-        "codex" => codex::rollout_snippet(paths, &r.id, r.path.as_deref(), 12, 800),
-        "step" | "pi" => r
-            .path
-            .as_deref()
-            .map(|p| step::step_snippet(p, 12, 800))
-            .unwrap_or_default(),
-        "opencode" => opencode::snippet(paths, &r.id, 12, 800),
-        "zcode" => zcode::snippet(paths, &r.id, 12, 800),
-        "agy" => agy::snippet(paths, &r.id, 12, 800),
-        "kiro" => r
-            .path
-            .as_deref()
-            .map(|p| kiro::snippet(p, 12, 800))
-            .unwrap_or_default(),
-        "mcode" => r
-            .path
-            .as_deref()
-            .map(|p| mcode::snippet(p, 12, 800))
-            .unwrap_or_default(),
-        "kimi" => r
-            .dir
-            .as_deref()
-            .map(|d| kimi::snippet(d, 12, 800))
-            .unwrap_or_default(),
-        _ => String::new(),
-    }
+    store_for(&r.tool)
+        .map(|s| s.snippet(paths, r))
+        .unwrap_or_default()
 }
 
 pub fn resolve_tool(paths: &StorePaths, tool: &str, prefix: &str) -> Vec<String> {
-    match tool {
-        "claude" => claude::resolve(paths, prefix),
-        "codex" => codex::resolve(paths, prefix),
-        "kimi" => kimi::resolve(paths, prefix),
-        "kiro" => kiro::resolve(paths, prefix),
-        "mcode" => mcode::resolve(paths, prefix),
-        "step" => step::step_resolve(paths, prefix),
-        "pi" => step::pi_resolve(paths, prefix),
-        "opencode" => opencode::resolve(paths, prefix),
-        "zcode" => zcode::resolve(paths, prefix),
-        "agy" => agy::resolve(paths, prefix),
-        _ => Vec::new(),
-    }
+    store_for(tool)
+        .map(|s| s.resolve(paths, prefix))
+        .unwrap_or_default()
 }
 
 pub fn resolve_any_id(paths: &StorePaths, prefix: &str) -> Vec<(String, String)> {
@@ -126,53 +80,11 @@ pub fn resolve_any_id(paths: &StorePaths, prefix: &str) -> Vec<(String, String)>
 }
 
 pub fn session_cwd(paths: &StorePaths, tool: &str, sid: &str) -> Option<String> {
-    match tool {
-        "claude" => claude::session_cwd(paths, sid),
-        "codex" => codex::rollout_path(paths, sid).and_then(|p| codex::cwd_from_path(&p)),
-        "kimi" => kimi::session_cwd(paths, sid),
-        "step" => step::step_session_cwd(paths, sid),
-        "pi" => step::pi_session_cwd(paths, sid),
-        "opencode" => opencode::session_cwd(paths, sid),
-        "zcode" => zcode::session_cwd(paths, sid),
-        "agy" => agy::session_cwd(paths, sid),
-        "kiro" => kiro::session_cwd(paths, sid),
-        "mcode" => mcode::session_cwd(paths, sid),
-        _ => None,
-    }
+    store_for(tool)?.session_cwd(paths, sid)
 }
 
 pub fn find_record(paths: &StorePaths, tool: &str, sid: &str) -> Option<LightRecord> {
-    match tool {
-        "claude" => claude::light_records(paths)
-            .into_iter()
-            .find(|r| r.id == sid),
-        "codex" => {
-            let (mut path_idx, extra_map) = codex::build_path_index(paths);
-            let path = path_idx.remove(sid)?;
-            let title = codex::thread_names(paths).remove(sid).flatten();
-            let mut rec = LightRecord::new("codex", sid.to_string(), 0.0);
-            rec.cwd = codex::cwd_from_path(&path);
-            rec.path = Some(path);
-            rec.title = title;
-            rec.extra_home = extra_map.get(sid).cloned();
-            Some(rec)
-        }
-        "kimi" => kimi::record_by_id(paths, sid),
-        "kiro" => kiro::light_records(paths).into_iter().find(|r| r.id == sid),
-        "mcode" => mcode::light_records(paths, true)
-            .into_iter()
-            .find(|r| r.id == sid),
-        "step" => step::step_light_records(paths, true)
-            .into_iter()
-            .find(|r| r.id == sid),
-        "pi" => step::pi_light_records(paths, true)
-            .into_iter()
-            .find(|r| r.id == sid),
-        "opencode" => opencode::record_by_id(paths, sid),
-        "zcode" => zcode::record_by_id(paths, sid),
-        "agy" => agy::record_by_id(paths, sid),
-        _ => None,
-    }
+    store_for(tool)?.find_record(paths, sid)
 }
 
 pub fn without_inherited_mark(title: &str) -> &str {
@@ -185,7 +97,7 @@ pub fn without_inherited_mark(title: &str) -> &str {
 }
 
 /// Match `^Continue the work from this (\w+) session \(([^)\s]+)\)` at start of `text`.
-fn parse_handoff_seed(text: &str) -> Option<(String, String)> {
+pub(super) fn parse_handoff_seed(text: &str) -> Option<(String, String)> {
     let rest = text.strip_prefix(HANDOFF_PROMPT_PREFIX)?;
     let mut tool_end = 0usize;
     for (idx, ch) in rest.char_indices() {
@@ -345,36 +257,8 @@ pub fn handoff_source_from_path(path: &Path, tool: &str) -> Option<(String, Stri
     found
 }
 
-fn transcript_path(paths: &StorePaths, r: &LightRecord) -> Option<PathBuf> {
-    if matches!(r.tool.as_str(), "kiro" | "mcode") {
-        return r.path.as_ref().map(|d| d.join("messages.jsonl"));
-    }
-    if let Some(ref p) = r.path {
-        return Some(p.clone());
-    }
-    match r.tool.as_str() {
-        "claude" | "step" | "pi" | "zcode" | "opencode" | "agy" => None,
-        "codex" => codex::rollout_path(paths, &r.id),
-        "kimi" => r.dir.as_ref().map(|d| kimi::wire_path(d)),
-        _ => None,
-    }
-}
-
 pub fn handoff_source_of(paths: &StorePaths, r: &LightRecord) -> Option<(String, String)> {
-    if r.tool == "opencode" {
-        let first = opencode::first_user_text(paths, &r.id);
-        return parse_handoff_seed(first.trim_start());
-    }
-    if r.tool == "agy" {
-        let first = agy::first_user_text(paths, &r.id);
-        return parse_handoff_seed(first.trim_start());
-    }
-    if r.tool == "zcode" {
-        let first = zcode::first_user_text(paths, &r.id);
-        return parse_handoff_seed(first.trim_start());
-    }
-    let path = transcript_path(paths, r)?;
-    handoff_source_from_path(&path, &r.tool)
+    store_for(&r.tool)?.handoff_source(paths, r)
 }
 
 pub fn session_parents(paths: &StorePaths, r: &LightRecord) -> Vec<(String, String)> {
@@ -460,19 +344,7 @@ pub fn link_groups(
 }
 
 fn has_user_title(paths: &StorePaths, r: &LightRecord) -> bool {
-    match r.tool.as_str() {
-        "claude" => r.path.as_deref().and_then(claude::custom_title).is_some(),
-        "step" | "pi" => r
-            .path
-            .as_deref()
-            .and_then(step::step_display_name)
-            .is_some(),
-        "kimi" => r.dir.as_deref().is_some_and(kimi::has_custom_title),
-        "agy" => agy::has_custom_title(paths, &r.id),
-        "zcode" => zcode::has_custom_title(paths, &r.id),
-        "mcode" => mcode::has_custom_title(paths, &r.id),
-        _ => false,
-    }
+    store_for(&r.tool).is_some_and(|s| s.has_user_title(paths, r))
 }
 
 pub fn resolve_title_and_cwd(
@@ -480,89 +352,13 @@ pub fn resolve_title_and_cwd(
     r: &LightRecord,
     depth: usize,
 ) -> (String, String) {
-    let (mut title, cwd_opt) = match r.tool.as_str() {
-        "step" | "pi" => {
-            let t = r
-                .path
-                .as_deref()
-                .map(step::step_title_with_name)
-                .unwrap_or_else(|| "(no title)".to_string());
-            (t, r.cwd.clone())
-        }
-        "claude" => {
-            if let Some(ref p) = r.path {
-                claude::title_and_cwd(p, r.cwd.as_deref())
-            } else {
-                ("(no title)".to_string(), r.cwd.clone())
-            }
-        }
-        "codex" => {
-            let t = r
-                .title
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string)
-                .unwrap_or_else(|| {
-                    r.path
-                        .as_deref()
-                        .map(codex::rollout_title)
-                        .or_else(|| {
-                            codex::rollout_path(paths, &r.id).map(|p| codex::rollout_title(&p))
-                        })
-                        .unwrap_or_else(|| "(no title)".to_string())
-                });
-            let c = r
-                .cwd
-                .clone()
-                .or_else(|| r.path.as_deref().and_then(codex::cwd_from_path))
-                .or_else(|| {
-                    codex::rollout_path(paths, &r.id).and_then(|p| codex::cwd_from_path(&p))
-                });
-            (t, c)
-        }
-        "zcode" | "opencode" | "agy" => (
-            r.title
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("(no title)")
-                .to_string(),
-            r.cwd.clone(),
-        ),
-        "kiro" => {
-            let t = r
-                .path
-                .as_deref()
-                .and_then(kiro::title)
-                .unwrap_or_else(|| "(no title)".to_string());
-            (t, r.cwd.clone())
-        }
-        "mcode" => {
-            // The runtime own titler keeps the stored title current, and the
-            // light record normalized it on the way in.
-            let t = r
-                .title
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("(no title)")
-                .to_string();
-            (t, r.cwd.clone())
-        }
-        _ => {
-            let t = r
-                .dir
-                .as_deref()
-                .map(kimi::title)
-                .unwrap_or_else(|| "(no title)".to_string());
-            (t, r.cwd.clone())
-        }
-    };
+    let store = store_for(&r.tool);
+    let (mut title, cwd_opt) = store
+        .map(|s| s.title_and_cwd(paths, r))
+        .unwrap_or_else(|| ("(no title)".to_string(), r.cwd.clone()));
     let cwd_show = cwd_opt.unwrap_or_else(|| "?".to_string());
 
-    let has_stored_topic_title = match r.tool.as_str() {
-        "codex" | "mcode" => r.title.as_deref().is_some_and(|s| !s.is_empty()),
-        "kiro" => r.path.as_deref().and_then(kiro::stored_title).is_some(),
-        _ => false,
-    };
+    let has_stored_topic_title = store.is_some_and(|s| s.has_stored_topic_title(r));
     let own_topic_title = has_stored_topic_title
         && title != "(no title)"
         && !is_trivial_title(&title)
@@ -653,64 +449,48 @@ pub fn is_tool_started_row(
 }
 
 pub fn session_turns(paths: &StorePaths, r: &LightRecord) -> Option<usize> {
-    match r.tool.as_str() {
-        "kiro" => r.path.as_deref().and_then(kiro::turn_count),
-        "mcode" => r.path.as_deref().and_then(mcode::turn_count),
-        "zcode" => zcode::session_turns(paths, &r.id),
-        "opencode" => opencode::session_turns(paths, &r.id),
-        "agy" => agy::session_turns(paths, &r.id),
-        _ => {
-            let (path, marker, exclude): (PathBuf, &[u8], Option<&[u8]>) = match r.tool.as_str() {
-                "kimi" => (
-                    r.dir.as_deref().map(kimi::wire_path)?,
-                    b"\"turn.prompt\"",
-                    None,
-                ),
-                "claude" => (
-                    r.path.clone()?,
-                    b"\"type\":\"user\"",
-                    Some(b"\"tool_result\""),
-                ),
-                "codex" | "step" | "pi" => (r.path.clone()?, b"\"role\":\"user\"", None),
-                _ => return None,
-            };
-            let is_zst = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("zst"));
-            let mut turns = 0usize;
-            if is_zst {
-                let marker_str = std::str::from_utf8(marker).ok()?;
-                let exclude_str = exclude.and_then(|e| std::str::from_utf8(e).ok());
-                for_each_line_lossy(&path, |_, line| {
-                    if line.contains(marker_str) && !exclude_str.is_some_and(|ex| line.contains(ex))
+    store_for(&r.tool)?.session_turns(paths, r)
+}
+
+pub(super) fn count_turns_in_file(
+    path: &Path,
+    marker: &[u8],
+    exclude: Option<&[u8]>,
+) -> Option<usize> {
+    let is_zst = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zst"));
+    let mut turns = 0usize;
+    if is_zst {
+        let marker_str = std::str::from_utf8(marker).ok()?;
+        let exclude_str = exclude.and_then(|e| std::str::from_utf8(e).ok());
+        for_each_line_lossy(path, |_, line| {
+            if line.contains(marker_str) && !exclude_str.is_some_and(|ex| line.contains(ex)) {
+                turns += 1;
+            }
+            true
+        });
+    } else {
+        let file = File::open(path).ok()?;
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
+        let mut buf = Vec::with_capacity(4096);
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf) {
+                Ok(0) => break,
+                Ok(_) => {
+                    if contains_bytes(&buf, marker)
+                        && !exclude.is_some_and(|ex| contains_bytes(&buf, ex))
                     {
                         turns += 1;
                     }
-                    true
-                });
-            } else {
-                let file = File::open(&path).ok()?;
-                let mut reader = BufReader::with_capacity(64 * 1024, file);
-                let mut buf = Vec::with_capacity(4096);
-                loop {
-                    buf.clear();
-                    match reader.read_until(b'\n', &mut buf) {
-                        Ok(0) => break,
-                        Ok(_) => {
-                            if contains_bytes(&buf, marker)
-                                && !exclude.is_some_and(|ex| contains_bytes(&buf, ex))
-                            {
-                                turns += 1;
-                            }
-                        }
-                        Err(_) => break,
-                    }
                 }
+                Err(_) => break,
             }
-            (turns > 0).then_some(turns)
         }
     }
+    (turns > 0).then_some(turns)
 }
 
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
@@ -919,27 +699,16 @@ pub fn preview_text(text: &str) -> String {
 }
 
 pub fn session_last_message(paths: &StorePaths, r: &LightRecord) -> Option<String> {
-    let direct = match r.tool.as_str() {
-        "zcode" => Some(zcode::last_message(paths, &r.id)),
-        "opencode" => Some(opencode::last_message(paths, &r.id)),
-        "kiro" => Some(r.path.as_deref().and_then(kiro::last_message)),
-        "mcode" => Some(r.path.as_deref().and_then(mcode::last_message)),
-        "agy" => Some(agy::last_message(paths, &r.id)),
-        _ => None,
-    };
-    if let Some(maybe_last) = direct {
-        let last = maybe_last?;
-        let p = preview_text(&last);
-        return (!p.is_empty()).then_some(p);
-    }
+    store_for(&r.tool)?.session_last_message(paths, r)
+}
 
-    let path = transcript_path(paths, r)?;
-    let Ok(meta) = std::fs::metadata(&path) else {
+pub(super) fn last_message_from_file(path: &Path, tool: &str) -> Option<String> {
+    let Ok(meta) = std::fs::metadata(path) else {
         return None;
     };
     let size = meta.len();
     for &window in LAST_MESSAGE_WINDOWS {
-        for raw in tail_lines(&path, window) {
+        for raw in tail_lines(path, window) {
             let line = String::from_utf8_lossy(&raw);
             let Ok(d) = serde_json::from_str::<Value>(&line) else {
                 continue;
@@ -947,7 +716,7 @@ pub fn session_last_message(paths: &StorePaths, r: &LightRecord) -> Option<Strin
             if !d.is_object() {
                 continue;
             }
-            let Some(text) = last_text_from_record(&r.tool, &d) else {
+            let Some(text) = last_text_from_record(tool, &d) else {
                 continue;
             };
             if text.trim().is_empty() {
@@ -970,44 +739,9 @@ pub fn session_last_message(paths: &StorePaths, r: &LightRecord) -> Option<Strin
 }
 
 pub fn session_messages(paths: &StorePaths, r: &LightRecord) -> Vec<(String, String)> {
-    match r.tool.as_str() {
-        "claude" => r
-            .path
-            .as_deref()
-            .map(claude::handoff_messages)
-            .unwrap_or_default(),
-        "codex" => r
-            .path
-            .clone()
-            .or_else(|| codex::rollout_path(paths, &r.id))
-            .as_deref()
-            .map(codex::handoff_messages)
-            .unwrap_or_default(),
-        "step" | "pi" => r
-            .path
-            .as_deref()
-            .map(step::step_handoff_messages)
-            .unwrap_or_default(),
-        "opencode" => opencode::handoff_messages(paths, &r.id),
-        "kimi" => r
-            .dir
-            .as_deref()
-            .map(kimi::handoff_messages)
-            .unwrap_or_default(),
-        "zcode" => zcode::handoff_messages(paths, &r.id),
-        "agy" => agy::handoff_messages(paths, &r.id),
-        "kiro" => r
-            .path
-            .as_deref()
-            .map(kiro::handoff_messages)
-            .unwrap_or_default(),
-        "mcode" => r
-            .path
-            .as_deref()
-            .map(mcode::handoff_messages)
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    }
+    store_for(&r.tool)
+        .map(|s| s.session_messages(paths, r))
+        .unwrap_or_default()
 }
 
 pub fn session_handoff_details(
@@ -1015,76 +749,8 @@ pub fn session_handoff_details(
     tool: &str,
     sid: &str,
 ) -> Option<(Option<String>, String)> {
-    if !TOOLS.contains(&tool) {
-        return None;
-    }
-    let (cwd, messages) = match tool {
-        "claude" => {
-            let rec = claude::light_records(paths)
-                .into_iter()
-                .find(|r| r.id == sid)?;
-            let path = rec.path?;
-            let (_, cwd) = claude::title_and_cwd(&path, rec.cwd.as_deref());
-            (cwd, claude::handoff_messages(&path))
-        }
-        "codex" => {
-            let path = codex::rollout_path(paths, sid)?;
-            let cwd = codex::cwd_from_path(&path);
-            (cwd, codex::handoff_messages(&path))
-        }
-        "step" => {
-            let rec = step::step_light_records(paths, true)
-                .into_iter()
-                .find(|r| r.id == sid)?;
-            let path = rec.path?;
-            (rec.cwd, step::step_handoff_messages(&path))
-        }
-        "pi" => {
-            let rec = step::pi_light_records(paths, true)
-                .into_iter()
-                .find(|r| r.id == sid)?;
-            let path = rec.path?;
-            (rec.cwd, step::step_handoff_messages(&path))
-        }
-        "opencode" => {
-            let cwd = opencode::session_cwd(paths, sid);
-            if cwd.is_none() && !opencode::resolve(paths, sid).iter().any(|x| x == sid) {
-                return None;
-            }
-            (cwd, opencode::handoff_messages(paths, sid))
-        }
-        "agy" => {
-            let cwd = agy::session_cwd(paths, sid);
-            if cwd.is_none() && !agy::resolve(paths, sid).iter().any(|x| x == sid) {
-                return None;
-            }
-            (cwd, agy::handoff_messages(paths, sid))
-        }
-        "zcode" => {
-            let rec = zcode::record_by_id(paths, sid)?;
-            (rec.cwd, zcode::handoff_messages(paths, sid))
-        }
-        "kiro" => {
-            let rec = kiro::light_records(paths)
-                .into_iter()
-                .find(|r| r.id == sid)?;
-            let path = rec.path?;
-            (rec.cwd, kiro::handoff_messages(&path))
-        }
-        "mcode" => {
-            let rec = mcode::light_records(paths, true)
-                .into_iter()
-                .find(|r| r.id == sid)?;
-            let path = rec.path?;
-            (rec.cwd, mcode::handoff_messages(&path))
-        }
-        "kimi" => {
-            let rec = kimi::record_by_id(paths, sid)?;
-            let dir = rec.dir?;
-            (rec.cwd, kimi::handoff_messages(&dir))
-        }
-        _ => return None,
-    };
+    let store = store_for(tool)?;
+    let (cwd, messages) = store.handoff_details(paths, sid)?;
 
     let mut sections = vec![
         format!("# Crossweave handoff from {tool}\n"),
@@ -1119,6 +785,19 @@ mod tests {
             preview_text(md),
             "Heading See utils.py and code bold a b 1 2 fn x() {}"
         );
+    }
+
+    #[test]
+    fn tool_store_registry_covers_every_tool() {
+        let mut registered: Vec<&str> = ALL_STORES.iter().map(|s| s.name()).collect();
+        let mut expected: Vec<&str> = TOOLS.to_vec();
+        registered.sort();
+        expected.sort();
+        assert_eq!(registered, expected);
+        for tool in TOOLS {
+            assert!(store_for(tool).is_some(), "missing ToolStore for {tool}");
+        }
+        assert!(store_for("nonexistent").is_none());
     }
 
     #[test]

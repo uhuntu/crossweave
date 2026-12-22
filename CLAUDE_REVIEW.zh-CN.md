@@ -1,6 +1,25 @@
 # Crossweave 项目整体评价
 
-> **0.5.0 说明**　本文评价的 Python 实现已在 0.5.0 删除，crossweave 现在只有 Rust 实现。正文保留原样。
+## 0.6.4 现状复评（2026-12）
+
+> 截至 `0.6.4`，crossweave 已是纯 Rust 单二进制项目（源码约 50,400 行 + 集成/黄金样本测试约 8,100 行，覆盖 10 个 AI 编程工具：`claude`、`codex`、`kimi`、`step`、`pi`、`opencode`、`zcode`、`agy`、`kiro`、`mcode`）。以下对照早期评价逐项复盘：
+
+### 已彻底解决的问题
+1. **双实现负担已归零（0.5.0）**：Python 实现和 pip 渠道已完全移除，现在只有 `rust/` 下的 `cw-core` + `cw-cli`，无双份同步和维护成本。
+2. **多工具分发的漏项风险已收口**：`stores/mod.rs` 原本散落了十几个 `match tool` 分支（新增 `kiro` / `mcode` / `zcode` 时曾因此漏掉 `handoff_source_of`，导致 handoff 无法成组）。现已统一收口到 `stores/registry.rs` 的 `ToolStore` trait，新增工具时必须实现完整契约，编译期即可防漏。
+3. **文档入口过长已拆解**：`README.md` 从 964 行精简到 ~180 行，突出核心能力（安装、会话发现/搜索/恢复/交接、统一参数），将 Obsidian 笔记/Wiki/Memory、Web/MCP、多机同步、Thunderbird 邮件拆至 `docs/` 下的 4 篇专题文档。
+4. **发布流水线优化**：`release.yml` 将两个 `macos-latest` 目标合并到同一 job，减少 GitHub macOS runner 排队阻塞；并清理了仓库内残留的旧 Python `__pycache__`。
+
+### 依然需要持续关注的点
+1. **功能边界依然较宽**：核心（wrapper + sessions + search + resume + handoff）非常清晰，但同时承载了版本化项目记忆（`cw memory`）、混合检索/图谱、Web 工作台、托盘、MCP Server 与 Thunderbird 邮件索引。目前通过「零配置按需启用 + 文档分层」控制了心智负担，后续继续加功能时建议保持「默认关闭、不拖慢主路径 `cw` / `cw ui`」的原则。
+2. **上游存储格式漂移风险**：直接读 10 个工具的本地文件/SQLite 是核心优势，但也意味着上游改 schema 时容易静默失效。现有 `cw doctor` + `tests/fixtures/` 是正确防线，建议每接入一个新工具都同步补齐 fixture 与 `cw doctor` 检查。
+3. **历史命令别名**：`cw` / `cx` / `crossweave` 之外仍保留了 `clisweave` / `aim` / `aimux` / `ai` / `ai-sessions`，如果不再需要兼容老脚本，可在 `0.7.0` 考虑逐步收敛。
+
+---
+
+## 历史存档：早期评价（Python + Rust 双实现时期）
+
+> **0.5.0 说明**　以下评价针对 0.5.0 之前仍保留 Python 实现的版本，正文保留原样供对照。
 
 Claude 会话 `f578c09d-3022-4802-820c-b1ba8559574e` · 第二轮对话中文译文
 
