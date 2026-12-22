@@ -54,7 +54,14 @@ fetch_prebuilt() {
   mkdir -p "$dest_dir" || return 1
   tmp="$(mktemp "$dest_dir/.cw.XXXXXXXX")" || return 1
   if command -v curl >/dev/null 2>&1; then
-    fetch() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1"; }
+    # --retry alone skips non-"transient" failures like mid-transfer TLS resets
+    # (curl 56); --retry-all-errors covers them but needs curl >= 7.71, and
+    # older curl rejects the unknown flag, so probe before using it.
+    if curl --retry-all-errors --version >/dev/null 2>&1; then
+      fetch() { curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "$2" "$1"; }
+    else
+      fetch() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1"; }
+    fi
   elif command -v wget >/dev/null 2>&1; then
     fetch() { wget -q -t 3 -O "$2" "$1"; }
   else

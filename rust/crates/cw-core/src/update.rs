@@ -753,6 +753,24 @@ pub fn parse_sha256_file(content: &str) -> Option<String> {
     (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())).then_some(token)
 }
 
+/// Whether this curl understands `--retry-all-errors` (added in curl 7.71).
+/// By default `--retry` only covers "transient" failures (timeouts, 5xx); a
+/// mid-transfer TLS reset -- curl 56, "unexpected eof while reading", common
+/// on flaky international links -- is not retried at all without this flag.
+/// Older curl rejects the unknown option outright, so probe once before use.
+fn curl_retry_all_errors_supported() -> bool {
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        Command::new("curl")
+            .args(["--retry-all-errors", "--version"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
 fn curl_fetch(url: &str, dest: &Path, proxy: Option<&str>) -> Result<(), String> {
     let ua = format!("crossweave/{}", crate::VERSION);
     let mut cmd = Command::new("curl");
@@ -769,6 +787,9 @@ fn curl_fetch(url: &str, dest: &Path, proxy: Option<&str>) -> Result<(), String>
         "-o",
     ])
     .arg(dest);
+    if curl_retry_all_errors_supported() {
+        cmd.arg("--retry-all-errors");
+    }
     if let Some(p) = proxy.filter(|s| !s.is_empty()) {
         cmd.args(["-x", p]);
     }
