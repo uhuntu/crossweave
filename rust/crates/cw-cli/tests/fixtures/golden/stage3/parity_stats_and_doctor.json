@@ -10,7 +10,7 @@
       "code": 0,
       "label": "[\"doctor\"] []",
       "stderr": "",
-      "stdout": "claude     missing 0 sessions\ncodex      missing 0 sessions\nkimi       missing 0 sessions\nstep       missing 0 sessions\npi         missing 0 sessions\nopencode   missing 0 sessions\nzcode      missing 0 sessions\nagy        missing 0 sessions\nmcode      missing 0 sessions\n"
+      "stdout": "claude     missing 0 sessions\ncodex      missing 0 sessions\nkimi       missing 0 sessions\nstep       missing 0 sessions\npi         missing 0 sessions\nopencode   missing 0 sessions\nzcode      missing 0 sessions\nagy        missing 0 sessions\nkiro       missing 0 sessions\nmcode      missing 0 sessions\n"
     },
     {
       "code": 0,
@@ -46,7 +46,7 @@
       "code": 0,
       "label": "[\"doctor\"] []",
       "stderr": "",
-      "stdout": "claude     ok      1 session  (2 in history.jsonl vs 1 on disk; cleanupPeriodDays unset/<=30 (auto-deletes >30d))\ncodex      ok      1 session  (1 unrecognized file(s) skipped)\nkimi       ok      1 session\nstep       ok      1 session\npi         ok      1 session\nopencode   ok      1 session\nzcode      ok      1 session  (desktop app only)\nagy        ok      1 session\nmcode      missing 0 sessions\n"
+      "stdout": "claude     ok      1 session  (2 in history.jsonl vs 1 on disk; cleanupPeriodDays unset/<=30 (auto-deletes >30d))\ncodex      ok      1 session  (1 unrecognized file(s) skipped)\nkimi       ok      1 session\nstep       ok      1 session\npi         ok      1 session\nopencode   ok      1 session\nzcode      ok      1 session  (desktop app only)\nagy        ok      1 session\nkiro       ok      1 session\nmcode      missing 0 sessions\n"
     },
     {
       "code": 0,
@@ -61,6 +61,12 @@
       "stdout": "opencode   ok      1 session\n"
     },
     {
+      "code": 0,
+      "label": "[\"doctor\", \"--tool\", \"kiro\"] []",
+      "stderr": "",
+      "stdout": "kiro       ok      1 session\n"
+    },
+    {
       "code": 1,
       "label": "[\"doctor\", \"--wat\"] []",
       "stderr": "cw doctor: unknown option '--wat'\n",
@@ -70,7 +76,7 @@
       "code": 1,
       "label": "[\"doctor\"] []",
       "stderr": "",
-      "stdout": "claude     ok      1 session  (2 in history.jsonl vs 1 on disk; cleanupPeriodDays unset/<=30 (auto-deletes >30d))\ncodex      ok      1 session  (1 unrecognized file(s) skipped)\nkimi       ok      1 session\nstep       ok      1 session\npi         ok      1 session\nopencode   broken  0 sessions  (the db opens but has no session_v2/session_message tables -- schema changed?)\nzcode      broken  0 sessions  (the db opens but is missing a table this reader queries (session/message/part) -- schema changed?)\nagy        ok      1 session\nmcode      missing 0 sessions\n"
+      "stdout": "claude     ok      1 session  (2 in history.jsonl vs 1 on disk; cleanupPeriodDays unset/<=30 (auto-deletes >30d))\ncodex      ok      1 session  (1 unrecognized file(s) skipped)\nkimi       ok      1 session\nstep       ok      1 session\npi         ok      1 session\nopencode   broken  0 sessions  (the db opens but has no session_v2/session_message tables -- schema changed?)\nzcode      broken  0 sessions  (the db opens but is missing a table this reader queries (session/message/part) -- schema changed?)\nagy        ok      1 session\nkiro       ok      1 session\nmcode      missing 0 sessions\n"
     }
   ]
 }

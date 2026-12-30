@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::color::ColorConfig;
 use crate::common::{read_json, read_jsonl, StorePaths, TOOLS};
-use crate::stores::{agy, claude, codex, kimi, opencode, step, zcode as zcode_store};
+use crate::stores::{agy, claude, codex, kimi, kiro, opencode, step, zcode as zcode_store};
 use crate::zcode;
 
 const TOOL_WIDTH: usize = 10;
@@ -334,6 +334,26 @@ fn check_agy(paths: &StorePaths) -> (Status, usize, Option<String>) {
     }
 }
 
+fn check_kiro(paths: &StorePaths) -> (Status, usize, Option<String>) {
+    let root = paths.kiro_home.join("sessions");
+    if !root.is_dir() {
+        return (Status::Missing, 0, None);
+    }
+    let mut files = 0usize;
+    for ws in read_dirs(&root) {
+        for s in read_dirs(&ws) {
+            if s.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("sess_"))
+            {
+                files += 1;
+            }
+        }
+    }
+    let records = kiro::light_records(paths).len();
+    verdict(files, records)
+}
+
 /// MiniMax Code dated session directories under the runtime data dir.
 ///
 /// The state database beside them is what carries titles and workspaces, so
@@ -408,6 +428,7 @@ const CHECKS: &[(&str, CheckFn)] = &[
     ("opencode", check_opencode),
     ("zcode", check_zcode),
     ("agy", check_agy),
+    ("kiro", check_kiro),
     ("mcode", check_mcode),
 ];
 
@@ -485,6 +506,45 @@ mod tests {
         con.execute("CREATE TABLE bogus (id TEXT)", []).unwrap();
         drop(con);
         assert_eq!(cmd_doctor(&paths, &["--tool".into(), "zcode".into()]), 1);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn doctor_kiro_missing_ok_and_broken() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("cw_doctor_kiro_test_{nanos}"));
+        fs::create_dir_all(&tmp).unwrap();
+        let paths = StorePaths::for_home(&tmp);
+
+        assert_eq!(check_kiro(&paths).0, Status::Missing);
+
+        let sdir = paths
+            .kiro_home
+            .join("sessions")
+            .join("ws1")
+            .join("sess_k1");
+        fs::create_dir_all(&sdir).unwrap();
+        fs::write(
+            sdir.join("session.json"),
+            r#"{"id":"sess_k1","title":"Kiro","workspacePaths":["/w"],"createdAt":"2026-01-01T00:00:00Z"}"#,
+        )
+        .unwrap();
+        fs::write(
+            sdir.join("messages.jsonl"),
+            r#"{"payload":{"type":"user","content":"hello"}}"#,
+        )
+        .unwrap();
+        let (status, count, _) = check_kiro(&paths);
+        assert_eq!((status, count), (Status::Ok, 1));
+
+        // A session directory without a readable transcript is a broken store,
+        // not a silently empty one.
+        fs::remove_file(sdir.join("messages.jsonl")).unwrap();
+        assert_eq!(check_kiro(&paths).0, Status::Broken);
 
         let _ = fs::remove_dir_all(&tmp);
     }

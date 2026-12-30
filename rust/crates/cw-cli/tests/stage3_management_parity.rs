@@ -415,6 +415,7 @@ fn parity_stats_and_doctor() {
         &["doctor"][..],
         &["doctor", "--tool", "zcode"][..],
         &["doctor", "--tool", "opencode"][..],
+        &["doctor", "--tool", "kiro"][..],
         &["doctor", "--wat"][..],
     ] {
         assert_exact_parity(
