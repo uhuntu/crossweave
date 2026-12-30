@@ -37,37 +37,44 @@
       {
         "command": "crossweave.refresh",
         "title": "刷新会话",
-        "icon": "$(refresh)"
+        "icon": "$(refresh)",
+        "category": "Crossweave"
       },
       {
         "command": "crossweave.filter",
         "title": "过滤会话...",
-        "icon": "$(search)"
+        "icon": "$(search)",
+        "category": "Crossweave"
       },
       {
         "command": "crossweave.selectTool",
         "title": "选择工具",
-        "icon": "$(filter)"
+        "icon": "$(filter)",
+        "category": "Crossweave"
       },
       {
         "command": "crossweave.toggleHere",
         "title": "切换仅当前目录",
-        "icon": "$(folder)"
+        "icon": "$(folder)",
+        "category": "Crossweave"
       },
       {
         "command": "crossweave.resumeSession",
         "title": "恢复会话",
-        "icon": "$(play)"
+        "icon": "$(play)",
+        "category": "Crossweave"
       },
       {
         "command": "crossweave.showSession",
         "title": "查看会话内容",
-        "icon": "$(open-preview)"
+        "icon": "$(open-preview)",
+        "category": "Crossweave"
       },
       {
         "command": "crossweave.copyResumeCommand",
         "title": "复制恢复命令",
-        "icon": "$(copy)"
+        "icon": "$(copy)",
+        "category": "Crossweave"
       }
     ],
     "menus": {

@@ -12,3 +12,6 @@ __pycache__/
 
 # Rust build artifacts
 rust/target/
+
+# VS Code extension packages
+*.vsix
