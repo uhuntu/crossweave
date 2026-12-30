@@ -110,7 +110,7 @@ full option set (pass `--cwd` there to scope the listing to the current
 directory). Set CW_LIMIT (a number or `all`) to change the row count.
 
 With a vault (CW_VAULT, else ~/.local/share/crossweave/notes once a note
-is written there), a fresh interactive `cw claude|codex|step|pi|mcode`
+is written there), a fresh interactive `cw claude|codex|step|pi`
 starts with this project's newest notes (what `cw context` prints) appended
 to the tool's system prompt -- background, no message sent. Not with -p or
 -c, nor before a subcommand; --no-context skips it once, CW_CONTEXT=off
@@ -131,6 +131,7 @@ Per-tool --yolo mapping:
   opencode  -> --auto   (approves what isn't explicitly denied)
   zcode     -> (desktop app; no flags apply)
   agy       -> --dangerously-skip-permissions
+  kiro      -> --trust-all-tools
   mcode     -> (none: pass mcode's own --permission policy after `--`)
 
 Examples:
@@ -177,7 +178,7 @@ Examples:
                       #   install; `cw alias add` with no names restores every
                       #   name in the manifest (the fresh-machine move)
   cw rename 12 "USB 枚举握手排查"   # rename row 12 in the store itself --
-                            #   zcode/codex/claude/step/pi/kimi/mcode today;
+                            #   zcode/agy/codex/claude/step/pi/kimi/kiro/mcode today;
                             #   --auto proposes titles for the trivial ones
                             #   via the judge
   cw 12 rename "USB 枚举握手排查"   # the same command, row first

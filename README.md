@@ -117,26 +117,26 @@ To switch agents, run `cw <row-or-id> <target-tool>`: Crossweave exports the con
 ### How `cw search` works
 
 1. **Exact pre-pass** (zero LLM cost): case-insensitive scan of conversation text, tool calls, results, and Kimi background-task logs (whole-word for short alphabetic queries).
-2. **Semantic pass**: a tool-free LLM judge (default `step`; `--judge claude` or `--judge pi`) evaluates query-focused excerpts (or fresh vault notes) and explains *why* each hit matches in the `WHY` column (`--why` for full lines).
+2. **Semantic pass**: a tool-free LLM judge (default `step`; `--judge claude`, `--judge pi`, or `--judge agy`) evaluates query-focused excerpts (or fresh vault notes) and explains *why* each hit matches in the `WHY` column (`--why` for full lines).
 
 Exact and semantic hits union without duplicates, and row numbers work directly with `cw resume <N>`.
 
 ### Normalized flags (`cw <tool> ...`)
 
-| Flag | Meaning | claude | codex | kimi | step | pi | opencode | kiro | mcode |
-|---|---|---|---|---|---|---|---|---|---|
-| `-p`, `--print` | non-interactive print & exit | `-p` | `exec` | `-p` | `-p` | `-p` | `run` | `chat --no-interactive` | `exec` |
-| `-c`, `--continue` | continue latest in cwd | `--continue` | `exec resume --last` | `-c` | `-c` | `-c` | `-c` | `chat --resume` | `-c` (`exec --continue` with `-p`) |
-| `-m`, `--model` | model to use | `--model` | `-m` | `-m` | `--model` | `--model` | `run -m` (`-p` only) | `-m` | `--model` |
-| `--add-dir <dir>` | extra workspace dir | `--add-dir` | `--add-dir` | `--add-dir` | *(unsupported)* | *(unsupported)* | *(unsupported)* | *(unsupported)* | *(unsupported)* |
-| `-y`, `--yolo` | auto-approve tool calls | `--dangerously-skip-permissions` | `--approve-for-me` | `-y` | `--approval-mode auto` + `--non-interactive-approval allow` | *(default)* | `--auto` | `--trust-all-tools` | *(pass `--permission` after `--`)* |
+| Flag | Meaning | claude | codex | kimi | step | pi | opencode | agy | kiro | mcode |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `-p`, `--print` | non-interactive print & exit | `-p` | `exec` | `-p` | `-p` | `-p` | `run` | `-p` | `chat --no-interactive` | `exec` |
+| `-c`, `--continue` | continue latest in cwd | `--continue` | `exec resume --last` (`-p` only) | `-c` | `-c` | `-c` | `-c` | `--continue` | `chat --resume` | `-c` (`exec --continue` with `-p`) |
+| `-m`, `--model` | model to use | `--model` | `-m` | `-m` | `--model` | `--model` | `run -m` (`-p` only) | `--model` | `--model` | `--model` |
+| `--add-dir <dir>` | extra workspace dir | `--add-dir` | `--add-dir` | `--add-dir` | *(unsupported)* | *(unsupported)* | *(unsupported)* | `--add-dir` | *(unsupported)* | *(unsupported)* |
+| `-y`, `--yolo` | auto-approve tool calls | `--dangerously-skip-permissions` | `--approve-for-me` | `-y` | `--approval-mode auto` + `--non-interactive-approval allow` | *(default)* | `--auto` | `--dangerously-skip-permissions` | `--trust-all-tools` | *(pass `--permission` after `--`)* |
 
 Anything after `--`, or any unrecognized flag, passes straight through to the underlying CLI. Bare `cw zcode` opens the ZCode app on the current directory; `cw kiro --ide` opens Kiro IDE.
 
 ### Renaming & deleting sessions
 
 - **`cw rename`** writes native titles directly into **zcode**, **agy**, **codex**, **claude**, **step**, **pi**, **kimi**, **kiro**, and **mcode** (`cw rename <tool> <id> <title>` targets one session directly; `cw 12 rename` or `cw rename <tool> <id>` with no title asks the judge for a suggestion; `cw rename --trivial` sweeps trivial titles with confirmation).
-- **`cw delete`** moves the selected session's files into `~/.cache/crossweave/deleted/` with a `manifest.json` for manual recovery (asks `y/N`; `-y` skips). Refuses live `mcode` sessions active in the last 5 minutes, and does not touch database-only ZCode/OpenCode or remote rows.
+- **`cw delete`** moves the selected session's files (and, for database-backed stores such as ZCode and OpenCode, backs up and removes the session's rows) into `~/.cache/crossweave/deleted/` with a `manifest.json` for manual recovery (asks `y/N`; `-y` skips). Refuses live `mcode` sessions active in the last 5 minutes, and refuses rows that live on another machine.
 
 ## How session listing works
 
@@ -149,7 +149,7 @@ Anything after `--`, or any unrecognized flag, passes straight through to the un
 - **opencode**: `~/.local/share/opencode/opencode.db` (2.x SQLite, `mode=ro`)
 - **zcode**: `~/.zcode/cli/db/db.sqlite` (`mode=ro`)
 - **agy**: Antigravity local transcript & index store
-- **kiro**: `~/.kiro/sessions/*/` (`session.json` + `messages.jsonl`)
+- **kiro**: `~/.kiro/sessions/*/sess_*/` (`session.json` + `messages.jsonl`)
 - **mcode**: `~/.minimax/v2/sessions/` (+ `~/.minimax-<profile>`) joined with `runtime-state.sqlite` (`mode=ro`)
 
 Tool-started internal sessions (Codex approval reviews, subagents, `cw search` judge runs, empty Claude `/clear` stubs) are hidden by default and shown with `--all`. Run `cw doctor` to verify every store is readable and not silently broken by an upstream format change.

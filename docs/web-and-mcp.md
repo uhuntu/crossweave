@@ -10,7 +10,8 @@ Open **记忆图谱** or go directly to [the local memory graph](http://127.0.0.
 
 Search and filter sessions on the left, select one to read its saved text, or
 export it as Markdown. Sessions from Claude Code, Codex, Kimi, Step, Pi,
-and ZCode have a message box when their CLI is installed:
+ZCode, Agy (Antigravity), and MiniMax Code (`mcode`) have a message box when
+their CLI is installed:
 each message continues the same saved session in its original directory.
 Responses appear as the CLI produces output. Sending can invoke tools and modify
 files, just as `cw chat` does. Native permission defaults are preserved; the web
@@ -26,7 +27,7 @@ Chat uses each tool’s existing provider configuration. Closing the server stop
 its running CLI processes. Keep the server terminal open while using the page.
 
 For a continuous terminal conversation, run `cw chat <tool> <session-id-or-prefix>`
-with any of the six chat-capable tools above. Each line starts a headless turn
+with any of the eight chat-capable tools above. Each line starts a headless turn
 in the same saved session and its original directory. `/quit`, `/exit`, or
 Ctrl-D exits; Ctrl-C at the prompt exits, while Ctrl-C during a turn interrupts
 that turn. Each turn starts the tool again, so it has startup overhead.
