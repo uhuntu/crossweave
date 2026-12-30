@@ -27,6 +27,7 @@ pub struct ListArgs {
     pub show_all: bool,
     pub with_machines: bool,
     pub machine_targets: Vec<String>,
+    pub json: bool,
 }
 
 impl Default for ListArgs {
@@ -39,6 +40,7 @@ impl Default for ListArgs {
             show_all: false,
             with_machines: false,
             machine_targets: Vec::new(),
+            json: false,
         }
     }
 }
@@ -111,6 +113,10 @@ pub fn parse_list_args(args: &[String]) -> Result<ListArgs, String> {
             }
             "--all" => {
                 out.show_all = true;
+                i += 1;
+            }
+            "--json" => {
+                out.json = true;
                 i += 1;
             }
             "--machines" => {
@@ -307,27 +313,6 @@ pub fn run_list<W: Write>(
         }
     }
 
-    if rows.is_empty() && remotes.is_empty() {
-        let empty_opts = RenderOptions {
-            paths: &eff_paths,
-            sources: Some(&sources),
-            folded: None,
-            start: 1,
-            notes: None,
-            full_notes: false,
-            notes_label: "WHY",
-            color,
-        };
-        render_rows(out, &rows, &empty_opts)?;
-        if parsed.cwd_filter {
-            writeln!(
-                out,
-                "no sessions in this directory yet -- `cw sessions` lists every directory"
-            )?;
-        }
-        return Ok(());
-    }
-
     let mut cache_entries: Vec<ListCacheEntry> = rows
         .iter()
         .map(|r| {
@@ -351,6 +336,38 @@ pub fn run_list<W: Write>(
             ssh: s.ssh.clone(),
         });
     }
+
+    if parsed.json {
+        if rows.is_empty() && remotes.is_empty() {
+            writeln!(out, "[]")?;
+            return Ok(());
+        }
+        let body = serde_json::to_string(&cache_entries).map_err(std::io::Error::other)?;
+        writeln!(out, "{body}")?;
+        return Ok(());
+    }
+
+    if rows.is_empty() && remotes.is_empty() {
+        let empty_opts = RenderOptions {
+            paths: &eff_paths,
+            sources: Some(&sources),
+            folded: None,
+            start: 1,
+            notes: None,
+            full_notes: false,
+            notes_label: "WHY",
+            color,
+        };
+        render_rows(out, &rows, &empty_opts)?;
+        if parsed.cwd_filter {
+            writeln!(
+                out,
+                "no sessions in this directory yet -- `cw sessions` lists every directory"
+            )?;
+        }
+        return Ok(());
+    }
+
     write_list_cache(&eff_paths.list_cache_file, &cache_entries);
 
     if !rows.is_empty() {

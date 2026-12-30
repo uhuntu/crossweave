@@ -1,0 +1,140 @@
+{
+  "name": "crossweave-sessions",
+  "displayName": "Crossweave Sessions",
+  "description": "在 VS Code 侧边栏浏览并恢复跨工具 AI 会话（crossweave / cw）",
+  "version": "0.1.0",
+  "publisher": "uhuntu",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onView:crossweave.sessions"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "crossweave",
+          "title": "Crossweave",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "crossweave": [
+        {
+          "id": "crossweave.sessions",
+          "name": "会话"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "crossweave.refresh",
+        "title": "刷新会话",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "crossweave.filter",
+        "title": "过滤会话...",
+        "icon": "$(search)"
+      },
+      {
+        "command": "crossweave.selectTool",
+        "title": "选择工具",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "crossweave.toggleHere",
+        "title": "切换仅当前目录",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "crossweave.resumeSession",
+        "title": "恢复会话",
+        "icon": "$(play)"
+      },
+      {
+        "command": "crossweave.showSession",
+        "title": "查看会话内容",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "crossweave.copyResumeCommand",
+        "title": "复制恢复命令",
+        "icon": "$(copy)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "crossweave.filter",
+          "when": "view == crossweave.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "crossweave.selectTool",
+          "when": "view == crossweave.sessions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "crossweave.toggleHere",
+          "when": "view == crossweave.sessions",
+          "group": "navigation@3"
+        },
+        {
+          "command": "crossweave.refresh",
+          "when": "view == crossweave.sessions",
+          "group": "navigation@4"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "crossweave.resumeSession",
+          "when": "view == crossweave.sessions && viewItem == crossweaveSession",
+          "group": "inline@1"
+        },
+        {
+          "command": "crossweave.showSession",
+          "when": "view == crossweave.sessions && viewItem == crossweaveSession",
+          "group": "inline@2"
+        },
+        {
+          "command": "crossweave.resumeSession",
+          "when": "view == crossweave.sessions && viewItem == crossweaveSession",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "crossweave.showSession",
+          "when": "view == crossweave.sessions && viewItem == crossweaveSession",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "crossweave.copyResumeCommand",
+          "when": "view == crossweave.sessions && viewItem == crossweaveSession",
+          "group": "1_actions@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Crossweave",
+      "properties": {
+        "crossweave.cwPath": {
+          "type": "string",
+          "default": "cw",
+          "description": "cw 可执行文件路径或命令名"
+        },
+        "crossweave.includeAll": {
+          "type": "boolean",
+          "default": false,
+          "description": "列出会话时附加 --all（包含空会话、子会话等）"
+        }
+      }
+    }
+  }
+}

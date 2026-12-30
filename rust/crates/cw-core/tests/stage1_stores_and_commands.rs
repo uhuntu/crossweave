@@ -714,3 +714,48 @@ fn light_record_sanity() {
     assert_eq!(r.tool, "claude");
     assert_eq!(r.id, "abc");
 }
+
+#[test]
+fn json_listing_emits_cache_shaped_entries() {
+    let tmp = TempHome::new("json_listing");
+    let workdir = tmp.root.join("proj");
+    let extra_home = tmp.root.join("extra");
+    fs::create_dir_all(&workdir).unwrap();
+    let now = seed_all_nine_stores(&tmp.root, &workdir, &extra_home);
+
+    let mut paths = StorePaths::for_home(&tmp.root);
+    paths.extra_homes = vec![extra_home];
+
+    let parsed = parse_list_args(&["--limit".into(), "20".into(), "--json".into()]).unwrap();
+    let mut buf = Vec::new();
+    run_list(
+        &mut buf,
+        &paths,
+        &parsed,
+        ColorConfig {
+            enabled: false,
+            has_256: false,
+        },
+        now,
+    )
+    .unwrap();
+    let rows: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+    let arr = rows.as_array().expect("json listing is an array");
+    assert!(!arr.is_empty());
+    let claude = arr
+        .iter()
+        .find(|r| {
+            r.get("id").and_then(|v| v.as_str())
+                == Some("22222222-2222-4222-8222-222222222222")
+        })
+        .expect("claude child row in json listing");
+    assert_eq!(claude["tool"], "claude");
+    assert_eq!(claude["title"], "SQLite Store Parity");
+    assert!(claude["cwd"].as_str().is_some());
+    assert!(claude["when"].as_str().is_some());
+    assert_eq!(claude["topic_members"].as_array().map(Vec::len), Some(2));
+    assert!(
+        read_list_cache(&paths.list_cache_file).is_empty(),
+        "machine-readable listing must not disturb the last_list row cache"
+    );
+}
