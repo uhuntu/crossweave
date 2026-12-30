@@ -1,4 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(feature = "machines")]
+use std::collections::HashSet;
 use std::env;
 use std::io::Write;
 use std::path::Path;
@@ -6,11 +8,11 @@ use std::path::Path;
 use crate::cache::write_list_cache;
 use crate::color::ColorConfig;
 use crate::common::{relative_time, same_path, StorePaths, TOOLS};
+#[cfg(feature = "machines")]
 use crate::machines::{
     pull_remote_indexes, read_remote_indexes, remembered_indexes, remote_sessions, write_own_index,
-    RemoteSession,
 };
-use crate::model::{list_cache_entry, LightRecord, ListCacheEntry, ResolvedRow};
+use crate::model::{list_cache_entry, LightRecord, ListCacheEntry, RemoteSession, ResolvedRow};
 use crate::render::{py_repr, render_rows, RenderOptions};
 use crate::stores::{
     claude, gather_light_records, is_tool_started_row, link_groups, resolve_row_at,
@@ -120,6 +122,12 @@ pub fn parse_list_args(args: &[String]) -> Result<ListArgs, String> {
                 i += 1;
             }
             "--machines" => {
+                if !cfg!(feature = "machines") {
+                    return Err(
+                        "cw sessions: --machines requires a build with the 'machines' feature"
+                            .to_string(),
+                    );
+                }
                 out.with_machines = true;
                 i += 1;
                 while i < args.len() && !args[i].starts_with('-') {
@@ -168,7 +176,10 @@ pub fn run_list<W: Write>(
     now: f64,
 ) -> std::io::Result<()> {
     let eff_paths = paths.with_extra_home(parsed.home_filter.as_deref());
+    #[cfg(feature = "machines")]
     let publish = eff_paths.machines_dir.is_dir();
+    #[cfg(not(feature = "machines"))]
+    let publish = false;
     let mut light = gather_light_records(
         &eff_paths,
         if publish {
@@ -178,6 +189,7 @@ pub fn run_list<W: Write>(
         },
         parsed.show_all,
     );
+    #[cfg(feature = "machines")]
     if publish {
         write_own_index(&eff_paths, &light);
     }
@@ -281,27 +293,30 @@ pub fn run_list<W: Write>(
     }
 
     let mut remotes: Vec<RemoteSession> = Vec::new();
-    if parsed.with_machines {
-        let mut indexes = read_remote_indexes(&eff_paths, now);
-        if !parsed.machine_targets.is_empty() {
-            let empty = HashSet::new();
-            indexes.extend(pull_remote_indexes(
-                &eff_paths,
-                &parsed.machine_targets,
-                15,
-                "cw sessions",
-                &empty,
-            ));
-        } else {
-            let skip: HashSet<String> = indexes.iter().map(|i| i.machine.clone()).collect();
-            indexes.extend(remembered_indexes(&eff_paths, "cw sessions", &skip));
-        }
-        if !indexes.is_empty() {
-            let local_keys: HashSet<(String, String)> = light
-                .iter()
-                .map(|r| (r.tool.clone(), r.id.clone()))
-                .collect();
-            remotes = remote_sessions(&indexes, &local_keys);
+    #[cfg(feature = "machines")]
+    {
+        if parsed.with_machines {
+            let mut indexes = read_remote_indexes(&eff_paths, now);
+            if !parsed.machine_targets.is_empty() {
+                let empty = HashSet::new();
+                indexes.extend(pull_remote_indexes(
+                    &eff_paths,
+                    &parsed.machine_targets,
+                    15,
+                    "cw sessions",
+                    &empty,
+                ));
+            } else {
+                let skip: HashSet<String> = indexes.iter().map(|i| i.machine.clone()).collect();
+                indexes.extend(remembered_indexes(&eff_paths, "cw sessions", &skip));
+            }
+            if !indexes.is_empty() {
+                let local_keys: HashSet<(String, String)> = light
+                    .iter()
+                    .map(|r| (r.tool.clone(), r.id.clone()))
+                    .collect();
+                remotes = remote_sessions(&indexes, &local_keys);
+            }
         }
     }
 

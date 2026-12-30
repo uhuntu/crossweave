@@ -27,9 +27,17 @@ cargo build --manifest-path rust/Cargo.toml --locked
 cargo test --manifest-path rust/Cargo.toml --locked
 cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
 
+# Core-only build (no optional extensions): wrapper, sessions, search, resume, handoff
+cargo build --manifest-path rust/Cargo.toml --locked --no-default-features
+
 # Release binary: rust/target/release/cw
 cargo build --manifest-path rust/Cargo.toml --release --locked
 ```
+
+Optional extensions are Cargo features on both crates: `mail`, `vault` (notes, wiki,
+memory, ask, export), `web` (web, tray, chat, MCP; enables `vault` and `mail`), and
+`machines`. `default` enables all four. Integration tests in `cw-cli` assume the
+default features.
 
 GitHub Actions runs `cargo test` on Linux and Windows (`.github/workflows/test.yml`,
 `rust-test`) and clippy on Linux (`lint.yml`, `rust-lint`). `release.yml` builds the

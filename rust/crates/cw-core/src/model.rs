@@ -5,6 +5,17 @@ use serde::{Deserialize, Serialize};
 pub const ID_SHOW: usize = 20;
 
 #[derive(Debug, Clone)]
+pub struct RemoteSession {
+    pub tool: String,
+    pub id: String,
+    pub title: String,
+    pub cwd: String,
+    pub ts: f64,
+    pub machine: String,
+    pub ssh: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct LightRecord {
     pub tool: String,
     pub id: String,

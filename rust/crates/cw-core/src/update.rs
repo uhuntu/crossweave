@@ -870,7 +870,7 @@ fn fetch_verified_and_replace(
         .ok_or_else(|| "the release checksum file is malformed".to_string())?;
     curl_fetch(url, tmp, proxy)?;
     let data = fs::read(tmp).map_err(|e| e.to_string())?;
-    if crate::exporter::sha256_hex(&data) != expected {
+    if crate::common::sha256_hex(&data) != expected {
         return Err("checksum mismatch for the downloaded binary; not installed".into());
     }
     if fs::read(exe).is_ok_and(|cur| cur == data) {

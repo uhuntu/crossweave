@@ -1,24 +1,33 @@
 use std::env;
 use std::io::Write;
+#[cfg(feature = "vault")]
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use cw_core::alias::cmd_alias;
+#[cfg(feature = "vault")]
 use cw_core::ask::cmd_ask;
+#[cfg(feature = "vault")]
 use cw_core::autoexport;
 use cw_core::cache::read_list_cache;
+#[cfg(feature = "web")]
 use cw_core::chat::cmd_chat;
 use cw_core::color::ColorConfig;
 use cw_core::common::{now_epoch_secs, same_path, StorePaths};
 use cw_core::delete::cmd_delete;
 use cw_core::doctor::cmd_doctor;
+#[cfg(feature = "vault")]
 use cw_core::exporter::cmd_export;
 use cw_core::herdr::cmd_herdr;
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
+#[cfg(feature = "vault")]
 use cw_core::llmwiki;
+#[cfg(feature = "machines")]
 use cw_core::machines::cmd_machines;
+#[cfg(feature = "web")]
 use cw_core::mcp_server::cmd_mcp;
 use cw_core::model::ResolvedRow;
+#[cfg(feature = "vault")]
 use cw_core::note::{self, cmd_context, cmd_note, CONTEXT_LIMIT};
 use cw_core::rename::cmd_rename;
 use cw_core::render::py_repr;
@@ -27,10 +36,13 @@ use cw_core::search::cmd_search;
 use cw_core::show::cmd_show;
 use cw_core::stats::cmd_stats;
 use cw_core::stores::{resolve_any_id, without_inherited_mark};
+#[cfg(feature = "web")]
 use cw_core::tray::cmd_tray;
 use cw_core::ui::cmd_ui;
 use cw_core::update::cmd_update;
+#[cfg(feature = "web")]
 use cw_core::web::cmd_web;
+#[cfg(feature = "vault")]
 use cw_core::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
 
@@ -72,6 +84,14 @@ fn is_closed_stdout_panic(msg: &str) -> bool {
             .any(|code| msg.ends_with(code))
 }
 
+#[allow(dead_code)]
+fn missing_extension(cmd: &str, feature: &str) -> ExitCode {
+    eprintln!(
+        "cw: `{cmd}` requires the '{feature}' extension; this binary was built without it"
+    );
+    ExitCode::from(1)
+}
+
 fn main() -> ExitCode {
     exit_quietly_on_closed_stdout();
     let mut args: Vec<String> = env::args().collect();
@@ -106,6 +126,7 @@ fn main() -> ExitCode {
 
     let paths = StorePaths::from_env();
 
+    #[cfg(feature = "vault")]
     if argv.first().map(String::as_str) == Some(autoexport::INTERNAL_CMD)
         && env::var_os(autoexport::CHILD_ENV).is_some_and(|v| !v.is_empty())
     {
@@ -122,7 +143,10 @@ fn main() -> ExitCode {
 
     match first.as_str() {
         "herdr" => return ExitCode::from(cmd_herdr(rest) as u8),
+        #[cfg(feature = "web")]
         "chat" => return ExitCode::from(cmd_chat(&paths, rest) as u8),
+        #[cfg(not(feature = "web"))]
+        "chat" => return missing_extension("chat", "web"),
         "update" => return ExitCode::from(cmd_update(rest) as u8),
         "sessions" => return handle_list(&paths, rest),
         "--home" => {
@@ -137,32 +161,71 @@ fn main() -> ExitCode {
         }
         "search" => return ExitCode::from(cmd_search(&paths, rest) as u8),
         "show" => return ExitCode::from(cmd_show(&paths, rest) as u8),
+        #[cfg(feature = "vault")]
         "export" => return ExitCode::from(cmd_export(&paths, rest) as u8),
+        #[cfg(not(feature = "vault"))]
+        "export" => return missing_extension("export", "vault"),
         "stats" => return ExitCode::from(cmd_stats(&paths, rest) as u8),
+        #[cfg(feature = "mail")]
         "doctor" if rest == ["--mail"] => {
             return ExitCode::from(cw_core::mail_source::cmd_doctor_mail())
         }
+        #[cfg(not(feature = "mail"))]
+        "doctor" if rest == ["--mail"] => return missing_extension("doctor --mail", "mail"),
         "doctor" => return ExitCode::from(cmd_doctor(&paths, rest) as u8),
         "delete" => return ExitCode::from(cmd_delete(&paths, rest) as u8),
         "rename" => return ExitCode::from(cmd_rename(&paths, rest) as u8),
         "alias" => return ExitCode::from(cmd_alias(&paths, rest) as u8),
+        #[cfg(feature = "machines")]
         "machines" => return ExitCode::from(cmd_machines(&paths, rest) as u8),
+        #[cfg(not(feature = "machines"))]
+        "machines" => return missing_extension("machines", "machines"),
+        #[cfg(feature = "vault")]
         "note" => return ExitCode::from(cmd_note(&paths, rest) as u8),
+        #[cfg(not(feature = "vault"))]
+        "note" => return missing_extension("note", "vault"),
+        #[cfg(feature = "vault")]
         "context" => return ExitCode::from(cmd_context(&paths, rest) as u8),
+        #[cfg(not(feature = "vault"))]
+        "context" => return missing_extension("context", "vault"),
+        #[cfg(feature = "vault")]
         "memory" => return ExitCode::from(cw_core::wiki::cmd_memory(&paths, rest) as u8),
+        #[cfg(not(feature = "vault"))]
+        "memory" => return missing_extension("memory", "vault"),
+        #[cfg(feature = "vault")]
         "wiki" => return ExitCode::from(cmd_wiki(&paths, rest) as u8),
+        #[cfg(not(feature = "vault"))]
+        "wiki" => return missing_extension("wiki", "vault"),
+        #[cfg(feature = "vault")]
         "ask" => return ExitCode::from(cmd_ask(&paths, rest) as u8),
+        #[cfg(not(feature = "vault"))]
+        "ask" => return missing_extension("ask", "vault"),
         "ui" => return ExitCode::from(cmd_ui(&paths, rest) as u8),
+        #[cfg(feature = "web")]
         "web" => return ExitCode::from(cmd_web(&paths, rest) as u8),
+        #[cfg(not(feature = "web"))]
+        "web" => return missing_extension("web", "web"),
+        #[cfg(feature = "web")]
         "gui" => {
             let mut gargs = Vec::with_capacity(1 + rest.len());
             gargs.push("--app".to_string());
             gargs.extend(rest.iter().cloned());
             return ExitCode::from(cmd_web(&paths, &gargs) as u8);
         }
+        #[cfg(not(feature = "web"))]
+        "gui" => return missing_extension("gui", "web"),
+        #[cfg(feature = "web")]
         "tray" => return ExitCode::from(cmd_tray(&paths, rest) as u8),
+        #[cfg(not(feature = "web"))]
+        "tray" => return missing_extension("tray", "web"),
+        #[cfg(feature = "mail")]
         "mail" => return ExitCode::from(cw_core::mail::cmd(rest)),
+        #[cfg(not(feature = "mail"))]
+        "mail" => return missing_extension("mail", "mail"),
+        #[cfg(feature = "web")]
         "mcp" => return ExitCode::from(cmd_mcp(&paths, rest) as u8),
+        #[cfg(not(feature = "web"))]
+        "mcp" => return missing_extension("mcp", "web"),
         "resume" => match cmd_resume(&paths, rest) {
             ResumeAction::Done(rc) => return ExitCode::from(rc as u8),
             ResumeAction::Exec(cmd) => return exec_or_die(&cmd),
@@ -183,9 +246,14 @@ fn main() -> ExitCode {
                 return ExitCode::from(cmd_rename(&paths, &rargs) as u8);
             }
             if sub == "note" {
+                #[cfg(feature = "vault")]
+                {
                 let mut nargs = vec![first.clone()];
                 nargs.extend(rest[1..].iter().cloned());
                 return ExitCode::from(cmd_note(&paths, &nargs) as u8);
+                }
+                #[cfg(not(feature = "vault"))]
+                return missing_extension("note", "vault");
             }
         }
         match cmd_resume(&paths, argv) {
@@ -223,6 +291,7 @@ fn main() -> ExitCode {
     }
 
     let (cleaned, no_context) = cli::strip_no_context(rest);
+    #[allow(unused_mut)]
     let mut cmd = match cli::build_command(first, &cleaned) {
         Ok(cmd) => cmd,
         Err(err) => {
@@ -232,16 +301,21 @@ fn main() -> ExitCode {
     };
 
     let cw_context_env = env::var("CW_CONTEXT").ok();
+    #[cfg(feature = "vault")]
     if !no_context && cli::wants_context(first, &cleaned, cw_context_env.as_deref()) {
         cmd = attach_context(&paths, first, cmd);
     }
+    #[cfg(not(feature = "vault"))]
+    let _ = no_context;
     if cli::starts_session(first, &cleaned) {
         steer_hint(&paths, cw_context_env.as_deref());
+        #[cfg(feature = "vault")]
         autoexport::maybe_start(&paths);
     }
     exec_or_die(&cmd)
 }
 
+#[cfg(feature = "vault")]
 fn attach_context(paths: &StorePaths, tool: &str, cmd: Vec<String>) -> Vec<String> {
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let got = note::project_context(paths, &cwd, CONTEXT_LIMIT);
@@ -319,8 +393,15 @@ fn steer_hint(paths: &StorePaths, cw_context_env: Option<&str>) {
             .map(|w| format!(", newest {w}"))
             .unwrap_or_default();
         let short = ResolvedRow::short_id_for(&entry.id);
+        #[cfg(feature = "vault")]
+        let hint_tail = format!("; distill: `cw note {n}`");
+        #[cfg(not(feature = "vault"))]
+        let hint_tail = {
+            let _ = n;
+            String::new()
+        };
         eprintln!(
-            "cw: {members_len} sessions here continue {}{when} -- continue: `cw resume {} {short}`; distill: `cw note {n}`",
+            "cw: {members_len} sessions here continue {}{when} -- continue: `cw resume {} {short}`{hint_tail}",
             py_repr(name),
             entry.tool
         );
@@ -348,6 +429,7 @@ fn handle_list(paths: &StorePaths, list_argv: &[String]) -> ExitCode {
     }
     let _ = stdout.flush();
 
+    #[cfg(feature = "vault")]
     autoexport::maybe_start(paths);
     ExitCode::SUCCESS
 }

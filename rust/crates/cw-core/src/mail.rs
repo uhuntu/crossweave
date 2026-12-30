@@ -1,11 +1,9 @@
 //! Local Thunderbird MBOX index. Only the CLI updates the database; queries
 //! and the MCP tools open it read-only.
 use crate::mail_mime::py_strip;
-use regex::Regex;
 use rusqlite::types::ValueRef;
 use rusqlite::{params_from_iter, Connection, OpenFlags, Row};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::{env, io};
 
 const HELP: &str = "cw mail status
@@ -191,44 +189,7 @@ pub fn open_read() -> Result<Connection, String> {
     Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(sql_error)
 }
 
-pub fn han() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"[\x{3400}-\x{9fff}\x{f900}-\x{faff}\x{20000}-\x{323af}]+").unwrap()
-    })
-}
-
-/// Space-separate the characters of every Han run, as the `han` columns store them.
-pub fn han_runs<'a>(fields: impl IntoIterator<Item = &'a str>) -> String {
-    let mut runs = Vec::new();
-    for field in fields {
-        for m in han().find_iter(field) {
-            runs.push(
-                m.as_str()
-                    .chars()
-                    .map(String::from)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
-        }
-    }
-    runs.join(" ")
-}
-
-/// The FTS phrase for the longest Han run in `term`, if any.
-pub fn han_phrase(term: &str) -> Option<String> {
-    let mut best: Option<&str> = None;
-    for m in han().find_iter(term) {
-        if best.is_none_or(|b| m.as_str().chars().count() > b.chars().count()) {
-            best = Some(m.as_str());
-        }
-    }
-    let run = best?;
-    Some(format!(
-        "han : \"{}\"",
-        run.chars().map(String::from).collect::<Vec<_>>().join(" ")
-    ))
-}
+pub use crate::common::{han, han_phrase, han_runs};
 
 fn is_word(term: &str) -> bool {
     !term.is_empty() && term.bytes().all(|c| c.is_ascii_alphanumeric())

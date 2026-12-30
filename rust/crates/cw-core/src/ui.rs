@@ -20,6 +20,7 @@ use crate::cache::write_list_cache;
 use crate::common::{same_path, StorePaths, TOOLS};
 use crate::delete::cmd_delete;
 use crate::model::{list_cache_entry, LightRecord, ResolvedRow};
+#[cfg(feature = "vault")]
 use crate::note::cmd_note;
 use crate::rename::cmd_rename;
 use crate::render::{char_width, clip, clip_tail, display_width, pad, TURNS_WIDTH};
@@ -30,8 +31,12 @@ use crate::vault_index::{
 };
 use crate::zcode::{zcode_cli_on_path, zcode_tui_known_missing};
 
+#[cfg(feature = "vault")]
 pub const KEYS_HELP: &str = "↑↓ move  →← unfold  / filter  Tab tool  . dir  Enter resume  \
 v view  h handoff  n note  r rename  d delete  q quit";
+#[cfg(not(feature = "vault"))]
+pub const KEYS_HELP: &str = "↑↓ move  →← unfold  / filter  Tab tool  . dir  Enter resume  \
+v view  h handoff  r rename  d delete  q quit";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowKind {
@@ -574,6 +579,7 @@ impl Picker {
                 return Some(PickerAction::Quit);
             }
             UiKey::Enter => return (!self.shown.is_empty()).then_some(PickerAction::Resume),
+            #[cfg(feature = "vault")]
             UiKey::Char('n') => return (!self.shown.is_empty()).then_some(PickerAction::Note),
             UiKey::Char('d') => return (!self.shown.is_empty()).then_some(PickerAction::Delete),
             UiKey::Char('r') => return (!self.shown.is_empty()).then_some(PickerAction::Rename),
@@ -1010,7 +1016,13 @@ fn run_action(paths: &StorePaths, action: &PickerAction, row: &str, tool: &str, 
     println!("\n[{tool}] {sid}");
     match action {
         PickerAction::Note => {
+            #[cfg(feature = "vault")]
             cmd_note(paths, &[row.to_string()]);
+            #[cfg(not(feature = "vault"))]
+            {
+                let _ = (paths, row);
+                eprintln!("cw ui: built without the vault extension");
+            }
         }
         PickerAction::Delete => {
             cmd_delete(paths, &[row.to_string()]);
@@ -1340,6 +1352,7 @@ mod tests {
     #[test]
     fn action_keys_name_the_command_for_the_highlighted_row() {
         let mut p = make_picker(sample_items(), &[]);
+        #[cfg(feature = "vault")]
         assert_eq!(p.key(UiKey::Char('n'), 10), Some(PickerAction::Note));
         assert_eq!(p.key(UiKey::Char('d'), 10), Some(PickerAction::Delete));
         assert_eq!(p.key(UiKey::Char('r'), 10), Some(PickerAction::Rename));

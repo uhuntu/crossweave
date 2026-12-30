@@ -217,14 +217,44 @@ fn replace_standalone_word_cw(text: &str, name: &str) -> String {
     out
 }
 
+fn usage_text() -> String {
+    let mut text = USAGE.to_string();
+    if !(cfg!(feature = "mail")
+        && cfg!(feature = "vault")
+        && cfg!(feature = "web")
+        && cfg!(feature = "machines"))
+    {
+        let mut ext = Vec::new();
+        if cfg!(feature = "mail") {
+            ext.push("mail");
+        }
+        if cfg!(feature = "vault") {
+            ext.push("vault");
+        }
+        if cfg!(feature = "web") {
+            ext.push("web");
+        }
+        if cfg!(feature = "machines") {
+            ext.push("machines");
+        }
+        let list = if ext.is_empty() {
+            "none".to_string()
+        } else {
+            ext.join(", ")
+        };
+        text.push_str(&format!("\nOptional extensions in this build: {list}.\n"));
+    }
+    text
+}
+
 pub fn usage(name: &str) -> String {
     // On Windows the program is `cx.exe`; the command the user typed is `cx`.
     let name = invoked_name(Some(name), None);
     let name = name.as_str();
     if name.is_empty() || name == "cw" || name.contains('.') {
-        return USAGE.to_string();
+        return usage_text();
     }
-    replace_standalone_word_cw(USAGE, name)
+    replace_standalone_word_cw(&usage_text(), name)
 }
 
 /// The command name a user typed: the `CW_PROG` a launcher script sets, else argv[0]'s file

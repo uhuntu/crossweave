@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::exporter::sha256_digest;
+use crate::common::sha256_digest;
 
 pub const AUTH_CODE_TTL_SECS: u64 = 120;
 pub const ACCESS_TOKEN_TTL_SECS: u64 = 3600 * 12;

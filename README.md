@@ -175,6 +175,12 @@ cargo test --manifest-path rust/Cargo.toml --locked
 cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
+Optional extensions are Cargo features (`mail`, `vault`, `web`, `machines`; all enabled by default). `web` enables `vault` and `mail`. To build the core five capabilities only:
+
+```bash
+cargo build --manifest-path rust/Cargo.toml --locked --no-default-features
+```
+
 Integration tests compare `cw` against golden fixtures ([rust/crates/cw-cli/tests/fixtures/README.md](rust/crates/cw-cli/tests/fixtures/README.md)); `CW_BLESS=1` re-records them after an intentional change.
 
 ## What this isn't

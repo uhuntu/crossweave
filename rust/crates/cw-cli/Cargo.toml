@@ -8,8 +8,15 @@ license.workspace = true
 name = "cw"
 path = "src/main.rs"
 
+[features]
+default = ["mail", "vault", "web", "machines"]
+mail = ["cw-core/mail"]
+vault = ["cw-core/vault"]
+web = ["cw-core/web"]
+machines = ["cw-core/machines"]
+
 [dependencies]
-cw-core = { path = "../cw-core" }
+cw-core = { path = "../cw-core", default-features = false }
 
 [dev-dependencies]
 libc = "0.2"

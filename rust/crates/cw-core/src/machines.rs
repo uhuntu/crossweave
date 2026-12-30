@@ -16,6 +16,7 @@ use crate::common::{
     TOOLS, TOOL_STARTED_TITLES,
 };
 use crate::model::LightRecord;
+#[cfg(feature = "vault")]
 use crate::note;
 use crate::render::py_repr;
 use crate::stores::{
@@ -43,16 +44,7 @@ const NO_TTY_NOISE: &[&str] = &[
     "no job control in this shell",
 ];
 
-#[derive(Debug, Clone)]
-pub struct RemoteSession {
-    pub tool: String,
-    pub id: String,
-    pub title: String,
-    pub cwd: String,
-    pub ts: f64,
-    pub machine: String,
-    pub ssh: Option<String>,
-}
+pub use crate::model::RemoteSession;
 
 #[derive(Debug, Clone)]
 pub struct RemoteIndex {
@@ -751,6 +743,7 @@ fn pull_one(
 }
 
 pub fn mirror_notes(paths: &StorePaths, indexes: &[RemoteIndex], prog: &str) {
+    #[cfg(feature = "vault")]
     for index in indexes {
         let Some(ref notes) = index.notes else {
             continue;
@@ -763,6 +756,8 @@ pub fn mirror_notes(paths: &StorePaths, indexes: &[RemoteIndex], prog: &str) {
             }
         }
     }
+    #[cfg(not(feature = "vault"))]
+    let _ = (paths, indexes, prog);
 }
 
 pub fn pull_remote_indexes(
@@ -1425,11 +1420,14 @@ pub fn cmd_machines(paths: &StorePaths, args: &[String]) -> i32 {
         return if missing.is_empty() { 0 } else { 1 };
     }
     if args.len() == 1 && args[0] == "--notes" {
+        #[cfg(feature = "vault")]
         let notes = paths
             .vault_dir
             .as_deref()
             .map(note::export_notes)
             .unwrap_or_default();
+        #[cfg(not(feature = "vault"))]
+        let notes: Vec<Value> = Vec::new();
         let payload = json!({
             "schema": SCHEMA,
             "machine": machine_name(),

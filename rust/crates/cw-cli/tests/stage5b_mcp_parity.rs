@@ -5,7 +5,7 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::process::Command;
 
-use cw_core::exporter::sha256_digest;
+use cw_core::common::sha256_digest;
 use cw_core::mcp_auth::{base64url_nopad, url_encode_component, PasswordOAuthProvider};
 use cw_core::mcp_server::{build_allowed_hosts, spawn_server, McpConfig};
 use cw_core::mcp_tools;

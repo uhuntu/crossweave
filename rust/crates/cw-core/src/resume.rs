@@ -10,6 +10,7 @@ use regex::Regex;
 
 use crate::cache::{listing_age_warning, read_list_cache};
 use crate::common::{now_epoch_secs, same_path, StorePaths, TOOLS};
+#[cfg(feature = "machines")]
 use crate::machines::resume_remote;
 use crate::stores::{agy, codex, kimi, resolve_tool, session_cwd, session_handoff_details, zcode as zcode_store};
 use crate::zcode::{
@@ -585,15 +586,26 @@ pub fn cmd_resume(paths: &StorePaths, args: &[String]) -> ResumeAction {
                 }
             }
             if let Some(ref machine) = entry.machine {
-                let rc = resume_remote(
-                    machine,
-                    entry.ssh.as_deref(),
-                    &entry.tool,
-                    &entry.id,
-                    rest,
-                    forced_cwd.as_deref(),
-                );
-                return ResumeAction::Done(rc);
+                #[cfg(feature = "machines")]
+                {
+                    let rc = resume_remote(
+                        machine,
+                        entry.ssh.as_deref(),
+                        &entry.tool,
+                        &entry.id,
+                        rest,
+                        forced_cwd.as_deref(),
+                    );
+                    return ResumeAction::Done(rc);
+                }
+                #[cfg(not(feature = "machines"))]
+                {
+                    let _ = (machine, rest, forced_cwd);
+                    eprintln!(
+                        "cw resume: remote rows require a build with the 'machines' feature"
+                    );
+                    return ResumeAction::Done(1);
+                }
             }
             let scoped_paths = paths.with_extra_home(entry.extra_home.as_deref());
             let mut forwarded_extra = rest;

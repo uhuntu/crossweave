@@ -44,3 +44,4 @@ jobs:
         with:
           workspaces: rust
       - run: cargo test --manifest-path rust/Cargo.toml --locked
+      - run: cargo check --manifest-path rust/Cargo.toml --locked --no-default-features
