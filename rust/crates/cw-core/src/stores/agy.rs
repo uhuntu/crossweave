@@ -58,19 +58,31 @@ fn open_ro(db: &Path) -> Option<Connection> {
     .ok()
 }
 
+/// Go writes its zero time (year 1) for summaries the runtime never filled in.
+/// That parses to a large negative epoch; every unset or pre-epoch stamp reads
+/// as 0.0 ("?"), not a huge month count.
+fn positive_ts(ts: f64) -> f64 {
+    if ts > 0.0 {
+        ts.trunc()
+    } else {
+        0.0
+    }
+}
+
+fn epoch_secs(value: f64) -> f64 {
+    positive_ts(if value > 1e12 { value / 1000.0 } else { value })
+}
+
 fn parse_ts_str(raw: &str) -> f64 {
     let text = raw.trim();
     if text.is_empty() {
         return 0.0;
     }
     if let Some(ts) = parse_iso_ts(text) {
-        return ts.trunc();
+        return positive_ts(ts);
     }
     if let Ok(num) = text.parse::<f64>() {
-        if num > 1e12 {
-            return (num / 1000.0).trunc();
-        }
-        return num.trunc();
+        return epoch_secs(num);
     }
     0.0
 }
@@ -78,27 +90,29 @@ fn parse_ts_str(raw: &str) -> f64 {
 fn ts_from_ref(val: ValueRef<'_>) -> f64 {
     match val {
         ValueRef::Null => 0.0,
-        ValueRef::Integer(i) => {
-            let f = i as f64;
-            if f > 1e12 {
-                (f / 1000.0).trunc()
-            } else {
-                f.trunc()
-            }
-        }
-        ValueRef::Real(f) => {
-            if f > 1e12 {
-                (f / 1000.0).trunc()
-            } else {
-                f.trunc()
-            }
-        }
+        ValueRef::Integer(i) => epoch_secs(i as f64),
+        ValueRef::Real(f) => epoch_secs(f),
         ValueRef::Text(bytes) => {
             let s = String::from_utf8_lossy(bytes);
             parse_ts_str(&s)
         }
         _ => 0.0,
     }
+}
+
+/// An agy summary row the runtime created but never filled in: zero time, no
+/// title or preview, and no transcript on disk. Default listings skip it.
+fn is_placeholder_row(
+    paths: &StorePaths,
+    sid: &str,
+    ts: f64,
+    stored_title: Option<&str>,
+    preview: Option<&str>,
+) -> bool {
+    ts == 0.0
+        && stored_title.is_none_or(|s| s.trim().is_empty())
+        && preview.is_none_or(|s| s.trim().is_empty())
+        && transcript_path(paths, sid).is_none()
 }
 
 fn percent_decode(input: &str) -> String {
@@ -681,6 +695,19 @@ pub fn light_records(paths: &StorePaths, show_all: bool) -> Vec<LightRecord> {
                 continue;
             }
             let ts = row.get_ref(3).map(ts_from_ref).unwrap_or(0.0);
+            let stored_title: Option<String> = row.get(1).ok().flatten();
+            let preview: Option<String> = row.get(2).ok().flatten();
+            if !show_all
+                && is_placeholder_row(
+                    paths,
+                    &sid,
+                    ts,
+                    stored_title.as_deref(),
+                    preview.as_deref(),
+                )
+            {
+                continue;
+            }
             if let Some(prev) = by_id.get(&sid) {
                 if extra_home.is_some() && prev.extra_home.is_none() {
                     continue;
@@ -689,8 +716,6 @@ pub fn light_records(paths: &StorePaths, show_all: bool) -> Vec<LightRecord> {
                     continue;
                 }
             }
-            let stored_title: Option<String> = row.get(1).ok().flatten();
-            let preview: Option<String> = row.get(2).ok().flatten();
             let ws_uris: Option<String> = row.get(4).ok().flatten();
             let cwd = workspace_cwd(ws_uris.as_deref());
             let title = row_title(
@@ -1041,5 +1066,54 @@ mod tests {
         assert!(!is_approval_prompt(
             "Please inspect <untrusted_data_20b72cab89c8e446>"
         ));
+    }
+
+    #[test]
+    fn go_zero_time_and_negative_stamps_read_as_unknown() {
+        assert_eq!(parse_ts_str("0001-01-01 00:00:00+00:00"), 0.0);
+        assert_eq!(parse_ts_str("-1"), 0.0);
+        assert!(parse_ts_str("2026-12-30 06:38:17.216397595+00:00") > 0.0);
+        assert_eq!(crate::common::relative_time(0.0, 1_800_000_000.0), "?");
+    }
+
+    #[test]
+    fn hides_empty_placeholder_summaries_from_default_listing() {
+        let root = std::env::temp_dir().join(format!("cw_agy_placeholder_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let paths = StorePaths::for_home(&root);
+        let agy_dir = root.join(".gemini").join("antigravity");
+        fs::create_dir_all(&agy_dir).unwrap();
+        let con = Connection::open(agy_dir.join("conversation_summaries.db")).unwrap();
+        con.execute_batch(
+            "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, \
+             title TEXT, preview TEXT, last_modified_time TEXT, workspace_uris TEXT, \
+             parent_conversation_id TEXT, nesting_depth INTEGER);",
+        )
+        .unwrap();
+        let ws = format!(r#"["file://{}"]"#, root.display());
+        con.execute(
+            "INSERT INTO conversation_summaries VALUES \
+             ('empty-placeholder', '', '', '0001-01-01 00:00:00+00:00', ?1, NULL, 0)",
+            params![ws],
+        )
+        .unwrap();
+        con.execute(
+            "INSERT INTO conversation_summaries VALUES \
+             ('real-session', 'Real work', '', '2026-12-30T00:00:00Z', ?1, NULL, 0)",
+            params![ws],
+        )
+        .unwrap();
+        drop(con);
+
+        let visible = light_records(&paths, false);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, "real-session");
+
+        let all = light_records(&paths, true);
+        assert_eq!(all.len(), 2);
+        let placeholder = all.iter().find(|r| r.id == "empty-placeholder").unwrap();
+        assert_eq!(placeholder.ts, 0.0);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

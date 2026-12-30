@@ -1104,7 +1104,7 @@ pub fn title_or_placeholder(title: Option<String>, fallback: Option<String>) -> 
 }
 
 pub fn relative_time(ts: f64, now: f64) -> String {
-    if ts == 0.0 {
+    if ts.is_nan() || ts <= 0.0 {
         return "?".to_string();
     }
     let mut delta = now - ts;
