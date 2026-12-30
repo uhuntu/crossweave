@@ -301,6 +301,33 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
     state.messages = [];
     await state.commands.get('crossweave.renameSession')({ ...claude, extra_home: '/mnt/other' });
     assert.ok(state.messages.some(([kind, msg]) => kind === 'warn' && msg.includes('外部目录')));
+
+    // With shell integration available, wait for the prompt before executing
+    // instead of writing into the PTY early (which echoes the command twice).
+    state.shellCallbacks = [];
+    state.shellExecuted = [];
+    vscode.window.onDidChangeTerminalShellIntegration = (cb) => {
+      state.shellCallbacks.push(cb);
+      return {
+        dispose() {
+          state.shellCallbacks = state.shellCallbacks.filter((item) => item !== cb);
+        },
+      };
+    };
+    await state.commands.get('crossweave.resumeSession')(claude);
+    const shellTerminal = state.terminals[state.terminals.length - 1];
+    assert.equal(shellTerminal.sent.length, 0);
+    assert.equal(state.shellCallbacks.length, 1);
+    state.shellCallbacks[0]({
+      terminal: shellTerminal,
+      shellIntegration: {
+        executeCommand(text) {
+          state.shellExecuted.push(text);
+        },
+      },
+    });
+    assert.deepEqual(state.shellExecuted, [`${fakeCw} resume claude claude-1`]);
+    assert.equal(shellTerminal.sent.length, 0);
   } finally {
     for (const sub of context.subscriptions) {
       if (sub && typeof sub.dispose === 'function') sub.dispose();

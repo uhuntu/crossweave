@@ -179,6 +179,43 @@ function truncate(text, max) {
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
+function runInTerminal(terminal, command) {
+  const execute = (shellIntegration) => {
+    try {
+      shellIntegration.executeCommand(command);
+    } catch (_) {
+      terminal.sendText(command, true);
+    }
+  };
+  if (typeof vscode.window.onDidChangeTerminalShellIntegration !== 'function') {
+    terminal.sendText(command, true);
+    return;
+  }
+  if (terminal.shellIntegration) {
+    execute(terminal.shellIntegration);
+    return;
+  }
+  let settled = false;
+  let timer;
+  const disposable = vscode.window.onDidChangeTerminalShellIntegration((event) => {
+    if (settled || event.terminal !== terminal) return;
+    settled = true;
+    clearTimeout(timer);
+    disposable.dispose();
+    execute(event.shellIntegration);
+  });
+  timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    disposable.dispose();
+    if (terminal.shellIntegration) {
+      execute(terminal.shellIntegration);
+    } else {
+      terminal.sendText(command, true);
+    }
+  }, 1500);
+}
+
 class SessionProvider {
   constructor() {
     this.emitter = new vscode.EventEmitter();
@@ -384,7 +421,7 @@ function activate(context) {
     if (cwd) options.cwd = cwd;
     const terminal = vscode.window.createTerminal(options);
     terminal.show(true);
-    terminal.sendText(command, true);
+    runInTerminal(terminal, command);
     vscode.window.setStatusBarMessage(`已在终端启动: ${command}`, 4000);
   }
 
