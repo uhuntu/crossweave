@@ -14,6 +14,8 @@ One native Rust binary (`cw`) that weaves your AI coding-agent CLIs — [Claude 
 
 No daemon, no config file, no runtime to install: `cw` reads each tool's on-disk session store directly. Formerly named `clisweave` (and `aimux` before that); `cx` ships alongside `cw`.
 
+The **core** is deliberately small — five capabilities: **wrapper** (`cw <tool> ...`), **sessions** (`cw`, `cw sessions`, `cw show`, `cw rename`, `cw delete`, `cw doctor`), **search** (`cw search`), **resume** (`cw resume` / `cw <N>`), and **handoff** (`cw <N> <tool>`). Everything else is an optional extension, zero setup unless used, and never required by the core path.
+
 ![crossweave demo: a unified session list across claude/codex/kimi/step/zcode, then an LLM-judged topic search narrowing it down to the one relevant session](assets/demo.gif)
 
 > **Optional extensions** (same binary, zero setup unless used): [Vault notes, wiki & project memory](docs/vault-and-memory.md) · [Local web workspace & MCP server](docs/web-and-mcp.md) · [Multi-machine & dual-boot extra homes](docs/multi-machine.md) · [Thunderbird mail indexing](docs/mail.md).
@@ -154,7 +156,7 @@ Anything after `--`, or any unrecognized flag, passes straight through to the un
 
 Tool-started internal sessions (Codex approval reviews, subagents, `cw search` judge runs, empty Claude `/clear` stubs) are hidden by default and shown with `--all`. Run `cw doctor` to verify every store is readable and not silently broken by an upstream format change.
 
-## Optional features & guides
+## Optional extensions & guides
 
 | Guide | What it covers |
 |---|---|

@@ -89,6 +89,12 @@ pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|a
        cw ask "<question>"      # answer from the vault, citing its pages; --save files the answer back
        cw ui                  # pick a session: type to filter, Enter resumes, v views, h/n/r/d hand off/note/rename/delete
 
+Core capabilities: wrapper (`cw <tool>`), sessions (`cw sessions`), search (`cw search`),
+resume (`cw resume`), and handoff (`cw <N> <tool>`). Everything else is an optional
+extension, zero setup unless used: notes/wiki/memory (`cw note|wiki|memory|ask`), LLM Wiki
+export (`cw export`), web/MCP/tray (`cw web|chat|mcp|tray`), multi-machine (`cw machines`),
+and mail (`cw mail`).
+
 Common options (translated per-tool, all optional):
   -p, --print              Non-interactive: print response and exit
   -c, --continue           Continue the most recent session in this directory
