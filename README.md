@@ -92,6 +92,8 @@ cw search "katago" --tool claude --why     # filter by tool and print full reaso
 
 # Maintain & inspect
 cw rename 12 "USB 枚举握手排查"            # rename in the tool's native store (or `cw 12 rename`)
+cw rename claude cs-1 "USB 枚举握手排查"    # or target a session directly by tool + id prefix
+cw rename claude cs-1                      # no title: the judge proposes one
 cw rename --trivial                        # let the judge propose titles for trivial rows
 cw delete 7                                # move row 7 to ~/.cache/crossweave/deleted/ with backup
 cw stats                                   # session counts per tool, span, top directories
@@ -133,7 +135,7 @@ Anything after `--`, or any unrecognized flag, passes straight through to the un
 
 ### Renaming & deleting sessions
 
-- **`cw rename`** writes native titles directly into **zcode**, **codex**, **claude**, **step**, **pi**, **kimi**, and **mcode** (`cw 12 rename` with no title asks the judge for a suggestion; `cw rename --trivial` sweeps trivial titles with confirmation).
+- **`cw rename`** writes native titles directly into **zcode**, **agy**, **codex**, **claude**, **step**, **pi**, **kimi**, **kiro**, and **mcode** (`cw rename <tool> <id> <title>` targets one session directly; `cw 12 rename` or `cw rename <tool> <id>` with no title asks the judge for a suggestion; `cw rename --trivial` sweeps trivial titles with confirmation).
 - **`cw delete`** moves the selected session's files into `~/.cache/crossweave/deleted/` with a `manifest.json` for manual recovery (asks `y/N`; `-y` skips). Refuses live `mcode` sessions active in the last 5 minutes, and does not touch database-only ZCode/OpenCode or remote rows.
 
 ## How session listing works

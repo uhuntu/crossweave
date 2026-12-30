@@ -65,6 +65,12 @@
         "category": "Crossweave"
       },
       {
+        "command": "crossweave.renameSession",
+        "title": "重命名会话",
+        "icon": "$(edit)",
+        "category": "Crossweave"
+      },
+      {
         "command": "crossweave.showSession",
         "title": "查看会话内容",
         "icon": "$(open-preview)",
@@ -112,6 +118,11 @@
           "group": "inline@2"
         },
         {
+          "command": "crossweave.renameSession",
+          "when": "view == crossweave.sessions && viewItem == crossweaveSession",
+          "group": "inline@3"
+        },
+        {
           "command": "crossweave.resumeSession",
           "when": "view == crossweave.sessions && viewItem == crossweaveSession",
           "group": "1_actions@1"
@@ -122,9 +133,14 @@
           "group": "1_actions@2"
         },
         {
-          "command": "crossweave.copyResumeCommand",
+          "command": "crossweave.renameSession",
           "when": "view == crossweave.sessions && viewItem == crossweaveSession",
           "group": "1_actions@3"
+        },
+        {
+          "command": "crossweave.copyResumeCommand",
+          "when": "view == crossweave.sessions && viewItem == crossweaveSession",
+          "group": "1_actions@4"
         }
       ]
     },

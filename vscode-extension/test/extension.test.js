@@ -47,6 +47,7 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
     '    esac',
     '    ;;',
     "  show) printf '# Conversation\\n\\nHello from fake cw\\n' ;;",
+    '  rename) echo "renamed: Fake session -> new title" ;;',
     '  *) echo "unexpected args: $*" >&2; exit 2 ;;',
     'esac',
   ].join('\n') + '\n');
@@ -277,6 +278,29 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
     );
     const showLog = fs.readFileSync(logPath, 'utf8');
     assert.match(showLog, /show claude claude-1/);
+
+    state.inputBoxResult = 'Fix build engine v2';
+    await state.commands.get('crossweave.renameSession')(claude);
+    const renameLines = fs.readFileSync(logPath, 'utf8').trim().split('\n');
+    assert.equal(renameLines.slice(-2)[0], 'rename claude claude-1 Fix build engine v2');
+    assert.equal(renameLines.slice(-1)[0], 'sessions --json --limit all');
+    assert.ok(
+      state.messages.some(([, msg]) => msg.includes('renamed: Fake session -> new title'))
+    );
+
+    state.inputBoxResult = '   ';
+    await state.commands.get('crossweave.renameSession')(claude);
+    const suggestLines = fs.readFileSync(logPath, 'utf8').trim().split('\n');
+    assert.equal(suggestLines.slice(-2)[0], 'rename claude claude-1');
+
+    state.inputBoxResult = undefined;
+    const beforeCancel = fs.readFileSync(logPath, 'utf8').trim().split('\n').length;
+    await state.commands.get('crossweave.renameSession')(claude);
+    assert.equal(fs.readFileSync(logPath, 'utf8').trim().split('\n').length, beforeCancel);
+
+    state.messages = [];
+    await state.commands.get('crossweave.renameSession')({ ...claude, extra_home: '/mnt/other' });
+    assert.ok(state.messages.some(([kind, msg]) => kind === 'warn' && msg.includes('外部目录')));
   } finally {
     for (const sub of context.subscriptions) {
       if (sub && typeof sub.dispose === 'function') sub.dispose();

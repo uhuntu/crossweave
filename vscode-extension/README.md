@@ -7,9 +7,10 @@
 - 侧边栏列出所有工具（claude / codex / kimi / step / pi / opencode / zcode / agy / kiro / mcode）的会话
 - 会话按时间倒序显示标题、工具、相对时间、所在目录
 - 单击会话在终端执行 `cw resume <tool> <id>`
+- 行内按钮重命名会话（`cw rename <tool> <id> <title>`，留空则让 judge 生成建议）
 - 行内按钮查看会话原文（`cw show <tool> <id>`，以 Markdown 打开）
 - 工具栏：刷新、关键字过滤、工具筛选、仅当前目录
-- 右键菜单：恢复会话、查看会话内容、复制恢复命令
+- 右键菜单：恢复会话、重命名会话、查看会话内容、复制恢复命令
 
 ## 运行前要求
 

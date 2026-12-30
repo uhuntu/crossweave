@@ -56,6 +56,8 @@ pub const USAGE: &str = r#"Usage: cw <claude|codex|kimi|step|pi|opencode|zcode|a
        cw delete <N> [-y]
        cw <N> rename <title>    # row first, the shape `cw <N> <tool>` reads in
        cw <N> rename             # no title: the judge proposes one, and it is applied
+       cw rename <tool> <id> <title>   # target one session directly by id prefix
+       cw rename <tool> <id>           # no title: the judge proposes one
        cw update [tools|all]
        cw stats [--tool T]
        cw doctor [--tool T | --mail]

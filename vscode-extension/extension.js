@@ -131,7 +131,7 @@ function sessionTooltip(session) {
   if (session.topic_members && session.topic_members.length > 1) {
     md.appendMarkdown(`- 同一主题: ${session.topic_members.length} 个会话\n`);
   }
-  md.appendMarkdown('\n单击在终端恢复，使用右侧按钮查看内容。');
+  md.appendMarkdown('\n单击在终端恢复，使用右侧按钮重命名或查看内容。');
   return md;
 }
 
@@ -388,6 +388,38 @@ function activate(context) {
     vscode.window.setStatusBarMessage(`已在终端启动: ${command}`, 4000);
   }
 
+  async function renameSession(arg) {
+    const session = await ensureSession(arg, '选择要重命名的会话');
+    if (!session) return;
+    if (session.machine) {
+      vscode.window.showWarningMessage('这是另一台机器上的会话，暂不支持在扩展中重命名。');
+      return;
+    }
+    if (session.extra_home) {
+      vscode.window.showWarningMessage('外部目录的会话为只读，暂不支持重命名。');
+      return;
+    }
+    const current = session.title && session.title !== '(no title)' ? session.title : '';
+    const value = await vscode.window.showInputBox({
+      prompt: '输入新的会话标题（留空让 judge 生成建议）',
+      value: current,
+    });
+    if (value === undefined) return;
+    const title = value.trim();
+    const args = ['rename', session.tool, session.id];
+    if (title) args.push(title);
+    const cwd = existingDir(session.cwd) ? session.cwd : workspaceFolderPath();
+    let out;
+    try {
+      out = await runCw(args, { cwd });
+    } catch (err) {
+      vscode.window.showErrorMessage(`重命名失败: ${err.message}`);
+      return;
+    }
+    await provider.refresh();
+    vscode.window.setStatusBarMessage((out || '').trim() || '已重命名会话', 4000);
+  }
+
   async function showSession(arg) {
     const session = await ensureSession(arg, '选择要查看的会话');
     if (!session) return;
@@ -433,6 +465,7 @@ function activate(context) {
     'crossweave.selectTool': selectTool,
     'crossweave.toggleHere': toggleHere,
     'crossweave.resumeSession': resumeSession,
+    'crossweave.renameSession': renameSession,
     'crossweave.showSession': showSession,
     'crossweave.copyResumeCommand': copyResumeCommand,
   };

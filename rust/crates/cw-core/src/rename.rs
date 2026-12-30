@@ -22,7 +22,7 @@ use crate::search::{
 use crate::stores::codex::CODEX_BOILERPLATE_PREFIXES;
 use crate::stores::{
     agy, codex, find_record, gather_light_records, handoff_source_of, kimi, mcode, resolve_row,
-    resolve_title_and_cwd, session_messages, snippet_for, HANDOFF_MAX_DEPTH,
+    resolve_title_and_cwd, resolve_tool, session_messages, snippet_for, HANDOFF_MAX_DEPTH,
 };
 
 pub const LIVE_SECONDS: f64 = 5.0 * 60.0;
@@ -1055,9 +1055,12 @@ fn usage() -> i32 {
     eprintln!(
         concat!(
             "Usage: cw rename <N> <title>   (or: cw <N> rename <title>)\n",
+            "       cw rename <tool> <id> <title>\n",
             "       cw <N> rename            (no title: the judge proposes one)\n",
+            "       cw rename <tool> <id>    (no title: the judge proposes one)\n",
             "       cw rename --auto [<N>... | --trivial] [-y] [--judge T]\n",
-            "  <N> is a row from the last `cw`/`cw sessions` listing. Renames\n",
+            "  <N> is a row from the last `cw`/`cw sessions` listing; <tool> <id>\n",
+            "  targets one session directly (an id prefix is accepted). Renames\n",
             "  write through to the store itself (zcode, codex, claude, step,\n",
             "  pi, kimi, mcode).\n",
             "  A bare `cw <N> rename` asks the judge for a title for that one\n",
@@ -1069,14 +1072,102 @@ fn usage() -> i32 {
     2
 }
 
+fn resolve_tool_record(
+    paths: &StorePaths,
+    tool: &str,
+    prefix: &str,
+) -> Result<LightRecord, String> {
+    let matches = resolve_tool(paths, tool, prefix);
+    let full_id = if matches.len() == 1 {
+        matches[0].clone()
+    } else if matches.is_empty() {
+        prefix.to_string()
+    } else {
+        let mut why = format!(
+            "ambiguous id '{prefix}' for {tool}, matches:\n"
+        );
+        for m in matches {
+            why.push_str(&format!("  {m}\n"));
+        }
+        return Err(why.trim_end().to_string());
+    };
+    let Some(r) = find_record(paths, tool, &full_id) else {
+        return Err(format!(
+            "{tool} {} is not in the store",
+            short_id(&full_id)
+        ));
+    };
+    if let Some(ref extra_home) = r.extra_home {
+        return Err(format!(
+            "{} {} lives in read-only extra home {extra_home} -- refusing to modify",
+            r.tool,
+            short_id(&r.id)
+        ));
+    }
+    Ok(r)
+}
+
+fn rename_by_id(
+    paths: &StorePaths,
+    tool: &str,
+    id: &str,
+    title_args: &[String],
+    judge: &str,
+    judge_explicit: bool,
+) -> i32 {
+    if !crate::cli::is_tool(tool) {
+        eprintln!("cw rename: unknown tool '{tool}'");
+        return 2;
+    }
+    let r = match resolve_tool_record(paths, tool, id) {
+        Ok(r) => r,
+        Err(why) => {
+            eprintln!("cw rename: {why}");
+            return 1;
+        }
+    };
+    if !RENAMABLE.contains(&r.tool.as_str()) {
+        not_renamable(&r);
+        return 1;
+    }
+    let title = title_args.join(" ").trim().to_string();
+    if title.is_empty() {
+        return rename_suggested(paths, &r, judge, judge_explicit);
+    }
+    let (old, _) = resolve_title_and_cwd(paths, &r, 0);
+    if !apply_rename(paths, &r, &title) {
+        eprintln!(
+            "cw rename: {} {}: the store did not take the rename",
+            r.tool,
+            short_id(&r.id)
+        );
+        return 1;
+    }
+    println!("renamed: {old} -> {title}");
+    0
+}
+
 fn rename_manual(
     paths: &StorePaths,
     positional: &[String],
     judge: &str,
     judge_explicit: bool,
 ) -> i32 {
-    if positional.is_empty() || !is_ascii_digits(&positional[0]) {
+    if positional.is_empty() {
         return usage();
+    }
+    if !is_ascii_digits(&positional[0]) {
+        if positional.len() < 2 || !crate::cli::is_tool(&positional[0]) {
+            return usage();
+        }
+        return rename_by_id(
+            paths,
+            &positional[0],
+            &positional[1],
+            &positional[2..],
+            judge,
+            judge_explicit,
+        );
     }
     let Ok(n) = positional[0].parse::<usize>() else {
         return usage();
@@ -1641,6 +1732,65 @@ mod tests {
             }],
         );
         assert_eq!(cmd_rename(&paths, &["1".into(), "Cannot rename".into()]), 1);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn rename_by_tool_id_resolves_prefix_and_rejects_bad_targets() {
+        let (tmp, paths) = tmp_paths("by_id");
+        let claude_proj = paths.claude_projects.join("-w");
+        fs::create_dir_all(&claude_proj).unwrap();
+        let claude_path = claude_proj.join("cs-abc.jsonl");
+        fs::write(
+            &claude_path,
+            "{\"type\":\"user\",\"sessionId\":\"cs-abc\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            cmd_rename(
+                &paths,
+                &["claude".into(), "cs-".into(), "By id".into()]
+            ),
+            0
+        );
+        assert_eq!(
+            claude::custom_title(&claude_path).as_deref(),
+            Some("By id")
+        );
+
+        fs::write(
+            claude_proj.join("cs-abd.jsonl"),
+            "{\"type\":\"user\",\"sessionId\":\"cs-abd\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            cmd_rename(
+                &paths,
+                &["claude".into(), "cs-a".into(), "Ambiguous".into()]
+            ),
+            1
+        );
+        assert_eq!(
+            claude::custom_title(&claude_path).as_deref(),
+            Some("By id")
+        );
+
+        assert_eq!(
+            cmd_rename(
+                &paths,
+                &["claude".into(), "missing".into(), "Nope".into()]
+            ),
+            1
+        );
+        assert_eq!(
+            cmd_rename(
+                &paths,
+                &["bogus".into(), "cs-abc".into(), "Nope".into()]
+            ),
+            2
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }
