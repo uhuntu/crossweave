@@ -1,14 +1,12 @@
-//! Reader-level fixtures for the six stores without recorded Python cases in
-//! `fixtures/readers.json`: step, pi, opencode, zcode, agy and mcode.
-//! Each test builds a minimal synthetic store and checks the reader surface the
-//! listing, search and handoff paths consume.
+//! Additional reader fixtures, including reduced versioned records documented
+//! in fixtures/README.md. Each test uses an isolated store.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cw_core::common::StorePaths;
-use cw_core::stores::{agy, mcode, opencode, step, zcode};
+use cw_core::stores::{agy, codex, mcode, opencode, step, zcode};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -59,6 +57,27 @@ fn pairs(messages: Vec<(String, String)>) -> Value {
 }
 
 #[test]
+fn codex_0_180_0_reader_fixture() {
+    let home = TempHome::new("codex");
+    let paths = home.paths();
+    let sid = "01234567-89ab-4cde-8123-456789abcdef";
+    let dir = paths.codex_home.join("sessions/2026/02/01");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("rollout-2026-02-01T07-00-00-{sid}.jsonl"));
+    fs::write(&file, include_str!("fixtures/codex-0.180.0.jsonl")).unwrap();
+
+    let records = codex::light_records(&paths);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].id, sid);
+    assert_eq!(records[0].cwd.as_deref(), Some("/w"));
+    assert_eq!(codex::rollout_title(&file), "Check the parser");
+    assert_eq!(
+        pairs(codex::handoff_messages(&file)),
+        json!([["user", "Check the parser"], ["assistant", "Parser checked."]])
+    );
+}
+
+#[test]
 fn step_reader_fixture() {
     let home = TempHome::new("step");
     let paths = home.paths();
@@ -66,15 +85,8 @@ fn step_reader_fixture() {
         .step_sessions
         .join("proj")
         .join("2026-02-01T07-00-00_step-sess-0001.jsonl");
-    write_lines(
-        &file,
-        &[
-            json!({"type": "session", "id": "step-sess-0001", "cwd": "/w", "timestamp": "2026-02-01T07:00:00Z"}),
-            json!({"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "Optimize step prompt scanner"}]}}),
-            json!({"type": "message", "message": {"role": "assistant", "content": [{"type": "text", "text": "Scanner updated."}]}}),
-            json!({"type": "session_info", "name": "Step Named Session"}),
-        ],
-    );
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, include_str!("fixtures/step-schema-3.jsonl")).unwrap();
 
     let records = step::step_light_records(&paths, false);
     assert_eq!(records.len(), 1);
@@ -310,17 +322,11 @@ fn mcode_reader_fixture() {
     fs::write(
         sdir.join("manifest.json"),
         format!(
-            "{{\"sessionId\":\"{sid}\",\"createdAtMs\":1700000000000,\"updatedAtMs\":1700000000000}}"
+            "{{\"schemaVersion\":1,\"sessionId\":\"{sid}\",\"createdAtMs\":1700000000000,\"updatedAtMs\":1700000000000}}"
         ),
     )
     .unwrap();
-    write_lines(
-        &sdir.join("messages.jsonl"),
-        &[
-            json!({"message_id": "m1", "turn_id": "t1", "message": {"role": "user", "content": [{"type": "text", "text": "Mcode prompt"}]}}),
-            json!({"message_id": "m2", "turn_id": "t1", "message": {"role": "assistant", "content": [{"type": "text", "text": "Mcode reply"}]}}),
-        ],
-    );
+    fs::write(sdir.join("messages.jsonl"), include_str!("fixtures/mcode-schema-1.jsonl")).unwrap();
 
     let records = mcode::light_records(&paths, false);
     assert_eq!(records.len(), 1);

@@ -2,19 +2,23 @@
 
 ## 0.7.0 现状复评（2026-12-30 复核，2026-12-31 更新）
 
-> 截至 `0.7.0`，crossweave 核心仍是纯 Rust 单二进制项目（`rust/crates` 下约 51,100 行源码 + 约 8,500 行集成/黄金样本测试，合计约 59,600 行、80 个 `.rs` 文件，覆盖 10 个 AI 编程工具：`claude`、`codex`、`kimi`、`step`、`pi`、`opencode`、`zcode`、`agy`、`kiro`、`mcode`）。仓库另含可选的 VS Code 侧栏扩展（约 860 行 JS 含测试）和 Omarchy 栏插件（QML + 112 行 Python 辅助脚本），均不进入 `cw` 主二进制。以下对照早期评价逐项复盘：
+> 以 `v0.7.0` 标签为准，crossweave 核心仍是纯 Rust 单二进制项目（`rust/crates` 下约 51,100 行源码 + 约 8,500 行集成/黄金样本测试，合计约 59,600 行、80 个 `.rs` 文件，覆盖 10 个 AI 编程工具：`claude`、`codex`、`kimi`、`step`、`pi`、`opencode`、`zcode`、`agy`、`kiro`、`mcode`）。仓库另含可选的 VS Code 侧栏扩展（约 860 行 JS 含测试）和 Omarchy 栏插件（QML + 112 行 Python 辅助脚本），均不进入 `cw` 主二进制。以下对照早期评价逐项复盘：
+
+**发布后进展（2026-12-31，未发布）**　当前开发版在 `rust/crates` 下有 81 个 Rust 文件，约 6 万行（含测试），README 为 194 行。新增的读取器测试、核心版冒烟测试和发布工作流升级均在 v0.7.0 之后。升级后的发布工作流仍需在下次正式发布时核对 6 个目标的二进制文件及校验文件，共 12 个文件。
 
 ### 已彻底解决的问题
 1. **双实现负担已归零（0.5.0）**：Python 实现和 pip 渠道已完全移除，核心实现只有 `rust/` 下的 `cw-core` + `cw-cli`（VS Code 扩展只是调用 `cw` CLI 的薄客户端），无双份同步和维护成本。
 2. **多工具分发的漏项风险已收口**：`stores/mod.rs` 原本散落了十几个 `match tool` 分支（新增 `kiro` / `mcode` / `zcode` 时曾因此漏掉 `handoff_source_of`，导致 handoff 无法成组，见提交 `e361480`）。现已将 store 发现、解析、cwd、标题、turn 数、交接来源与详情等分发统一收口到 `stores/registry.rs` 的 `ToolStore` trait，新增工具时必须实现完整契约，编译期即可防漏；`stores/mod.rs` 里剩下的 `handoff_seed_texts`、`last_text_from_record` 是 JSONL 记录的格式解析器，只被各 `ToolStore` 实现内部调用，不承担分发，2026-12-31 复核后决定保留原样（挪进 trait 只能加带默认实现的方法，反而失去编译期防漏）。
-3. **文档入口过长已拆解**：`README.md` 从 964 行精简到 ~180 行，突出核心能力（安装、会话发现/搜索/恢复/交接、统一参数），将 Obsidian 笔记/Wiki/Memory、Web/MCP、多机同步、Thunderbird 邮件拆至 `docs/` 下的 4 篇专题文档。
+3. **文档入口过长已拆解**：`README.md` 从 964 行精简到 192 行（v0.7.0），突出核心能力（安装、会话发现/搜索/恢复/交接、统一参数），将 Obsidian 笔记/Wiki/Memory、Web/MCP、多机同步、Thunderbird 邮件拆至 `docs/` 下的 4 篇专题文档。
 4. **发布流水线优化**：`release.yml` 将两个 `macos-latest` 目标合并到同一 job，减少 GitHub macOS runner 排队阻塞；并清理了仓库内残留的旧 Python `__pycache__`。
 5. **核心与扩展已分层（0.6.5）**：README 与 `cw --help` 明确五项核心能力（wrapper、sessions、search、resume、handoff）；`mail`、`vault`、`web`、`machines` 改为 Cargo feature，默认全开保持现有发布行为，`--no-default-features` 可构建仅核心的精简版。
 6. **历史命令别名已收敛（0.7.0）**：只保留 `cw`、`cx`、`crossweave`；`clisweave`、`aim`、`aimux`、`ai`、`ai-sessions` 已从安装脚本和 CLI 中移除，安装脚本会清理自己创建的旧链接。
 
 ### 依然需要持续关注的点
 1. **功能边界依然较宽**：核心（wrapper + sessions + search + resume + handoff）非常清晰，但同时承载了版本化项目记忆（`cw memory`）、混合检索/图谱、Web 工作台、托盘、MCP Server 与 Thunderbird 邮件索引。目前通过「零配置按需启用 + 文档分层」控制了心智负担，后续继续加功能时建议保持「默认关闭、不拖慢主路径 `cw` / `cw ui`」的原则；2026-12-30 新增的 VS Code 侧栏扩展同样应保持可选、不侵入主二进制。
-2. **上游存储格式漂移风险**：直接读 10 个工具的本地文件/SQLite 是核心优势，但也意味着上游改 schema 时容易静默失效。现有 `cw doctor` + `tests/fixtures/` 是正确防线（复核时曾发现 `CHECKS` 缺少 `kiro`，已于 2026-12-30 补齐并加测试，现 10 个工具均有检查；2026-12-31 又为 `step`、`pi`、`opencode`、`zcode`、`agy`、`mcode` 补了读取器级测试 `cw-core/tests/readers_extra.rs`，为 `mcode` 补了列表、doctor、rename 集成测试，并在 CI 中对 `--no-default-features` 核心版做冒烟测试 `ci/core-smoke.sh`），后续每接入一个新工具都建议同步补齐 fixture 与 `cw doctor` 检查。
+2. **上游存储格式漂移风险**：10 个工具均有读取器测试和 `cw doctor` 检查。单元测试分别将 `ALL_STORES` 和 `CHECKS` 与 `TOOLS` 对照，防止新增工具时遗漏注册或诊断。mcode 另有列表、诊断和重命名集成测试。CI 也会运行核心精简版冒烟测试（`ci/core-smoke.sh`）。
+
+   [读取器样本说明](rust/crates/cw-core/tests/fixtures/README.md)记录了四个有版本依据的精简样本：Codex CLI 0.180.0、Kiro 元数据格式 1.0.0、Step 会话格式 3、mcode 清单格式 1。后三项只能确认存储格式版本。其余六个工具仍需补充有版本依据的样本。后续接入工具或发现格式变化时，保留旧样本，新增脱敏用例，并验证 `cw doctor` 对损坏记录的提示。
 
 ---
 

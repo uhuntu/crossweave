@@ -488,6 +488,17 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn doctor_checks_each_tool_exactly_once() {
+        let mut expected = TOOLS.to_vec();
+        expected.sort_unstable();
+        expected.dedup();
+        assert_eq!(expected.len(), TOOLS.len(), "duplicate tool in TOOLS");
+        let mut checked: Vec<_> = CHECKS.iter().map(|&(name, _)| name).collect();
+        checked.sort_unstable();
+        assert_eq!(checked, expected);
+    }
+
+    #[test]
     fn doctor_empty_missing_and_broken_stores() {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -530,7 +541,7 @@ mod tests {
         fs::create_dir_all(&sdir).unwrap();
         fs::write(
             sdir.join("session.json"),
-            r#"{"id":"sess_k1","title":"Kiro","workspacePaths":["/w"],"createdAt":"2026-01-01T00:00:00Z"}"#,
+            include_str!("../tests/fixtures/kiro-schema-1.0.0.json"),
         )
         .unwrap();
         fs::write(
@@ -538,6 +549,7 @@ mod tests {
             r#"{"payload":{"type":"user","content":"hello"}}"#,
         )
         .unwrap();
+        assert_eq!(kiro::stored_title(&sdir).as_deref(), Some("Kiro"));
         let (status, count, _) = check_kiro(&paths);
         assert_eq!((status, count), (Status::Ok, 1));
 

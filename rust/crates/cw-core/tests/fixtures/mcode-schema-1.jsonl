@@ -1,0 +1,2 @@
+{"message_id":"m1","turn_id":"t1","message":{"role":"user","content":[{"type":"text","text":"Mcode prompt"}],"timestamp":1700000000000}}
+{"message_id":"m2","turn_id":"t1","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Internal note"},{"type":"text","text":"Mcode reply"},{"type":"toolCall","id":"c1","name":"example","arguments":{}}],"timestamp":1700000001000}}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataModelVersion": 1,
+  "id": "sess_k1",
+  "title": "Kiro",
+  "workspacePaths": ["/w"],
+  "rootPaths": ["/w"],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "lastModifiedAt": "2026-01-01T00:01:00Z"
+}
