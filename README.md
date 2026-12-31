@@ -68,6 +68,8 @@ cw update all    # both
 
 Set `CROSSWEAVE_UPDATE_PROXY` (e.g. `http://127.0.0.1:7897`) to retry failed downloads through a proxy after a direct attempt fails.
 
+`cw update` replaces the binary in `~/.local/share/crossweave-bin/` with the latest GitHub Release. If you copied a binary built from a local checkout into that directory, `cw update` will overwrite it; install from the checkout with `./install.sh` to have `cw update` rebuild the checkout instead, or skip `cw update` until a release includes your changes.
+
 ## Usage
 
 ```bash
