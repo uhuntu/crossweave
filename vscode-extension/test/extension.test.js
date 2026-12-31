@@ -15,11 +15,15 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-vscode-ext-'));
   const workspace = path.join(tmp, 'work');
   fs.mkdirSync(workspace);
+  const original = path.join(tmp, 'original');
+  const replacement = path.join(tmp, 'other project');
+  fs.mkdirSync(original);
+  fs.mkdirSync(replacement);
   const claudeRow = {
     tool: 'claude',
     id: 'claude-1',
     title: 'Fix build engine',
-    cwd: workspace,
+    cwd: original,
     when: '2h ago',
   };
   const codexRow = {
@@ -64,6 +68,9 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
     messages: [],
     inputBoxResult: undefined,
     quickPickResult: undefined,
+    warningResult: undefined,
+    openDialogResult: undefined,
+    openDialogs: [],
   };
 
   class EventEmitter {
@@ -120,7 +127,7 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
       },
     },
     workspace: {
-      workspaceFolders: [{ uri: { fsPath: workspace } }],
+      workspaceFolders: [{ uri: { fsPath: workspace } }, { uri: { fsPath: original } }],
       getConfiguration: () => ({
         get(key, def) {
           return Object.prototype.hasOwnProperty.call(config, key) ? config[key] : def;
@@ -171,8 +178,13 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
       showInformationMessage(message) {
         state.messages.push(['info', message]);
       },
-      showWarningMessage(message) {
-        state.messages.push(['warn', message]);
+      async showWarningMessage(message, options, ...items) {
+        state.messages.push(['warn', message, options, items]);
+        return state.warningResult;
+      },
+      async showOpenDialog(options) {
+        state.openDialogs.push(options);
+        return state.openDialogResult;
       },
       showErrorMessage(message) {
         state.messages.push(['error', message]);
@@ -224,7 +236,7 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
     assert.equal(children[1].title, 'Review API changes');
 
     const item = state.view.provider.getTreeItem(children[0]);
-    assert.equal(item.description, `claude · 2h ago · ${path.basename(workspace)}`);
+    assert.equal(item.description, `claude · 2h ago · ${path.basename(original)}`);
     assert.equal(item.command.command, 'crossweave.resumeSession');
     assert.equal(item.contextValue, 'crossweaveSession');
 
@@ -261,10 +273,58 @@ test('sidebar provider lists, filters, resumes and shows sessions', { skip: proc
     await state.commands.get('crossweave.resumeSession')(claude);
     const terminal = state.terminals[state.terminals.length - 1];
     assert.equal(terminal.shown, true);
-    assert.equal(terminal.options.cwd, workspace);
+    assert.equal(terminal.options.cwd, original);
     assert.equal(terminal.sent.length, 1);
     assert.equal(terminal.sent[0].text, `${fakeCw} resume claude claude-1`);
     assert.equal(terminal.sent[0].addNewLine, true);
+
+    // Missing and unknown recorded CWD must never fall back to workspace #1.
+    const resume = state.commands.get('crossweave.resumeSession');
+    const missing = { ...claude, cwd: path.join(tmp, 'missing') };
+    const unknown = { ...claude, cwd: '?' };
+    const baseline = state.terminals.length;
+    for (const row of [missing, unknown, { ...claude, cwd: fixturePath }, { ...claude, cwd: '.' }]) {
+      await resume(row);
+      assert.equal(state.terminals.length, baseline);
+      const warning = state.messages.at(-1);
+      assert.equal(warning[0], 'warn');
+      assert.ok(warning[1].includes(row.cwd));
+      assert.equal(warning[2].modal, true);
+    }
+    assert.equal(state.openDialogs.length, 0);
+
+    state.warningResult = '选择目录…';
+    await resume(missing); // dismiss the folder picker
+    assert.equal(state.terminals.length, baseline);
+    assert.equal(state.openDialogs.at(-1).canSelectFolders, true);
+    assert.equal(state.openDialogs.at(-1).canSelectFiles, false);
+
+    state.openDialogResult = [{ fsPath: missing.cwd }];
+    await resume(missing); // selected directory does not exist
+    assert.equal(state.terminals.length, baseline);
+
+    state.openDialogResult = [{ fsPath: replacement }];
+    await resume(missing);
+    let redirected = state.terminals.at(-1);
+    assert.equal(state.terminals.length, baseline + 1);
+    assert.equal(redirected.options.cwd, replacement);
+    assert.equal(redirected.sent[0].text,
+      `${fakeCw} resume claude claude-1 --cwd '${replacement}'`);
+
+    await resume(unknown);
+    redirected = state.terminals.at(-1);
+    assert.equal(state.terminals.length, baseline + 2);
+    assert.equal(redirected.options.cwd, replacement);
+    assert.match(redirected.sent[0].text, / --cwd /);
+
+    // Remote sessions must stop before showing a folder picker.
+    const dialogs = state.openDialogs.length;
+    await resume({ ...missing, machine: 'other-host' });
+    assert.equal(state.terminals.length, baseline + 2);
+    assert.equal(state.openDialogs.length, dialogs);
+
+    state.warningResult = undefined;
+    state.openDialogResult = undefined;
 
     await state.commands.get('crossweave.copyResumeCommand')(claude);
     assert.equal(state.clipboard, `${fakeCw} resume claude claude-1`);
