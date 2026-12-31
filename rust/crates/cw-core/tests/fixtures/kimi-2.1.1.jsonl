@@ -1,0 +1,4 @@
+{"type":"turn.prompt","origin":{"kind":"user"},"input":[{"type":"text","text":"Check the index"}]}
+{"type":"context.append_loop_event","event":{"type":"content.part","part":{"type":"think","think":"Private note"}}}
+{"type":"context.append_loop_event","event":{"type":"content.part","part":{"type":"text","text":"Index checked."}}}
+{"type":"context.append_message","message":{"role":"assistant","content":[{"type":"text","text":"Index checked."}]}}

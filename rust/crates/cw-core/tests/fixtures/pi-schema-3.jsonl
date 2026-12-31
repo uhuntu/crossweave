@@ -1,0 +1,4 @@
+{"type":"session","version":3,"id":"pi-sess-0001","timestamp":"2026-02-01T06:00:00Z","cwd":"/w"}
+{"type":"message","id":"a0000001","parentId":null,"timestamp":"2026-02-01T06:00:01Z","message":{"role":"user","content":"Hello pi","timestamp":1769925601000}}
+{"type":"message","id":"a0000002","parentId":"a0000001","timestamp":"2026-02-01T06:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"Hi from pi."}],"timestamp":1769925602000}}
+{"type":"session_info","id":"a0000003","parentId":"a0000002","timestamp":"2026-02-01T06:00:03Z","name":"Pi Named Session"}

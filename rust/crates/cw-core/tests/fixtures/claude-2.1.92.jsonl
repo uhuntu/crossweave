@@ -1,0 +1,1 @@
+{"parentUuid":null,"isSidechain":false,"isMeta":true,"type":"user","message":{"role":"user","content":"<channel source=\"plugin:example\">\nReview the index\n</channel>"},"cwd":"/w","sessionId":"01234567-89ab-4cde-8123-456789abcdef","version":"2.1.92"}

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cw_core::common::StorePaths;
-use cw_core::stores::{agy, codex, mcode, opencode, step, zcode};
+use cw_core::stores::{agy, claude, codex, kimi, mcode, opencode, step, zcode};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -54,6 +54,43 @@ fn pairs(messages: Vec<(String, String)>) -> Value {
         .into_iter()
         .map(|(role, text)| json!([role, text]))
         .collect::<Vec<_>>())
+}
+
+#[test]
+fn claude_channel_message_survives_handoff() {
+    let home = TempHome::new("claude");
+    let file = home.root.join("session.jsonl");
+    fs::write(&file, include_str!("fixtures/claude-2.1.92.jsonl")).unwrap();
+    assert_eq!(
+        pairs(claude::handoff_messages(&file)),
+        json!([["user", "<channel source=\"plugin:example\">\nReview the index\n</channel>"]])
+    );
+}
+
+#[test]
+fn kimi_loop_events_yield_one_reply() {
+    let home = TempHome::new("kimi");
+    let file = kimi::wire_path(&home.root);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, include_str!("fixtures/kimi-2.1.1.jsonl")).unwrap();
+    assert_eq!(kimi::title(&home.root), "Check the index");
+    assert_eq!(
+        pairs(kimi::handoff_messages(&home.root)),
+        json!([["user", "Check the index"], ["assistant", "Index checked."]])
+    );
+}
+
+#[test]
+fn pi_schema_3_string_prompt_and_rename() {
+    let home = TempHome::new("pi");
+    let file = home.root.join("session.jsonl");
+    fs::write(&file, include_str!("fixtures/pi-schema-3.jsonl")).unwrap();
+    assert_eq!(step::step_title(&file), "Hello pi");
+    assert_eq!(step::step_title_with_name(&file), "Pi Named Session");
+    assert_eq!(
+        pairs(step::step_handoff_messages(&file)),
+        json!([["user", "Hello pi"], ["assistant", "Hi from pi."]])
+    );
 }
 
 #[test]
@@ -148,22 +185,8 @@ fn opencode_reader_fixture() {
     let paths = home.paths();
     fs::create_dir_all(paths.opencode_db.parent().unwrap()).unwrap();
     let con = Connection::open(&paths.opencode_db).unwrap();
-    con.execute_batch(
-        "CREATE TABLE session_v2 (
-             id TEXT PRIMARY KEY, directory TEXT, title TEXT,
-             time_created INTEGER, time_updated INTEGER,
-             parent_id TEXT, time_archived INTEGER);
-         CREATE TABLE session_message (
-             session_id TEXT, seq INTEGER, type TEXT, data TEXT);
-         INSERT INTO session_v2 VALUES
-             ('op1', '/w', NULL, 1700000000000, 1700000001000, NULL, NULL);
-         INSERT INTO session_message VALUES
-             ('op1', 1, 'user', '{\"text\":\"Opencode prompt\"}');
-         INSERT INTO session_message VALUES
-             ('op1', 2, 'assistant',
-              '{\"content\":[{\"type\":\"text\",\"text\":\"Opencode reply\"}]}');",
-    )
-    .unwrap();
+    con.execute_batch(include_str!("fixtures/opencode-2.2.6.sql"))
+        .unwrap();
     drop(con);
 
     assert_eq!(opencode::opencode_schema(&paths), Some("v2"));
@@ -193,24 +216,8 @@ fn zcode_reader_fixture() {
     let paths = home.paths();
     fs::create_dir_all(paths.zcode_db.parent().unwrap()).unwrap();
     let con = Connection::open(&paths.zcode_db).unwrap();
-    con.execute_batch(
-        "CREATE TABLE session (
-             id TEXT PRIMARY KEY, directory TEXT, title TEXT, title_source TEXT,
-             time_title_updated INTEGER, time_created INTEGER, time_updated INTEGER,
-             parent_id TEXT);
-         CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, sequence INTEGER, data TEXT);
-         CREATE TABLE part (
-             id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, sequence INTEGER, data TEXT);
-         INSERT INTO session VALUES
-             ('z1', '/w', NULL, NULL, 0, 1700000000000, 1700000001000, NULL);
-         INSERT INTO message VALUES ('zm1', 'z1', 1, '{\"role\":\"user\"}');
-         INSERT INTO message VALUES ('zm2', 'z1', 2, '{\"role\":\"assistant\"}');
-         INSERT INTO part VALUES
-             ('zp1', 'zm1', 'z1', 1, '{\"type\":\"text\",\"text\":\"Zcode prompt\"}');
-         INSERT INTO part VALUES
-             ('zp2', 'zm2', 'z1', 1, '{\"type\":\"text\",\"text\":\"Zcode reply\"}');",
-    )
-    .unwrap();
+    con.execute_batch(include_str!("fixtures/zcode-desktop-0.16.9.sql"))
+        .unwrap();
     drop(con);
 
     let records = zcode::light_records(&paths, false);
@@ -240,16 +247,8 @@ fn agy_reader_fixture() {
     let db = paths.agy_dir.join("conversation_summaries.db");
     fs::create_dir_all(paths.agy_dir.as_path()).unwrap();
     let con = Connection::open(&db).unwrap();
-    con.execute_batch(
-        "CREATE TABLE conversation_summaries (
-             conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT,
-             last_modified_time TEXT, workspace_uris TEXT,
-             parent_conversation_id TEXT, nesting_depth INTEGER, step_count INTEGER);
-         INSERT INTO conversation_summaries VALUES
-             ('agy1', 'Agy Stored Title', 'Agy preview', '2026-02-01T08:00:00Z',
-              '[\"file:///w\"]', NULL, 0, 1);",
-    )
-    .unwrap();
+    con.execute_batch(include_str!("fixtures/agy-user-version-3.sql"))
+        .unwrap();
     drop(con);
     let transcript = paths
         .agy_dir

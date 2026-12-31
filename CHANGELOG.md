@@ -4,6 +4,8 @@
 
 ### Tests and CI
 
+- Added version references for reader fixtures across all ten tools and a
+  regression test that checks each tool appears exactly once in `cw doctor`.
 - Added integration coverage for `mcode` listing, `cw doctor` and rename.
 - Added reader-level fixture tests for step, pi, opencode, zcode, agy and mcode.
 - Added a Linux smoke test for the core-only build
