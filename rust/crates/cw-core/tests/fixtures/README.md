@@ -17,6 +17,25 @@ parser inputs, not complete sessions suitable for importing into the tools.
 Kiro, Step and mcode identify storage formats only. The mcode test creates its
 manifest and synthetic SQLite index in a temporary home.
 
+### mcode compaction and handoff seeds
+
+A long mcode session is compacted: `messages.jsonl` is rewritten to open with a
+`role: "compactionSummary"` record, and the handoff prompt the session started
+from is no longer in the transcript. It survives in the session's context
+snapshots, `snapshots/g<generation>--ctx_<uuid>.jsonl`, whose first record is the
+original opening `user` message. `mcode::handoff_source` reads the transcript
+first and falls back to those snapshots, oldest first, so a compacted session
+stays linked to the chain it came from (`src/stores/mcode.rs`).
+
+Evidence: one local session of layout `v2-final-dated-session` (manifest
+schemaVersion 1) on 2026-12-31, whose transcript held 229 records with no seed
+while its snapshot still opened with `Continue the work from this kiro session
+(...)`. The regression tests build both shapes in a temporary directory and
+assert that the transcript wins while it still carries a seed, that the
+snapshot answers after compaction, and that a session with no seed anywhere
+stays unlinked. Snapshot names and record fields beyond those two shapes were
+not verified against other builds.
+
 ## Additional version evidence
 
 These are synthetic cases based on selected fields. Public reports describe

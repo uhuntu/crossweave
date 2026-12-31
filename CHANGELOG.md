@@ -10,6 +10,12 @@
   `cw export`, `cw wiki`, `cw doctor` and the CLI error messages.
 - `cw export` now says "1 source from 2 sessions, 1 of them is a topic
   merging several sessions" instead of "1 sources ... 1 of them topics".
+- MiniMax Code (`mcode`) sessions that were compacted no longer drop out of
+  their handoff group. Compaction rewrites `messages.jsonl` to open with a
+  `compactionSummary`, which removes the handoff prompt the session started
+  from; `mcode::handoff_source` now falls back to the session's context
+  snapshots (`snapshots/g<generation>--ctx_<uuid>.jsonl`, oldest first) when the
+  transcript no longer carries a seed.
 
 ## 0.7.1 — 2026-12-31
 

@@ -630,8 +630,7 @@ impl ToolStore for McodeStore {
             .unwrap_or_default()
     }
     fn handoff_source(&self, _paths: &StorePaths, r: &LightRecord) -> Option<(String, String)> {
-        let path = r.path.as_ref()?.join("messages.jsonl");
-        handoff_source_from_path(&path, "mcode")
+        r.path.as_deref().and_then(mcode::handoff_source)
     }
     fn title_and_cwd(&self, _paths: &StorePaths, r: &LightRecord) -> (String, Option<String>) {
         (stored_title_or_placeholder(r), r.cwd.clone())

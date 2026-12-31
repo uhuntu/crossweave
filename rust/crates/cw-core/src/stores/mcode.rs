@@ -45,6 +45,7 @@ use crate::common::{
     is_trivial_title, join_with_fair_budget, list_field, read_json, read_jsonl, sample_stride,
     strip_leading_system_reminders, title_or_placeholder, truncate_chars, StorePaths,
 };
+use super::handoff_source_from_path;
 use crate::model::LightRecord;
 
 pub const TITLE_SCAN_MESSAGES: usize = 50;
@@ -227,6 +228,40 @@ fn manifest_of(sdir: &Path) -> Value {
 
 fn messages_path(sdir: &Path) -> PathBuf {
     sdir.join(MESSAGES_FILE)
+}
+
+/// The session's context snapshots (`snapshots/*.jsonl`), oldest first.
+///
+/// The runtime copies the conversation at each context checkpoint. Names
+/// start with a zero-padded `g<digits>` generation counter, so sorting by
+/// name is chronological.
+fn snapshot_files(sdir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(sdir.join("snapshots")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("jsonl"))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Where a session was handed off from, or None when it opened on its own.
+///
+/// The transcript is the normal source. Compaction rewrites
+/// `messages.jsonl` so it opens with a `compactionSummary`, which drops the
+/// handoff prompt the session started from -- that prompt survives only in
+/// the context snapshots. Fall back to those, oldest first, so a compacted
+/// session stays linked to the chain it came from.
+pub fn handoff_source(sdir: &Path) -> Option<(String, String)> {
+    if let Some(hit) = handoff_source_from_path(&messages_path(sdir), "mcode") {
+        return Some(hit);
+    }
+    snapshot_files(sdir)
+        .into_iter()
+        .find_map(|path| handoff_source_from_path(&path, "mcode"))
 }
 
 /// Each message object of a transcript, in file order.
@@ -897,6 +932,98 @@ mod tests {
         let snip = snippet(&dir, 12, 800);
         assert!(snip.contains("Retrain screw-hole detector"), "{snip}");
         assert!(!snip.contains("<system-reminder>"), "{snip}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A compacted session: the transcript opens with a `compactionSummary`
+    /// and an assistant reply, and the context snapshot holds whatever the
+    /// session opened with.
+    fn compacted_session(dir: &Path, snapshot: &str) {
+        let _ = fs::remove_dir_all(dir);
+        fs::create_dir_all(dir.join("snapshots")).unwrap();
+        fs::write(
+            dir.join(MESSAGES_FILE),
+            concat!(
+                r#"{"message_id":"m1","turn_id":"t1:compaction","message":{"role":"compactionSummary","summary":"Goal: continue the AOI work"}}"#,
+                "\n",
+                r#"{"message_id":"m2","message":{"role":"assistant","content":[{"type":"text","text":"Training started."}]}}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("snapshots")
+                .join("g000000000000--ctx_585aa882-2653-4062-9a7a-40d0ec842efd.jsonl"),
+            snapshot,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn handoff_source_falls_back_to_a_context_snapshot_after_compaction() {
+        let dir = std::env::temp_dir().join(format!("cw_mcode_snapshot_{}", std::process::id()));
+        compacted_session(
+            &dir,
+            concat!(
+                r#"{"message_id":"m0","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>\n<agent-context>\n  sessionId: mvs_1\n</agent-context>\n</system-reminder>\n\nContinue the work from this kiro session (sess_c9af39b8-4951-401a-b630-0eba142c3ae7). Read the complete conversation export."}]}}"#,
+                "\n"
+            ),
+        );
+
+        assert_eq!(
+            handoff_source(&dir),
+            Some((
+                "kiro".to_string(),
+                "sess_c9af39b8-4951-401a-b630-0eba142c3ae7".to_string()
+            ))
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn handoff_source_prefers_the_transcript_over_a_snapshot() {
+        let dir = std::env::temp_dir().join(format!("cw_mcode_prefers_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("snapshots")).unwrap();
+        fs::write(
+            dir.join(MESSAGES_FILE),
+            concat!(
+                r#"{"message_id":"m1","message":{"role":"user","content":[{"type":"text","text":"Continue the work from this kiro session (sess_from_transcript). Go on."}]}}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("snapshots").join("g000000000000--ctx_old.jsonl"),
+            concat!(
+                r#"{"message_id":"m0","message":{"role":"user","content":[{"type":"text","text":"Continue the work from this agy session (00b8d2f5-cfd4-42ff-a2ac-0f6bbe45c3a0). Go on."}]}}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+
+        assert_eq!(
+            handoff_source(&dir),
+            Some(("kiro".to_string(), "sess_from_transcript".to_string()))
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn handoff_source_is_none_without_a_seed_in_transcript_or_snapshots() {
+        let dir = std::env::temp_dir().join(format!("cw_mcode_noseed_{}", std::process::id()));
+        compacted_session(
+            &dir,
+            concat!(
+                r#"{"message_id":"m0","message":{"role":"user","content":[{"type":"text","text":"Retrain screw-hole detector"}]}}"#,
+                "\n"
+            ),
+        );
+
+        assert_eq!(handoff_source(&dir), None);
 
         let _ = fs::remove_dir_all(&dir);
     }
