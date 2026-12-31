@@ -22,7 +22,8 @@ use serde_json::Value;
 use crate::common::{
     all_text_blocks, dict_field, extract_text_from_content, for_each_line_lossy, is_image_only,
     is_injected_or_pasted, is_seed_restatement, is_trivial_title, list_field, now_epoch_secs,
-    relative_time, StorePaths, HANDOFF_PROMPT_PREFIX, TOOLS, TOOL_STARTED_TITLES,
+    relative_time, strip_leading_system_reminders, unwrap_user_query, StorePaths,
+    HANDOFF_PROMPT_PREFIX, TOOLS, TOOL_STARTED_TITLES,
 };
 use crate::model::{LightRecord, ResolvedRow};
 
@@ -96,9 +97,12 @@ pub fn without_inherited_mark(title: &str) -> &str {
     title
 }
 
-/// Match `^Continue the work from this (\w+) session \(([^)\s]+)\)` at start of `text`.
+/// Match `^Continue the work from this (\w+) session \(([^)\s]+)\)` at start of `text`,
+/// ignoring any leading `<system-reminder>...</system-reminder>` wrapper blocks.
 pub(super) fn parse_handoff_seed(text: &str) -> Option<(String, String)> {
-    let rest = text.strip_prefix(HANDOFF_PROMPT_PREFIX)?;
+    let unwrapped = unwrap_user_query(text);
+    let cleaned = strip_leading_system_reminders(&unwrapped);
+    let rest = cleaned.strip_prefix(HANDOFF_PROMPT_PREFIX)?;
     let mut tool_end = 0usize;
     for (idx, ch) in rest.char_indices() {
         if ch.is_alphanumeric() || ch == '_' {
@@ -230,10 +234,11 @@ pub fn handoff_source_from_path(path: &Path, tool: &str) -> Option<(String, Stri
         if texts.is_empty() {
             return true;
         }
-        texts.retain(|t| !t.trim().is_empty());
         for t in &mut texts {
-            *t = t.trim_start().to_string();
+            let unwrapped = unwrap_user_query(t);
+            *t = strip_leading_system_reminders(&unwrapped).to_string();
         }
+        texts.retain(|t| !t.trim().is_empty());
         if tool == "codex" {
             texts.retain(|t| {
                 t.starts_with(HANDOFF_PROMPT_PREFIX)
@@ -806,6 +811,19 @@ mod tests {
             parse_handoff_seed("Continue the work from this codex session (019eb5f4-abc). Read"),
             Some(("codex".into(), "019eb5f4-abc".into()))
         );
+        assert_eq!(
+            parse_handoff_seed(concat!(
+                "<system-reminder>\n<agent-context>\n  sessionId: mvs_1\n</agent-context>\n</system-reminder>\n\n",
+                "Continue the work from this kiro session (sess_123). Read"
+            )),
+            Some(("kiro".into(), "sess_123".into()))
+        );
+        assert_eq!(
+            parse_handoff_seed(
+                "<system-reminder>ctx</system-reminder>\n<user_query>Continue the work from this claude session (c1). Read</user_query>"
+            ),
+            Some(("claude".into(), "c1".into()))
+        );
         assert_eq!(parse_handoff_seed("hello world"), None);
     }
 
@@ -833,19 +851,34 @@ mod tests {
         let mut kiro_rec = LightRecord::new("kiro", "sess_kiro_1", 200.0);
         kiro_rec.path = Some(kiro_dir);
 
-        // 2. mcode session handed off from kiro
+        // 2. mcode session handed off from kiro (with MiniMax Code's leading
+        //    <system-reminder><agent-context>...</agent-context></system-reminder>)
         let mcode_dir = base.join("mcode_sess");
         std::fs::create_dir_all(&mcode_dir).unwrap();
         std::fs::write(
             mcode_dir.join("messages.jsonl"),
             concat!(
-                "{\"message_id\":\"m1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Continue the work from this kiro session (sess_kiro_1). Read the export.\"}]}}\n",
+                "{\"message_id\":\"m1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-reminder>\\n<agent-context>\\n  sessionId: mvs_1\\n</agent-context>\\n</system-reminder>\\n\\nContinue the work from this kiro session (sess_kiro_1). Read the export.\"}]}}\n",
                 "{\"message_id\":\"m2\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Continuing.\"}]}}\n"
             ),
         )
         .unwrap();
         let mut mcode_rec = LightRecord::new("mcode", "mvs_1", 300.0);
         mcode_rec.path = Some(mcode_dir);
+
+        // 2b. mcode session with a standalone pure <system-reminder> message before the handoff prompt
+        let mcode_split_dir = base.join("mcode_split_sess");
+        std::fs::create_dir_all(&mcode_split_dir).unwrap();
+        std::fs::write(
+            mcode_split_dir.join("messages.jsonl"),
+            concat!(
+                "{\"message_id\":\"m0\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-reminder>ctx</system-reminder>\"}]}}\n",
+                "{\"message_id\":\"m1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Continue the work from this kiro session (sess_kiro_1). Read the export.\"}]}}\n"
+            ),
+        )
+        .unwrap();
+        let mut mcode_split_rec = LightRecord::new("mcode", "mvs_2", 350.0);
+        mcode_split_rec.path = Some(mcode_split_dir);
 
         // 3. zcode session handed off from mcode
         std::fs::create_dir_all(paths.zcode_db.parent().unwrap()).unwrap();
@@ -886,16 +919,28 @@ mod tests {
             Some(("kiro".into(), "sess_kiro_1".into()))
         );
         assert_eq!(
+            handoff_source_of(&paths, &mcode_split_rec),
+            Some(("kiro".into(), "sess_kiro_1".into()))
+        );
+        assert_eq!(
             handoff_source_of(&paths, &zcode_rec),
             Some(("mcode".into(), "mvs_1".into()))
         );
         assert_eq!(handoff_source_of(&paths, &kiro_other), None);
 
-        let recs = [&zcode_rec, &mcode_rec, &kiro_rec, &codex_rec, &kiro_other];
+        let recs = [
+            &zcode_rec,
+            &mcode_split_rec,
+            &mcode_rec,
+            &kiro_rec,
+            &codex_rec,
+            &kiro_other,
+        ];
         let groups = link_groups(&paths, &recs);
         let g_codex = groups[&("codex".into(), "codex-1".into())];
         assert_eq!(groups[&("kiro".into(), "sess_kiro_1".into())], g_codex);
         assert_eq!(groups[&("mcode".into(), "mvs_1".into())], g_codex);
+        assert_eq!(groups[&("mcode".into(), "mvs_2".into())], g_codex);
         assert_eq!(groups[&("zcode".into(), "z-1".into())], g_codex);
         assert_ne!(groups[&("kiro".into(), "sess_kiro_other".into())], g_codex);
 

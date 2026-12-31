@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- Handoff grouping (`link_groups` / `handoff_source_of`) now strips leading
+  `<system-reminder>...</system-reminder>` blocks before matching the handoff
+  prompt, fixing MiniMax Code (`mcode`) sessions that prepend `<agent-context>`
+  reminders failing to group with their source session. `mcode` prompt titles,
+  snippets, previews and handoff exports also strip those leading reminders.
 - `cw doctor` now flags corrupted non-JSON `kimi` indexes as `broken` instead
   of `empty`, reports unreadable `zcode` files accurately as unopenable, detects
   column-level schema drift in `opencode`, `zcode`, and `agy` databases, and

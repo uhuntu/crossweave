@@ -43,7 +43,7 @@ use serde_json::Value;
 use crate::common::{
     as_title_str, block_text, dict_field, flatten_whitespace, is_image_only, is_injected_or_pasted,
     is_trivial_title, join_with_fair_budget, list_field, read_json, read_jsonl, sample_stride,
-    title_or_placeholder, truncate_chars, StorePaths,
+    strip_leading_system_reminders, title_or_placeholder, truncate_chars, StorePaths,
 };
 use crate::model::LightRecord;
 
@@ -248,11 +248,23 @@ fn message_of(entry: &Value) -> Option<Value> {
 
 /// What a user or assistant message said -- its text blocks joined, or ""
 /// when it carried none (a pure tool call, a captionless screenshot).
+///
+/// MiniMax Code prepends `<system-reminder><agent-context>...</agent-context></system-reminder>`
+/// to user prompts; strip those leading blocks so titles, previews and handoff
+/// exports reflect what the user actually asked.
 fn message_text(message: &Value) -> String {
+    let is_user = message.get("role").and_then(|v| v.as_str()) == Some("user");
     let texts: Vec<&str> = list_field(message, "content")
         .iter()
         .filter(|b| b.get("type").and_then(|v| v.as_str()) == Some("text"))
-        .map(block_text)
+        .map(|b| {
+            let raw = block_text(b);
+            if is_user {
+                strip_leading_system_reminders(raw)
+            } else {
+                raw
+            }
+        })
         .filter(|t| !t.trim().is_empty())
         .collect();
     texts.join("\n\n")
@@ -303,7 +315,12 @@ pub fn record_texts(entry: &Value, with_tool_output: bool, with_thinking: bool) 
         }
         match block.get("type").and_then(|v| v.as_str()) {
             Some("text") => {
-                let text = block_text(block);
+                let raw = block_text(block);
+                let text = if role == "user" {
+                    strip_leading_system_reminders(raw)
+                } else {
+                    raw
+                };
                 if !text.trim().is_empty() {
                     texts.push(text.to_string());
                 }
@@ -850,5 +867,37 @@ mod tests {
         assert_eq!(epoch(0), None);
         assert_eq!(epoch(500), None);
         assert_eq!(epoch(1_700_000_000_000), Some(1_700_000_000.0));
+    }
+
+    #[test]
+    fn strips_leading_agent_context_system_reminder_from_user_prompts() {
+        let dir = std::env::temp_dir().join(format!(
+            "cw_mcode_reminder_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(MESSAGES_FILE),
+            concat!(
+                "{\"message_id\":\"m1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-reminder>\\n<agent-context>\\n  sessionId: mvs_1\\n</agent-context>\\n</system-reminder>\\n\\nRetrain screw-hole detector\"}]}}\n",
+                "{\"message_id\":\"m2\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Training started.\"}]}}\n"
+            ),
+        )
+        .unwrap();
+
+        assert_eq!(title(&dir.join(MESSAGES_FILE), None), "Retrain screw-hole detector");
+        assert_eq!(
+            handoff_messages(&dir),
+            vec![
+                ("user".to_string(), "Retrain screw-hole detector".to_string()),
+                ("assistant".to_string(), "Training started.".to_string()),
+            ]
+        );
+        let snip = snippet(&dir, 12, 800);
+        assert!(snip.contains("Retrain screw-hole detector"), "{snip}");
+        assert!(!snip.contains("<system-reminder>"), "{snip}");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

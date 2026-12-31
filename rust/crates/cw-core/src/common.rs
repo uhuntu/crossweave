@@ -813,6 +813,30 @@ pub fn unwrap_openclaw_ctx(text: &str) -> String {
     rest.trim().to_string()
 }
 
+/// Strip one or more leading `<system-reminder ...>...</system-reminder>` blocks
+/// (such as MiniMax Code's `<agent-context>` header prepended to user prompts),
+/// returning the trimmed remainder.
+pub fn strip_leading_system_reminders(mut text: &str) -> &str {
+    loop {
+        let trimmed = text.trim_start();
+        let Some(after_open) = trimmed.strip_prefix("<system-reminder") else {
+            return trimmed;
+        };
+        if !after_open.starts_with(['>', ' ', '\t', '\n', '\r']) {
+            return trimmed;
+        }
+        let Some(open_end) = after_open.find('>') else {
+            return trimmed;
+        };
+        let body = &after_open[open_end + 1..];
+        let close = "</system-reminder>";
+        let Some(close_idx) = body.find(close) else {
+            return trimmed;
+        };
+        text = &body[close_idx + close.len()..];
+    }
+}
+
 pub fn unwrap_user_query(text: &str) -> String {
     let stripped = text.trim();
     if !stripped.starts_with("<system-reminder") {
@@ -1763,6 +1787,31 @@ mod tests {
 
         let wb = "<system-reminder data-role=\"user-context\">ctx</system-reminder>\n<user_query>排查报错</user_query>";
         assert_eq!(unwrap_user_query(wb), "排查报错");
+
+        assert_eq!(
+            strip_leading_system_reminders(
+                "<system-reminder>\n<agent-context>\n  sessionId: mvs_1\n</agent-context>\n</system-reminder>\n\nContinue the work"
+            ),
+            "Continue the work"
+        );
+        assert_eq!(
+            strip_leading_system_reminders(
+                "<system-reminder>a</system-reminder>\n<system-reminder data-x=\"1\">b</system-reminder>  hi"
+            ),
+            "hi"
+        );
+        assert_eq!(
+            strip_leading_system_reminders("<system-reminder>only</system-reminder>"),
+            ""
+        );
+        assert_eq!(
+            strip_leading_system_reminders("<system-reminders>keep</system-reminders>"),
+            "<system-reminders>keep</system-reminders>"
+        );
+        assert_eq!(
+            strip_leading_system_reminders("<system-reminder>unclosed"),
+            "<system-reminder>unclosed"
+        );
     }
 
     #[test]
