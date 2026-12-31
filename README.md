@@ -189,4 +189,4 @@ Not a worktree manager and not a multi-agent orchestrator. If you want those, lo
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Release notes live in [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,43 @@
+# Changelog
+
+## 0.7.0 — 2026-12-31
+
+### Breaking
+
+- Removed the legacy command aliases `clisweave`, `aim`, `aimux`, `ai` and
+  `ai-sessions`. Only `cw`, `cx` and `crossweave` are installed.
+- Installers now remove legacy links or launchers they created earlier, while
+  leaving files owned by other tools untouched.
+- Removed the legacy `CLISWEAVE_*` / `AIMUX_*` environment-variable fallbacks.
+
+### Tests and CI
+
+- Added integration coverage for `mcode` listing, `cw doctor` and rename.
+- Added reader-level fixture tests for step, pi, opencode, zcode, agy and mcode.
+- Added a Linux smoke test for the core-only build
+  (`--no-default-features`).
+
+## 0.6.5 — 2026-12-31
+
+### Added
+
+- `cw doctor` now checks the Kiro store.
+- Optional extensions are Cargo features: `mail`, `vault` (notes/wiki/memory/
+  export), `web` (web/tray/chat/MCP; enables `vault` and `mail`) and `machines`.
+  All are enabled by default; `--no-default-features` builds the core five
+  capabilities only.
+- VS Code sidebar extension for browsing and resuming sessions.
+- `cw rename` supports targeting a session by tool + id prefix.
+
+### Fixed
+
+- `agy` unfilled placeholder rows are hidden from the default listing, and zero
+  timestamps render as `?` instead of a huge month count.
+
+### Documentation
+
+- Documented the core five capabilities versus optional extensions in the
+  README and `cw --help`.
+- Corrected tool lists, normalized flags, Kiro storage path, `cw delete`
+  behaviour, and search judge examples.
+- Refreshed `CLAUDE_REVIEW.zh-CN.md` against the current codebase.
