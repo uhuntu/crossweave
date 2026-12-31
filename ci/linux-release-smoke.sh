@@ -12,14 +12,17 @@ bash < install.sh
 cw --version
 cmp "$CROSSWEAVE_BIN_DIR/cw" "dist/$asset"
 
-# Every command name reaches the same binary; ai-sessions acts as `cw sessions`.
-for name in cx crossweave clisweave aim aimux ai; do
+# Every command name reaches the same binary.
+for name in cx crossweave; do
   [[ "$("$name" --version)" == "$(cw --version)" ]] || { echo "$name is not cw" >&2; exit 1; }
 done
-ai-sessions --help | grep -F 'Usage: ai-sessions'
-ai-sessions > "$tmp/ai-sessions.out" 2>&1
-cw sessions > "$tmp/sessions.out" 2>&1
-cmp "$tmp/ai-sessions.out" "$tmp/sessions.out"
+# Legacy names are no longer installed.
+for name in clisweave aim aimux ai ai-sessions; do
+  if [[ -e "$CROSSWEAVE_BIN_DIR/$name" || -L "$CROSSWEAVE_BIN_DIR/$name" ]]; then
+    echo "legacy command $name is still installed" >&2
+    exit 1
+  fi
+done
 
 # A matching digest alone must not let an incompatible executable replace cw.
 printf '#!/bin/sh\nexit 127\n' > "$tmp/$asset"

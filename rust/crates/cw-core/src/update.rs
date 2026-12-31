@@ -212,15 +212,13 @@ fn platform_name() -> &'static str {
 }
 
 /// The git checkout this cw was built from: the installers' clone directory variable
-/// (`CROSSWEAVE_REPO_DIR`, or the older `CLISWEAVE_REPO_DIR` / `AIMUX_REPO_DIR`), an ancestor
-/// of the running binary, or the installers' default clone `~/.local/share/crossweave`.
+/// (`CROSSWEAVE_REPO_DIR`), an ancestor of the running binary, or the installers' default
+/// clone `~/.local/share/crossweave`.
 pub fn detect_repo_dir() -> Option<PathBuf> {
-    for var in ["CROSSWEAVE_REPO_DIR", "CLISWEAVE_REPO_DIR", "AIMUX_REPO_DIR"] {
-        if let Some(explicit) = env::var_os(var).filter(|v| !v.is_empty()) {
-            let p = PathBuf::from(explicit);
-            if p.join(".git").exists() {
-                return Some(p);
-            }
+    if let Some(explicit) = env::var_os("CROSSWEAVE_REPO_DIR").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(explicit);
+        if p.join(".git").exists() {
+            return Some(p);
         }
     }
     if let Ok(exe) = env::current_exe() {

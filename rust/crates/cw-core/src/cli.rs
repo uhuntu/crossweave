@@ -275,31 +275,6 @@ pub fn invoked_name(argv0: Option<&str>, cw_prog: Option<&str>) -> String {
     }
 }
 
-pub const AI_SESSIONS_USAGE: &str = "\
-Usage: ai-sessions [list|resume|stats] [options]
-
-ai-sessions is the legacy name of `cw sessions`, kept for old scripts:
-  ai-sessions [list] [options]   same as `cw sessions [options]`
-  ai-sessions resume ...         same as `cw resume ...`
-  ai-sessions stats ...          same as `cw stats ...`
-Run `cw --help` for everything else.";
-
-/// What `ai-sessions ARGS` means as `cw` arguments, or `None` for its help text. The
-/// subcommands are those of the Python `ai-sessions` (list, resume, stats); anything else is
-/// handed to `cw sessions`.
-pub fn ai_sessions_args(args: &[String]) -> Option<Vec<String>> {
-    let (cmd, rest) = match args.first().map(String::as_str) {
-        Some("-h" | "--help") => return None,
-        Some(v @ ("-v" | "--version")) => (v, &args[1..]),
-        Some("list") => ("sessions", &args[1..]),
-        Some(sub @ ("resume" | "stats")) => (sub, &args[1..]),
-        _ => ("sessions", args),
-    };
-    let mut out = vec![cmd.to_string()];
-    out.extend(rest.iter().cloned());
-    Some(out)
-}
-
 pub fn is_tool(name: &str) -> bool {
     TOOLS.contains(&name)
 }
@@ -943,29 +918,18 @@ mod tests {
         assert!(aliased.contains("crossweave"));
         assert_eq!(usage("__main__.py"), base);
         assert!(usage("cx.exe").starts_with("Usage: cx <"));
-        assert!(usage("AIMUX.EXE").starts_with("Usage: AIMUX <"));
+        assert!(usage("XX.EXE").starts_with("Usage: XX <"));
         assert_eq!(usage("cw.exe"), base);
         assert_eq!(usage(".exe"), base);
     }
 
     #[test]
-    fn invoked_name_and_ai_sessions() {
-        assert_eq!(invoked_name(Some("/usr/local/bin/ai-sessions"), None), "ai-sessions");
+    fn invoked_name_reads_argv0_and_cw_prog() {
+        assert_eq!(invoked_name(Some("/usr/local/bin/cx"), None), "cx");
         assert_eq!(invoked_name(Some("cw.EXE"), None), "cw");
-        assert_eq!(invoked_name(Some("cw"), Some("ai-sessions")), "ai-sessions");
+        assert_eq!(invoked_name(Some("cw"), Some("cx")), "cx");
         assert_eq!(invoked_name(Some("cw"), Some(" ")), "cw");
         assert_eq!(invoked_name(None, None), "");
-
-        assert_eq!(ai_sessions_args(&s(&["--help"])), None);
-        assert_eq!(ai_sessions_args(&s(&[])), Some(s(&["sessions"])));
-        assert_eq!(
-            ai_sessions_args(&s(&["list", "--tool", "kiro"])),
-            Some(s(&["sessions", "--tool", "kiro"]))
-        );
-        assert_eq!(ai_sessions_args(&s(&["resume", "2"])), Some(s(&["resume", "2"])));
-        assert_eq!(ai_sessions_args(&s(&["stats"])), Some(s(&["stats"])));
-        assert_eq!(ai_sessions_args(&s(&["--version"])), Some(s(&["--version"])));
-        assert_eq!(ai_sessions_args(&s(&["--limit", "3"])), Some(s(&["sessions", "--limit", "3"])));
     }
 
     #[test]

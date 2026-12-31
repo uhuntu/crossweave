@@ -1,8 +1,7 @@
 <#
 .SYNOPSIS
 Installs crossweave's native cw.exe and .cmd launchers on PATH for its
-commands: cw, cx and crossweave, plus the legacy names clisweave, aim, aimux,
-ai and ai-sessions (which acts like `cw sessions`). No Git Bash/WSL/Cygwin
+commands: cw, cx and crossweave. No Git Bash/WSL/Cygwin
 required.
 
 One-liner (prebuilt binary for x64 and ARM64; clones and builds with cargo
@@ -92,7 +91,7 @@ function Get-Cargo {
 
 $NoInstall = "crossweave: could not install cw: no prebuilt binary could be downloaded and cargo is not installed to build it. Install Rust from https://rustup.rs and run .\install.ps1 in a clone of $RepoUrl, or download cw.exe from $ReleasesUrl."
 
-$BinDir = if ($env:CROSSWEAVE_BIN_DIR) { $env:CROSSWEAVE_BIN_DIR } elseif ($env:CLISWEAVE_BIN_DIR) { $env:CLISWEAVE_BIN_DIR } elseif ($env:AIMUX_BIN_DIR) { $env:AIMUX_BIN_DIR } else { Join-Path $HOME ".local\bin" }
+$BinDir = if ($env:CROSSWEAVE_BIN_DIR) { $env:CROSSWEAVE_BIN_DIR } else { Join-Path $HOME ".local\bin" }
 
 # When run via `irm | iex` there's no script file on disk, so $PSCommandPath
 # is empty -- guard the lookup instead of assuming a local clone, same idea
@@ -130,7 +129,7 @@ if ($PSCommandPath -and (Test-Path (Join-Path (Split-Path $PSCommandPath -Parent
         if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
             throw "crossweave: could not download a prebuilt binary and git is not installed to fetch the repo. Install Git for Windows and re-run."
         }
-        $RepoDir = if ($env:CROSSWEAVE_REPO_DIR) { $env:CROSSWEAVE_REPO_DIR } elseif ($env:CLISWEAVE_REPO_DIR) { $env:CLISWEAVE_REPO_DIR } elseif ($env:AIMUX_REPO_DIR) { $env:AIMUX_REPO_DIR } else { Join-Path $HOME ".local\share\crossweave" }
+        $RepoDir = if ($env:CROSSWEAVE_REPO_DIR) { $env:CROSSWEAVE_REPO_DIR } else { Join-Path $HOME ".local\share\crossweave" }
         if (Test-Path (Join-Path $RepoDir ".git")) {
             git -C $RepoDir pull --ff-only
             if ($LASTEXITCODE -ne 0) {
@@ -170,19 +169,10 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
 # A .cmd launcher runs natively from both cmd.exe and PowerShell (PATHEXT
 # covers .cmd) and always starts the current cw.exe, so `cw update` (or a
-# rebuild in the clone) is picked up without reinstalling. ai-sessions acts
-# like `cw sessions`; its launcher names the command in CW_PROG, which cw
-# reads in place of argv[0].
-function Get-LauncherLines($Name, $Target) {
-    if ($Name -eq "ai-sessions") {
-        return @("@echo off", "setlocal", "set `"CW_PROG=$Name`"", "`"$Target`" %*")
-    }
-    return @("@echo off", "`"$Target`" %*")
-}
-
+# rebuild in the clone) is picked up without reinstalling.
 function Write-Launcher($Name, $Target) {
     $cmdPath = Join-Path $BinDir "$Name.cmd"
-    Set-Content -Path $cmdPath -Value (Get-LauncherLines $Name $Target) -Encoding oem
+    Set-Content -Path $cmdPath -Value @("@echo off", "`"$Target`" %*") -Encoding oem
     Write-Host "linked $cmdPath -> $Target"
 }
 
@@ -213,8 +203,8 @@ function Get-OwnTargetLine($Lines) {
     return $null
 }
 
-# cw, cx, ai and ai-sessions are short or generic enough that another tool may
-# own them (ai-sessions is also a PyPI package). Only replace one that matches
+# cw and cx are short or generic enough that another tool may own them.
+# Only replace one that matches
 # the launcher format and target of the previous self-named crossweave.cmd; a
 # command installed by another tool, a custom wrapper, or a link is left alone.
 $Previous = Get-OwnTargetLine (Get-PlainLauncherLines (Join-Path $BinDir "crossweave.cmd"))
@@ -232,13 +222,21 @@ function Install-ShortLauncher($Name, $Target) {
     Write-Warning "$path already exists; leaving it unchanged"
 }
 
-foreach ($name in @("cw", "cx", "ai", "ai-sessions")) {
+foreach ($name in @("cw", "cx")) {
     Install-ShortLauncher $name $RustExe
 }
-# crossweave is the self-named command; clisweave, aim and aimux are the
-# earlier names, kept for compatibility.
-foreach ($name in @("crossweave", "clisweave", "aim", "aimux")) {
-    Write-Launcher $name $RustExe
+# crossweave is the self-named command.
+Write-Launcher "crossweave" $RustExe
+
+# Earlier releases also installed these names. Remove launchers this installer
+# created; leave anything owned by another tool.
+foreach ($name in @("clisweave", "aim", "aimux", "ai", "ai-sessions")) {
+    $path = Join-Path $BinDir "$name.cmd"
+    $lines = Get-PlainLauncherLines $path
+    if ($lines -and (Get-OwnTargetLine $lines)) {
+        Remove-Item -LiteralPath $path -Force
+        Write-Host "removed legacy $path"
+    }
 }
 
 # Make commands available immediately, including when invoked through irm | iex.

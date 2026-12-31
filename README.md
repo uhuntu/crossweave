@@ -43,7 +43,7 @@ git clone https://github.com/uhuntu/crossweave.git
 cd crossweave && ./install.sh        # Windows PowerShell: .\install.ps1
 ```
 
-Installers link `cw`, `cx`, `crossweave` (plus legacy aliases `clisweave`, `aim`, `aimux`, `ai`, `ai-sessions`) into `~/.local/bin` (`CROSSWEAVE_BIN_DIR` to override), skipping any name already owned by another tool. Only the agent CLIs you actually use need to be on `PATH`.
+Installers link `cw`, `cx`, and `crossweave` into `~/.local/bin` (`CROSSWEAVE_BIN_DIR` to override), skipping short names already owned by another tool. Only the agent CLIs you actually use need to be on `PATH`. The old command names `clisweave`, `aim`, `aimux`, `ai`, and `ai-sessions` are no longer installed; the installer removes its own stale links for them.
 
 <details>
 <summary>Upgrading from the legacy pip package (0.3.0)</summary>

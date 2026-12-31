@@ -12,8 +12,8 @@ it was ported from (incrementally, command by command, with output parity) was r
   `cw web`, `cw ui`, `cw tray`; `cw update`. `web_assets/` holds the page, script and
   styles `cw web` embeds.
 - `crates/cw-cli/`: the `cw` binary. `src/main.rs` dispatches every subcommand to
-  `cw_core::*::cmd_*`, and treats being run as `ai-sessions` (argv[0], or `CW_PROG`
-  set by an installer launcher) as `cw sessions`.
+  `cw_core::*::cmd_*`; the invoked command name (argv[0], or `CW_PROG` set by an
+  installer launcher) only selects the usage text.
 - `crates/cw-cli/tests/`: integration tests that run the built binary against
   synthetic stores in a temp `HOME`.
 - `crates/cw-core/tests/`: library integration tests, including `readers.rs`, which

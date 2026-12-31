@@ -1,11 +1,11 @@
 # crossweave 项目说明
 
 ## 项目概况
-- Rust 实现（当前版本 0.6.5），一个原生 `cw` 可执行文件。Cargo 工作区在 `rust/`：`rust/crates/cw-core`（库，按工具分的会话读取器在 `src/stores/`）和 `rust/crates/cw-cli`（`cw` 二进制，`src/main.rs` 分发子命令）。
+- Rust 实现（当前版本 0.7.0），一个原生 `cw` 可执行文件。Cargo 工作区在 `rust/`：`rust/crates/cw-core`（库，按工具分的会话读取器在 `src/stores/`）和 `rust/crates/cw-cli`（`cw` 二进制，`src/main.rs` 分发子命令）。
 - 统一封装多个 AI 编程 CLI（Claude Code、Codex、Kimi、step、pi、opencode、ZCode、Antigravity `agy`、Kiro、MiniMax Code `mcode`），并跨工具发现、恢复、交接会话。
 - 直接读取各工具的本地会话存储，没有守护进程，运行时不依赖 Python。
 - 0.5.0 起删除了 Python 实现（原 `src/crossweave/`）和 pip 渠道；PyPI 上的 crossweave 0.3.0 不再更新。
-- 命令名：`cw`、`cx`、`crossweave`，以及旧名称 `clisweave`、`aim`、`aimux`、`ai`、`ai-sessions`，都由 `install.sh` / `install.ps1` 链接（或在 Windows 上写 `.cmd` 启动器）到同一个二进制。
+- 命令名：`cw`、`cx`、`crossweave`，都由 `install.sh` / `install.ps1` 链接（或在 Windows 上写 `.cmd` 启动器）到同一个二进制。
 
 ## 常用命令
 - 构建：`cargo build --manifest-path rust/Cargo.toml --locked`
@@ -17,7 +17,7 @@
 ## 代码约定
 - 行宽上限 100。
 - 部分读取器（如 JSONL 读取、会话目录扫描）有意吞掉解析错误，以容忍脏数据。修改它们时保留这一行为。
-- 旧名称（`clisweave`、`aimux`、`ai`、`aim`、`ai-sessions`）为兼容保留，由安装脚本创建，不要删除。`ai-sessions` 通过 argv[0]（或启动器设置的 `CW_PROG`）识别，行为等同 `cw sessions`（`cli::invoked_name`、`cli::ai_sessions_args`）。
+- 0.7.0 已移除历史命令别名（`clisweave`、`aimux`、`ai`、`aim`、`ai-sessions`），安装脚本会清理自己创建的旧链接；不要再新增别名。
 - `CodeBuddy` 和 `WorkBuddy` 支持目前已禁用。
 - `cw` 会把未识别的参数原样传给底层工具（透传）。`cw claude --mcp-config <文件>` 可以直接用。
 - `cw` 把 `-c` 当作 `--continue`，但 codex 下 `-c <dotted.key>=<value>` 会原样交给 codex（见 `rust/crates/cw-core/src/cli.rs` 的 `is_codex_override`）。例如 `cw codex -c mcp_servers.x.command="npx"`。其他形式的 `-c` 仍然是 `--continue`。

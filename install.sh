@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Installs crossweave's native `cw` binary and links its commands into a
-# directory on your PATH: cw, cx and crossweave, plus the legacy names
-# clisweave, aim, aimux, ai and ai-sessions (which acts like `cw sessions`).
+# directory on your PATH: cw, cx and crossweave.
 #
 # One-liner (prebuilt binary for Linux and macOS, x86_64 and arm64; clones and
 # builds with cargo only when no prebuilt binary can be downloaded):
@@ -20,7 +19,7 @@ set -euo pipefail
 export MSYS="${MSYS:-}${MSYS:+ }winsymlinks:nativestrict"
 
 REPO_URL="${CROSSWEAVE_REPO_URL:-https://github.com/uhuntu/crossweave.git}"
-BIN_DIR="${CROSSWEAVE_BIN_DIR:-${CLISWEAVE_BIN_DIR:-${AIMUX_BIN_DIR:-$HOME/.local/bin}}}"
+BIN_DIR="${CROSSWEAVE_BIN_DIR:-$HOME/.local/bin}"
 
 # When piped via `curl | bash`, there's no script file, so BASH_SOURCE[0] is
 # unset (not just non-matching) -- guard the lookup instead of dereferencing
@@ -135,7 +134,7 @@ elif echo "Downloading prebuilt cw binary..." >&2 && RUST_BIN="$(fetch_prebuilt)
 else
   echo "crossweave: no prebuilt binary available; cloning the repo to build it." >&2
   # Not running from inside a clone -- fetch one first, then re-run from there.
-  REPO_DIR="${CROSSWEAVE_REPO_DIR:-${CLISWEAVE_REPO_DIR:-${AIMUX_REPO_DIR:-$HOME/.local/share/crossweave}}}"
+  REPO_DIR="${CROSSWEAVE_REPO_DIR:-$HOME/.local/share/crossweave}"
   find_cargo >/dev/null || no_install
   if [[ -d "$REPO_DIR/.git" ]]; then
     git -C "$REPO_DIR" pull --ff-only
@@ -197,9 +196,9 @@ is_ours() {
   [[ -f "$dst" ]] && grep -Fqs crossweave "$dst"
 }
 
-# cw, cx, ai and ai-sessions are short or generic enough that something else may
-# own them (ai-sessions is also a PyPI package) -- leave a foreign file be.
-for name in cw cx ai ai-sessions; do
+# cw and cx are short or generic enough that something else may own them --
+# leave a foreign file be.
+for name in cw cx; do
   dst="$BIN_DIR/$name"
   if [[ -e "$dst" || -L "$dst" ]] && ! is_ours "$dst"; then
     echo "Warning: $dst already exists; leaving it unchanged" >&2
@@ -208,10 +207,23 @@ for name in cw cx ai ai-sessions; do
   fi
 done
 
-# crossweave is the self-named command; clisweave, aim and aimux are the earlier
-# names, kept for compatibility.
-for name in crossweave clisweave aim aimux; do
-  link_cw "$name"
+# crossweave is the self-named command.
+link_cw crossweave
+
+# Earlier releases also linked these names. Remove links or launchers this
+# installer created; leave anything owned by another tool.
+for name in clisweave aim aimux ai ai-sessions; do
+  dst="$BIN_DIR/$name"
+  if [[ -L "$dst" ]]; then
+    target="$(readlink "$dst" || true)"
+    if [[ "$target" == *crossweave* ]]; then
+      rm -f "$dst"
+      echo "removed legacy $dst"
+    fi
+  elif [[ -f "$dst" ]] && grep -Fqs crossweave "$dst"; then
+    rm -f "$dst"
+    echo "removed legacy $dst"
+  fi
 done
 
 add_to_path_rc() {

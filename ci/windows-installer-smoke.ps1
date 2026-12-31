@@ -13,8 +13,8 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ("cw-installer " + [Guid]::NewGuid(
 New-Item -ItemType Directory -Path $temp | Out-Null
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $server = $null
-$shortNames = @('cw', 'cx', 'ai')
-$aliasNames = @('crossweave', 'clisweave', 'aim', 'aimux')
+$shortNames = @('cw', 'cx')
+$aliasNames = @('crossweave')
 
 function Assert-That($Condition, $Message) {
     if (-not $Condition) { throw $Message }
@@ -43,21 +43,20 @@ function Assert-Launcher($Name, $Target, $Version) {
     $path = Join-Path $env:CROSSWEAVE_BIN_DIR "$Name.cmd"
     $lines = @(Get-Content -LiteralPath $path -Encoding oem)
     $suffix = '"' + $Target + '" %*'
-    $count = if ($Name -eq 'ai-sessions') { 4 } else { 2 }
-    Assert-That ($lines.Count -eq $count -and $lines[-1].EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase)) "${Name}: expected target $Target, got $($lines -join ' | ')"
-    if ($Name -eq 'ai-sessions') {
-        Assert-That ($lines[2] -ceq 'set "CW_PROG=ai-sessions"') 'ai-sessions: launcher does not set CW_PROG'
-    }
+    Assert-That ($lines.Count -eq 2 -and $lines[-1].EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase)) "${Name}: expected target $Target, got $($lines -join ' | ')"
     $actual = (& $path --version | Out-String).Trim()
     Assert-That ($LASTEXITCODE -eq 0 -and $actual -ceq $Version) "${Name}: expected $Version, got $actual"
 }
 
 function Assert-AllLaunchers($Target, $Version) {
-    foreach ($name in $shortNames + $aliasNames + @('ai-sessions')) { Assert-Launcher $name $Target $Version }
-    $help = (& (Join-Path $env:CROSSWEAVE_BIN_DIR 'ai-sessions.cmd') --help | Out-String)
-    Assert-That ($LASTEXITCODE -eq 0 -and $help.StartsWith('Usage: ai-sessions')) "ai-sessions --help: $help"
-    $help = (& (Join-Path $env:CROSSWEAVE_BIN_DIR 'aimux.cmd') --help | Out-String)
-    Assert-That ($LASTEXITCODE -eq 0 -and $help.StartsWith('Usage: cw <')) "aimux --help: $help"
+    foreach ($name in $shortNames + $aliasNames) { Assert-Launcher $name $Target $Version }
+}
+
+function Assert-NoLegacyLaunchers {
+    foreach ($name in @('clisweave', 'aim', 'aimux', 'ai', 'ai-sessions')) {
+        $path = Join-Path $env:CROSSWEAVE_BIN_DIR "$name.cmd"
+        Assert-That (-not (Test-Path -LiteralPath $path)) "unexpected legacy launcher $path"
+    }
 }
 
 try {
@@ -79,6 +78,7 @@ try {
     $sourceVersion = (& $sourceTarget --version | Out-String).Trim()
     Assert-That ($LASTEXITCODE -eq 0 -and $sourceVersion -match '^crossweave \d') 'Source build version probe failed'
     Assert-AllLaunchers $sourceTarget $sourceVersion
+    Assert-NoLegacyLaunchers
     Remove-Item Env:\CARGO_TARGET_DIR
 
     $fixture = Join-Path $temp 'assets'
@@ -115,6 +115,7 @@ try {
     Assert-That (-not (Test-Path -LiteralPath $env:CROSSWEAVE_REPO_DIR)) 'Prebuilt installation cloned a repository'
     Assert-That ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $assetHash) 'Installed binary does not match the fixture'
     Assert-AllLaunchers $target $version
+    Assert-NoLegacyLaunchers
 
     Write-Host 'Upgrade: replace the launchers of the cargo-built source install.'
     $env:CW_SMOKE_HOME, $env:CROSSWEAVE_REPO_DIR, $env:CROSSWEAVE_BIN_DIR = $sourcePaths
@@ -122,11 +123,12 @@ try {
     Invoke-Installer
     $target = Join-Path $env:CW_SMOKE_HOME '.local\share\crossweave-bin\cw.exe'
     Assert-AllLaunchers $target $version
+    Assert-NoLegacyLaunchers
 
     Write-Host 'Upgrade: replace the launchers an old Python-era install wrote.'
     Set-InstallPaths 'python-era'
     $oldClone = Join-Path $env:CW_SMOKE_HOME '.local\share\crossweave'
-    foreach ($name in @('cw', 'cx', 'crossweave', 'clisweave', 'aim', 'aimux')) {
+    foreach ($name in @('cw', 'cx', 'crossweave', 'clisweave', 'aim', 'aimux', 'ai')) {
         $shim = if ($name -eq 'cx') { 'cx' } else { 'cw' }
         $old = "@echo off`r`n`"C:\hostedtoolcache\Python\python.exe`" `"$oldClone\bin\$shim`" %*"
         Set-Content -LiteralPath (Join-Path $env:CROSSWEAVE_BIN_DIR "$name.cmd") -Value $old -Encoding oem
@@ -137,6 +139,9 @@ try {
     Invoke-Installer
     $target = Join-Path $env:CW_SMOKE_HOME '.local\share\crossweave-bin\cw.exe'
     foreach ($name in $shortNames + $aliasNames) { Assert-Launcher $name $target $version }
+    foreach ($name in @('clisweave', 'aim', 'aimux', 'ai')) {
+        Assert-That (-not (Test-Path -LiteralPath (Join-Path $env:CROSSWEAVE_BIN_DIR "$name.cmd"))) "legacy $name.cmd was not removed"
+    }
     $actual = (& $foreign | Out-String).Trim()
     Assert-That ($actual -ceq 'not-Crossweave-ai-sessions') 'An unrelated ai-sessions.cmd was replaced'
 
@@ -152,7 +157,7 @@ try {
         Assert-That ($actual -ceq "not-Crossweave-$name") "Unrelated $name.cmd was replaced"
     }
     Assert-Launcher 'crossweave' $target $version
-    Assert-Launcher 'ai-sessions' $target $version
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $env:CROSSWEAVE_BIN_DIR 'ai-sessions.cmd'))) 'ai-sessions.cmd was installed'
 } finally {
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit() }
     [Environment]::SetEnvironmentVariable('Path', $userPath, 'User')

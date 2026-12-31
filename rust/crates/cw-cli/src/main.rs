@@ -94,7 +94,7 @@ fn missing_extension(cmd: &str, feature: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     exit_quietly_on_closed_stdout();
-    let mut args: Vec<String> = env::args().collect();
+    let args: Vec<String> = env::args().collect();
     // Launcher scripts (Windows .cmd, a bash launcher where symlinks are unavailable) name
     // the command in CW_PROG. Drop it so the tools cw starts do not inherit it.
     let cw_prog = env::var("CW_PROG").ok();
@@ -102,15 +102,6 @@ fn main() -> ExitCode {
         env::remove_var("CW_PROG");
     }
     let prog = cli::invoked_name(args.first().map(String::as_str), cw_prog.as_deref());
-    if prog.eq_ignore_ascii_case("ai-sessions") {
-        match cli::ai_sessions_args(args.get(1..).unwrap_or(&[])) {
-            Some(cw_args) => args.splice(1.., cw_args).for_each(drop),
-            None => {
-                println!("{}", cli::AI_SESSIONS_USAGE);
-                return ExitCode::SUCCESS;
-            }
-        }
-    }
     let argv = if args.len() > 1 { &args[1..] } else { &[] };
 
     if let Some(first) = argv.first().map(String::as_str) {

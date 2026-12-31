@@ -1,8 +1,8 @@
 # Crossweave 项目整体评价
 
-## 0.6.5 现状复评（2026-12-30 复核，2026-12-31 更新）
+## 0.7.0 现状复评（2026-12-30 复核，2026-12-31 更新）
 
-> 截至 `0.6.5`，crossweave 核心仍是纯 Rust 单二进制项目（`rust/crates` 下约 51,100 行源码 + 约 8,500 行集成/黄金样本测试，合计约 59,600 行、80 个 `.rs` 文件，覆盖 10 个 AI 编程工具：`claude`、`codex`、`kimi`、`step`、`pi`、`opencode`、`zcode`、`agy`、`kiro`、`mcode`）。仓库另含可选的 VS Code 侧栏扩展（约 860 行 JS 含测试）和 Omarchy 栏插件（QML + 112 行 Python 辅助脚本），均不进入 `cw` 主二进制。以下对照早期评价逐项复盘：
+> 截至 `0.7.0`，crossweave 核心仍是纯 Rust 单二进制项目（`rust/crates` 下约 51,100 行源码 + 约 8,500 行集成/黄金样本测试，合计约 59,600 行、80 个 `.rs` 文件，覆盖 10 个 AI 编程工具：`claude`、`codex`、`kimi`、`step`、`pi`、`opencode`、`zcode`、`agy`、`kiro`、`mcode`）。仓库另含可选的 VS Code 侧栏扩展（约 860 行 JS 含测试）和 Omarchy 栏插件（QML + 112 行 Python 辅助脚本），均不进入 `cw` 主二进制。以下对照早期评价逐项复盘：
 
 ### 已彻底解决的问题
 1. **双实现负担已归零（0.5.0）**：Python 实现和 pip 渠道已完全移除，核心实现只有 `rust/` 下的 `cw-core` + `cw-cli`（VS Code 扩展只是调用 `cw` CLI 的薄客户端），无双份同步和维护成本。
@@ -10,11 +10,11 @@
 3. **文档入口过长已拆解**：`README.md` 从 964 行精简到 ~180 行，突出核心能力（安装、会话发现/搜索/恢复/交接、统一参数），将 Obsidian 笔记/Wiki/Memory、Web/MCP、多机同步、Thunderbird 邮件拆至 `docs/` 下的 4 篇专题文档。
 4. **发布流水线优化**：`release.yml` 将两个 `macos-latest` 目标合并到同一 job，减少 GitHub macOS runner 排队阻塞；并清理了仓库内残留的旧 Python `__pycache__`。
 5. **核心与扩展已分层（0.6.5）**：README 与 `cw --help` 明确五项核心能力（wrapper、sessions、search、resume、handoff）；`mail`、`vault`、`web`、`machines` 改为 Cargo feature，默认全开保持现有发布行为，`--no-default-features` 可构建仅核心的精简版。
+6. **历史命令别名已收敛（0.7.0）**：只保留 `cw`、`cx`、`crossweave`；`clisweave`、`aim`、`aimux`、`ai`、`ai-sessions` 已从安装脚本和 CLI 中移除，安装脚本会清理自己创建的旧链接。
 
 ### 依然需要持续关注的点
 1. **功能边界依然较宽**：核心（wrapper + sessions + search + resume + handoff）非常清晰，但同时承载了版本化项目记忆（`cw memory`）、混合检索/图谱、Web 工作台、托盘、MCP Server 与 Thunderbird 邮件索引。目前通过「零配置按需启用 + 文档分层」控制了心智负担，后续继续加功能时建议保持「默认关闭、不拖慢主路径 `cw` / `cw ui`」的原则；2026-12-30 新增的 VS Code 侧栏扩展同样应保持可选、不侵入主二进制。
 2. **上游存储格式漂移风险**：直接读 10 个工具的本地文件/SQLite 是核心优势，但也意味着上游改 schema 时容易静默失效。现有 `cw doctor` + `tests/fixtures/` 是正确防线（复核时曾发现 `CHECKS` 缺少 `kiro`，已于 2026-12-30 补齐并加测试，现 10 个工具均有检查），后续每接入一个新工具都建议同步补齐 fixture 与 `cw doctor` 检查。
-3. **历史命令别名**：`cw` / `cx` / `crossweave` 之外仍保留了 `clisweave` / `aim` / `aimux` / `ai` / `ai-sessions`（早期 pip 转发包 `xweave` 已随 Python 实现一并移除）。如果不再需要兼容老脚本，可在 `0.7.0` 考虑逐步收敛。
 
 ---
 
