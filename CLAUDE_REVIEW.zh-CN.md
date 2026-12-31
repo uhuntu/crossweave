@@ -1,14 +1,15 @@
 # Crossweave 项目整体评价
 
-## 0.6.4 现状复评（2026-12-30 复核）
+## 0.6.5 现状复评（2026-12-30 复核，2026-12-31 更新）
 
-> 截至 `0.6.4`，crossweave 核心仍是纯 Rust 单二进制项目（`rust/crates` 下约 50,800 行源码 + 约 8,500 行集成/黄金样本测试，合计约 59,300 行、80 个 `.rs` 文件，覆盖 10 个 AI 编程工具：`claude`、`codex`、`kimi`、`step`、`pi`、`opencode`、`zcode`、`agy`、`kiro`、`mcode`）。仓库另含可选的 VS Code 侧栏扩展（约 860 行 JS 含测试）和 Omarchy 栏插件（QML + 112 行 Python 辅助脚本），均不进入 `cw` 主二进制。以下对照早期评价逐项复盘：
+> 截至 `0.6.5`，crossweave 核心仍是纯 Rust 单二进制项目（`rust/crates` 下约 51,100 行源码 + 约 8,500 行集成/黄金样本测试，合计约 59,600 行、80 个 `.rs` 文件，覆盖 10 个 AI 编程工具：`claude`、`codex`、`kimi`、`step`、`pi`、`opencode`、`zcode`、`agy`、`kiro`、`mcode`）。仓库另含可选的 VS Code 侧栏扩展（约 860 行 JS 含测试）和 Omarchy 栏插件（QML + 112 行 Python 辅助脚本），均不进入 `cw` 主二进制。以下对照早期评价逐项复盘：
 
 ### 已彻底解决的问题
 1. **双实现负担已归零（0.5.0）**：Python 实现和 pip 渠道已完全移除，核心实现只有 `rust/` 下的 `cw-core` + `cw-cli`（VS Code 扩展只是调用 `cw` CLI 的薄客户端），无双份同步和维护成本。
 2. **多工具分发的漏项风险已收口**：`stores/mod.rs` 原本散落了十几个 `match tool` 分支（新增 `kiro` / `mcode` / `zcode` 时曾因此漏掉 `handoff_source_of`，导致 handoff 无法成组，见提交 `e361480`）。现已将 store 发现、解析、cwd、标题、turn 数、交接来源与详情等分发统一收口到 `stores/registry.rs` 的 `ToolStore` trait，新增工具时必须实现完整契约，编译期即可防漏；仅 `handoff_seed_texts`、`last_text_from_record` 等按工具格式提取文本的少量分支仍留在 `stores/mod.rs`。
 3. **文档入口过长已拆解**：`README.md` 从 964 行精简到 ~180 行，突出核心能力（安装、会话发现/搜索/恢复/交接、统一参数），将 Obsidian 笔记/Wiki/Memory、Web/MCP、多机同步、Thunderbird 邮件拆至 `docs/` 下的 4 篇专题文档。
 4. **发布流水线优化**：`release.yml` 将两个 `macos-latest` 目标合并到同一 job，减少 GitHub macOS runner 排队阻塞；并清理了仓库内残留的旧 Python `__pycache__`。
+5. **核心与扩展已分层（0.6.5）**：README 与 `cw --help` 明确五项核心能力（wrapper、sessions、search、resume、handoff）；`mail`、`vault`、`web`、`machines` 改为 Cargo feature，默认全开保持现有发布行为，`--no-default-features` 可构建仅核心的精简版。
 
 ### 依然需要持续关注的点
 1. **功能边界依然较宽**：核心（wrapper + sessions + search + resume + handoff）非常清晰，但同时承载了版本化项目记忆（`cw memory`）、混合检索/图谱、Web 工作台、托盘、MCP Server 与 Thunderbird 邮件索引。目前通过「零配置按需启用 + 文档分层」控制了心智负担，后续继续加功能时建议保持「默认关闭、不拖慢主路径 `cw` / `cw ui`」的原则；2026-12-30 新增的 VS Code 侧栏扩展同样应保持可选、不侵入主二进制。
