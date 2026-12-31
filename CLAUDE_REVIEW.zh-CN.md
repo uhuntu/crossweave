@@ -6,7 +6,7 @@
 
 ### 已彻底解决的问题
 1. **双实现负担已归零（0.5.0）**：Python 实现和 pip 渠道已完全移除，核心实现只有 `rust/` 下的 `cw-core` + `cw-cli`（VS Code 扩展只是调用 `cw` CLI 的薄客户端），无双份同步和维护成本。
-2. **多工具分发的漏项风险已收口**：`stores/mod.rs` 原本散落了十几个 `match tool` 分支（新增 `kiro` / `mcode` / `zcode` 时曾因此漏掉 `handoff_source_of`，导致 handoff 无法成组，见提交 `e361480`）。现已将 store 发现、解析、cwd、标题、turn 数、交接来源与详情等分发统一收口到 `stores/registry.rs` 的 `ToolStore` trait，新增工具时必须实现完整契约，编译期即可防漏；仅 `handoff_seed_texts`、`last_text_from_record` 等按工具格式提取文本的少量分支仍留在 `stores/mod.rs`。
+2. **多工具分发的漏项风险已收口**：`stores/mod.rs` 原本散落了十几个 `match tool` 分支（新增 `kiro` / `mcode` / `zcode` 时曾因此漏掉 `handoff_source_of`，导致 handoff 无法成组，见提交 `e361480`）。现已将 store 发现、解析、cwd、标题、turn 数、交接来源与详情等分发统一收口到 `stores/registry.rs` 的 `ToolStore` trait，新增工具时必须实现完整契约，编译期即可防漏；`stores/mod.rs` 里剩下的 `handoff_seed_texts`、`last_text_from_record` 是 JSONL 记录的格式解析器，只被各 `ToolStore` 实现内部调用，不承担分发，2026-12-31 复核后决定保留原样（挪进 trait 只能加带默认实现的方法，反而失去编译期防漏）。
 3. **文档入口过长已拆解**：`README.md` 从 964 行精简到 ~180 行，突出核心能力（安装、会话发现/搜索/恢复/交接、统一参数），将 Obsidian 笔记/Wiki/Memory、Web/MCP、多机同步、Thunderbird 邮件拆至 `docs/` 下的 4 篇专题文档。
 4. **发布流水线优化**：`release.yml` 将两个 `macos-latest` 目标合并到同一 job，减少 GitHub macOS runner 排队阻塞；并清理了仓库内残留的旧 Python `__pycache__`。
 5. **核心与扩展已分层（0.6.5）**：README 与 `cw --help` 明确五项核心能力（wrapper、sessions、search、resume、handoff）；`mail`、`vault`、`web`、`machines` 改为 Cargo feature，默认全开保持现有发布行为，`--no-default-features` 可构建仅核心的精简版。
@@ -14,7 +14,7 @@
 
 ### 依然需要持续关注的点
 1. **功能边界依然较宽**：核心（wrapper + sessions + search + resume + handoff）非常清晰，但同时承载了版本化项目记忆（`cw memory`）、混合检索/图谱、Web 工作台、托盘、MCP Server 与 Thunderbird 邮件索引。目前通过「零配置按需启用 + 文档分层」控制了心智负担，后续继续加功能时建议保持「默认关闭、不拖慢主路径 `cw` / `cw ui`」的原则；2026-12-30 新增的 VS Code 侧栏扩展同样应保持可选、不侵入主二进制。
-2. **上游存储格式漂移风险**：直接读 10 个工具的本地文件/SQLite 是核心优势，但也意味着上游改 schema 时容易静默失效。现有 `cw doctor` + `tests/fixtures/` 是正确防线（复核时曾发现 `CHECKS` 缺少 `kiro`，已于 2026-12-30 补齐并加测试，现 10 个工具均有检查），后续每接入一个新工具都建议同步补齐 fixture 与 `cw doctor` 检查。
+2. **上游存储格式漂移风险**：直接读 10 个工具的本地文件/SQLite 是核心优势，但也意味着上游改 schema 时容易静默失效。现有 `cw doctor` + `tests/fixtures/` 是正确防线（复核时曾发现 `CHECKS` 缺少 `kiro`，已于 2026-12-30 补齐并加测试，现 10 个工具均有检查；2026-12-31 又为 `step`、`pi`、`opencode`、`zcode`、`agy`、`mcode` 补了读取器级测试 `cw-core/tests/readers_extra.rs`，为 `mcode` 补了列表、doctor、rename 集成测试，并在 CI 中对 `--no-default-features` 核心版做冒烟测试 `ci/core-smoke.sh`），后续每接入一个新工具都建议同步补齐 fixture 与 `cw doctor` 检查。
 
 ---
 
