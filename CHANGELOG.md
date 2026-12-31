@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Tests and CI
+
+- Added integration coverage for `mcode` listing, `cw doctor` and rename.
+- Added reader-level fixture tests for step, pi, opencode, zcode, agy and mcode.
+- Added a Linux smoke test for the core-only build
+  (`--no-default-features`).
+- Moved GitHub Actions to their Node 24 releases (`checkout@v5`,
+  `setup-python@v6`, `upload-artifact@v7`, `download-artifact@v8`,
+  `action-gh-release@v3`).
+
 ## 0.7.0 — 2026-12-31
 
 ### Breaking
@@ -9,13 +21,6 @@
 - Installers now remove legacy links or launchers they created earlier, while
   leaving files owned by other tools untouched.
 - Removed the legacy `CLISWEAVE_*` / `AIMUX_*` environment-variable fallbacks.
-
-### Tests and CI
-
-- Added integration coverage for `mcode` listing, `cw doctor` and rename.
-- Added reader-level fixture tests for step, pi, opencode, zcode, agy and mcode.
-- Added a Linux smoke test for the core-only build
-  (`--no-default-features`).
 
 ## 0.6.5 — 2026-12-31
 
