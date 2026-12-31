@@ -16,7 +16,7 @@
 
 ### 依然需要持续关注的点
 1. **功能边界依然较宽**：核心（wrapper + sessions + search + resume + handoff）非常清晰，但同时承载了版本化项目记忆（`cw memory`）、混合检索/图谱、Web 工作台、托盘、MCP Server 与 Thunderbird 邮件索引。目前通过「零配置按需启用 + 文档分层」控制了心智负担，后续继续加功能时建议保持「默认关闭、不拖慢主路径 `cw` / `cw ui`」的原则；2026-12-30 新增的 VS Code 侧栏扩展同样应保持可选、不侵入主二进制。
-2. **上游存储格式漂移风险**：10 个工具均有读取器测试和 `cw doctor` 检查。单元测试分别将 `ALL_STORES` 和 `CHECKS` 与 `TOOLS` 对照，防止新增工具时遗漏注册或诊断。mcode 另有列表、诊断和重命名集成测试。CI 也会运行核心精简版冒烟测试（`ci/core-smoke.sh`）。
+2. **上游存储格式漂移风险**：10 个工具均有读取器测试和 `cw doctor` 检查。单元测试分别将 `ALL_STORES` 和 `CHECKS` 与 `TOOLS` 对照，防止新增工具时遗漏注册或诊断，并覆盖了 10 个工具在损坏记录、文件名或索引漂移、以及 SQLite 缺表/列漂移时的 `cw doctor` 诊断提示。mcode 另有列表、诊断和重命名集成测试。CI 也会运行核心精简版冒烟测试（`ci/core-smoke.sh`）。
 
    [读取器样本说明](rust/crates/cw-core/tests/fixtures/README.md)列出了 10 个工具各自的版本依据和覆盖范围。Codex、Kiro、Step、mcode、agy 参考本机记录或数据库，Pi 和 OpenCode 参考上游文档或源码，Claude、Kimi、ZCode 参考标明版本的公开报告。样本只验证选定字段和读取行为，不能证明整个版本完全兼容。后续接入工具或发现格式变化时，保留旧样本，新增脱敏用例，并验证 `cw doctor` 对损坏记录的提示。
 

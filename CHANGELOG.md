@@ -2,8 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- `cw doctor` now flags corrupted non-JSON `kimi` indexes as `broken` instead
+  of `empty`, reports unreadable `zcode` files accurately as unopenable, detects
+  column-level schema drift in `opencode`, `zcode`, and `agy` databases, and
+  warns when `mcode`'s state database is unreadable or schema-drifted.
+
 ### Tests and CI
 
+- Added `cw doctor` regression coverage for corrupted and schema-drifted stores
+  across all ten supported tools.
 - Added version references for reader fixtures across all ten tools and a
   regression test that checks each tool appears exactly once in `cw doctor`.
 - Added integration coverage for `mcode` listing, `cw doctor` and rename.
