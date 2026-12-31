@@ -287,3 +287,119 @@ fn closed_stdout_pipe_exits_quietly() {
     }
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn mcode_store_is_listed_checked_and_renamed() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let tmp = std::env::temp_dir().join(format!("cw_mcode_smoke_{nanos}"));
+    let home = tmp.join("home");
+    let sid = "mvs_427af96b7721495a8a0057b9b2079662";
+
+    let db_dir = home.join(".minimax").join("v2").join("sqlite");
+    fs::create_dir_all(&db_dir).unwrap();
+    let db = db_dir.join("runtime-state.sqlite");
+    {
+        let con = rusqlite::Connection::open(&db).unwrap();
+        con.execute_batch(
+            "CREATE TABLE local_runtime_sessions (
+                 session_id TEXT PRIMARY KEY,
+                 title TEXT,
+                 workspace_dir TEXT,
+                 created_at_ms INTEGER,
+                 updated_at_ms INTEGER,
+                 archived INTEGER,
+                 visibility TEXT,
+                 session_kind TEXT,
+                 parent_session_id TEXT);
+             CREATE TABLE local_runtime_message_rows (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 session_id TEXT NOT NULL,
+                 data_json TEXT);
+             INSERT INTO local_runtime_sessions VALUES
+                 ('mvs_427af96b7721495a8a0057b9b2079662', 'Mcode Title', '/w',
+                  1700000000000, 1700000000000, 0, 'visible', 'conversation', NULL);
+             INSERT INTO local_runtime_message_rows VALUES (1, 'mvs_427af96b7721495a8a0057b9b2079662', '{}');",
+        )
+        .unwrap();
+    }
+
+    let sdir = home
+        .join(".minimax")
+        .join("v2")
+        .join("sessions")
+        .join("2023")
+        .join("11")
+        .join("14")
+        .join("22-13-20-000-session_bXZzXzQyN2FmOTZiNzcyMTQ5NWE4YTAwNTdiOWIyMDc5NjYy");
+    fs::create_dir_all(&sdir).unwrap();
+    fs::write(
+        sdir.join("manifest.json"),
+        format!(
+            "{{\"sessionId\":\"{sid}\",\"createdAtMs\":1700000000000,\"updatedAtMs\":1700000000000}}"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        sdir.join("messages.jsonl"),
+        concat!(
+            "{\"message_id\":\"m1\",\"turn_id\":\"t1\",\"message\":{\"role\":\"user\",",
+            "\"content\":[{\"type\":\"text\",\"text\":\"Mcode prompt\"}]}}\n",
+            "{\"message_id\":\"m2\",\"turn_id\":\"t1\",\"message\":{\"role\":\"assistant\",",
+            "\"content\":[{\"type\":\"text\",\"text\":\"Mcode reply\"}]}}\n"
+        ),
+    )
+    .unwrap();
+
+    let run = |args: &[&str]| {
+        Command::new(cw_bin())
+            .args(args)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("NO_COLOR", "1")
+            .env("CW_AUTO", "off")
+            .env("CW_CONTEXT", "off")
+            .env_remove("CROSSWEAVE_EXTRA_HOMES")
+            .env_remove("CW_VAULT")
+            .output()
+            .unwrap()
+    };
+
+    let listed = run(&["sessions", "--tool", "mcode", "--json", "--limit", "all"]);
+    assert!(
+        listed.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let rows: serde_json::Value =
+        serde_json::from_slice(&listed.stdout).expect("mcode listing is JSON");
+    let rows = rows.as_array().expect("JSON array");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["tool"], "mcode");
+    assert_eq!(rows[0]["id"], sid);
+    assert_eq!(rows[0]["title"], "Mcode Title");
+    assert_eq!(rows[0]["cwd"], "/w");
+
+    let doctor = run(&["doctor", "--tool", "mcode"]);
+    let doctor_out = String::from_utf8_lossy(&doctor.stdout);
+    assert!(doctor.status.success(), "doctor stderr: {}", String::from_utf8_lossy(&doctor.stderr));
+    assert!(
+        doctor_out.contains("mcode") && doctor_out.contains("ok") && doctor_out.contains("1 session"),
+        "doctor output: {doctor_out}"
+    );
+
+    let renamed = run(&["rename", "mcode", sid, "Renamed Mcode"]);
+    assert!(
+        renamed.status.success(),
+        "rename stderr: {}",
+        String::from_utf8_lossy(&renamed.stderr)
+    );
+    let listed = run(&["sessions", "--tool", "mcode", "--json", "--limit", "all"]);
+    let rows: serde_json::Value =
+        serde_json::from_slice(&listed.stdout).expect("mcode listing is JSON");
+    assert_eq!(rows[0]["title"], "Renamed Mcode");
+
+    let _ = fs::remove_dir_all(&tmp);
+}
