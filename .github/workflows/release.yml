@@ -47,7 +47,7 @@ jobs:
       BUILD_TARGET: ${{ matrix.build_target || matrix.target }}
       EXTRA_TARGET: ${{ matrix.extra_target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install musl compiler for bundled SQLite and zstd
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
