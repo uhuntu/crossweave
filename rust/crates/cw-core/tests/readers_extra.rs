@@ -158,10 +158,12 @@ fn opencode_reader_fixture() {
     let records = opencode::light_records(&paths, false);
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].id, "op1");
-    assert_eq!(records[0].cwd.as_deref(), Some("/w"));
+    // OpenCode reports POSIX-style directories; the reader converts them on Windows.
+    let expected_cwd = if cfg!(windows) { r"\w" } else { "/w" };
+    assert_eq!(records[0].cwd.as_deref(), Some(expected_cwd));
     assert_eq!(records[0].title.as_deref(), Some("Opencode prompt"));
     assert_eq!(records[0].ts, 1_700_000_001.0);
-    assert_eq!(opencode::session_cwd(&paths, "op1").as_deref(), Some("/w"));
+    assert_eq!(opencode::session_cwd(&paths, "op1").as_deref(), Some(expected_cwd));
     assert_eq!(opencode::resolve(&paths, "op"), vec!["op1"]);
     assert_eq!(opencode::session_turns(&paths, "op1"), Some(1));
     assert_eq!(
