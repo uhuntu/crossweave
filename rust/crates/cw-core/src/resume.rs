@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use regex::Regex;
 
 use crate::cache::{listing_age_warning, read_list_cache};
-use crate::common::{now_epoch_secs, same_path, StorePaths, TOOLS};
+use crate::common::{now_epoch_secs, plural_word, same_path, StorePaths, TOOLS};
 #[cfg(feature = "machines")]
 use crate::machines::resume_remote;
 use crate::stores::{agy, codex, kimi, resolve_tool, session_cwd, session_handoff_details, zcode as zcode_store};
@@ -566,8 +566,9 @@ pub fn cmd_resume(paths: &StorePaths, args: &[String]) -> ResumeAction {
             listing_age_warning(&paths.list_cache_file);
             if n < 1 || n > cache.len() {
                 eprintln!(
-                    "cw resume: {n} is out of range (last listing had {} rows)",
-                    cache.len()
+                    "cw resume: {n} is out of range (last listing had {} {})",
+                    cache.len(),
+                    plural_word(cache.len(), "row", "rows")
                 );
                 return ResumeAction::Done(1);
             }

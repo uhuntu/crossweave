@@ -1,5 +1,6 @@
 //! Opt-in OpenAI-compatible embeddings. Only the explicit indexing command sends pages.
 use super::{Document, Result};
+use crate::common::plural_word;
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use std::env;
@@ -192,8 +193,9 @@ pub(super) fn index(db: &mut Connection, docs: &[Document], full: bool) -> Resul
     }
     tx.commit()?;
     println!(
-        "{} pages, {} embedded, {} cached",
+        "{} {}, {} embedded, {} cached",
         docs.len(),
+        plural_word(docs.len(), "page", "pages"),
         missing.len(),
         saved.len()
     );

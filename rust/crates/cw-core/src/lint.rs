@@ -7,7 +7,9 @@ use std::thread;
 
 use serde_json::Value;
 
-use crate::common::{confirm_prompt, format_local_ymd_hm, local_cal_now, write_atomic, StorePaths};
+use crate::common::{
+    confirm_prompt, format_local_ymd_hm, local_cal_now, plural_word, write_atomic, StorePaths,
+};
 use crate::exporter::{note_text, resolved, url_quote, WikiClient, API_URL, TOKEN_ENV};
 use crate::llmwiki;
 use crate::model::LightRecord;
@@ -665,7 +667,10 @@ pub fn render(
     if let Some(n) = found.unnoted {
         out.push("## 没有笔记的会话 / Sessions without a note".to_string());
         out.push(String::new());
-        out.push(format!("- {n} sessions of three turns or more"));
+        out.push(format!(
+            "- {n} {} of three turns or more",
+            plural_word(n, "session", "sessions")
+        ));
         out.push(String::new());
         out.push("Fix: `cw note --all --since 30d` (or without --since for all)".to_string());
         out.push(String::new());
@@ -792,7 +797,10 @@ pub fn run(
         counts.push(format!("{} broken links", found.links.len()));
     }
     if let Some(n) = found.unnoted {
-        counts.push(format!("{n} sessions without a note"));
+        counts.push(format!(
+            "{n} {} without a note",
+            plural_word(n, "session", "sessions")
+        ));
     }
     if let Some((_, wiki_reviews, same, near)) = &llm {
         if !wiki_reviews.is_empty() {

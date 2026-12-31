@@ -17,7 +17,7 @@ use crossterm::terminal::{
 use crossterm::{execute, queue};
 
 use crate::cache::write_list_cache;
-use crate::common::{same_path, StorePaths, TOOLS};
+use crate::common::{plural_word, same_path, StorePaths, TOOLS};
 use crate::delete::cmd_delete;
 use crate::model::{list_cache_entry, LightRecord, ResolvedRow};
 #[cfg(feature = "vault")]
@@ -830,7 +830,10 @@ impl Picker {
                 let mut facts = format!(" {tool}  {sid}  {when}");
                 if let Some(t) = turns {
                     if t > 0 {
-                        facts.push_str(&format!("  {t} turns"));
+                        facts.push_str(&format!(
+                            "  {t} {}",
+                            plural_word(t, "turn", "turns")
+                        ));
                     }
                 }
                 if let Some(topic_pen) = self.topic_note(&sid) {
@@ -847,10 +850,16 @@ impl Picker {
                 }
                 if let Some(&cnt) = self.topic_count.get(&sid) {
                     let total = self.topic_turns(paths, &sid);
-                    facts.push_str(&format!("  ⧉ {cnt} sessions on this topic"));
+                    facts.push_str(&format!(
+                        "  ⧉ {cnt} {} on this topic",
+                        plural_word(cnt, "session", "sessions")
+                    ));
                     if let Some(tot) = total {
                         if tot > 0 {
-                            facts.push_str(&format!(", {tot} turns"));
+                            facts.push_str(&format!(
+                                ", {tot} {}",
+                                plural_word(tot, "turn", "turns")
+                            ));
                         }
                     }
                     if let Some(oldest_when) = self

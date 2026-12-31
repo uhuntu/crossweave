@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use regex::Regex;
 
-use crate::common::{StorePaths, TOOLS};
+use crate::common::{plural_word, StorePaths, TOOLS};
 use crate::mcp_auth::token_urlsafe;
 use crate::search;
 use crate::stores;
@@ -477,7 +477,10 @@ pub fn search_text(
         return Ok(format!("No matches found for /{pattern}/ in {path}"));
     }
     if matches.len() >= limit {
-        matches.push(format!("... (stopped at {limit} matches)"));
+        matches.push(format!(
+            "... (stopped at {limit} {})",
+            plural_word(limit, "match", "matches")
+        ));
     }
     Ok(matches.join("\n"))
 }

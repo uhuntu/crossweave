@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::cache::read_list_cache;
 use crate::common::{
-    confirm_prompt, epoch_to_utc_cal, expand_user_path, now_epoch_secs, parse_since,
+    confirm_prompt, epoch_to_utc_cal, expand_user_path, now_epoch_secs, parse_since, plural_word,
     sha256_hex, StorePaths, HANDOFF_PROMPT_PREFIX, TOOLS, TOOL_STARTED_TITLES,
 };
 use crate::model::LightRecord;
@@ -541,8 +541,9 @@ pub fn resolve_selection(
         let matches = resolve_tool(paths, &tool, &selection[1]);
         if matches.len() != 1 {
             return Err(ExportError::new(format!(
-                "{} sessions match; use a unique session ID",
-                matches.len()
+                "{} {} match; use a unique session ID",
+                matches.len(),
+                plural_word(matches.len(), "session", "sessions")
             )));
         }
         (tool, matches[0].clone())
@@ -1110,13 +1111,14 @@ pub fn topic_snapshot(
     let mut lines = vec![
         format!("# {title}\n"),
         format!(
-            "> Topic snapshot: {} sessions that continue one another \
+            "> Topic snapshot: {} {} that continue one another \
              (cw handoffs, Claude /clear, codex forks), oldest first. They are one \
              line of work merged into one source, not independent evidence: a later \
              session restates and revises the earlier ones. User and assistant text \
              only; reasoning and tool calls/results are excluded. cw replaces this \
              file when any of them changes.\n",
-            parts.len()
+            parts.len(),
+            plural_word(parts.len(), "session", "sessions")
         ),
         format!(
             "Continue the newest: `cw resume {} {}`\n",
@@ -1729,9 +1731,10 @@ fn describe_unit(unit: &ExportUnit) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "{:<8} {} sessions  {}  ({tools})",
+            "{:<8} {} {}  {}  ({tools})",
             "topic",
             unit.members.len(),
+            plural_word(unit.members.len(), "session", "sessions"),
             unit.title
         )
     }
@@ -1799,7 +1802,9 @@ pub fn export_all(
         .unwrap_or_default();
     let sessions_in: usize = picked.iter().map(|u| u.members.len()).sum();
     let topics = picked.iter().filter(|u| u.members.len() > 1).count();
-    let merged = if topics > 0 {
+    let merged = if topics == 1 {
+        ", 1 of them is a topic merging several sessions".to_string()
+    } else if topics > 1 {
         format!(", {topics} of them topics merging several sessions")
     } else {
         String::new()
@@ -1809,9 +1814,11 @@ pub fn export_all(
         _ => String::new(),
     };
     eprintln!(
-        "cw export: {} sources from {sessions_in} sessions{window}{scope}{merged} \
+        "cw export: {} {} from {sessions_in} {}{window}{scope}{merged} \
          (skipping {} live, {recent_msg}{} under {} turns, {} tool-started, {} with no text)",
         picked.len(),
+        plural_word(picked.len(), "source", "sources"),
+        plural_word(sessions_in, "session", "sessions"),
         skipped.live,
         skipped.short,
         note::MIN_TURNS,
@@ -1869,8 +1876,9 @@ pub fn export_all(
     };
     if !opts.yes {
         let q = format!(
-            "Export up to {} sources into {}{calls}? Each new or changed one is an LLM Wiki ingest. [y/N] ",
+            "Export up to {} {} into {}{calls}? Each new or changed one is an LLM Wiki ingest. [y/N] ",
             picked.len(),
+            plural_word(picked.len(), "source", "sources"),
             opts.llm_wiki.display()
         );
         if !confirm_prompt(&q) {

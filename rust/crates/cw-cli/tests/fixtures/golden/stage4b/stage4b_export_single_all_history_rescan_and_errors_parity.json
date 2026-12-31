@@ -9,7 +9,7 @@
     {
       "code": 0,
       "label": "[\"export\", \"--all\", \"--content\", \"transcript\", \"--dry-run\", \"--llm-wiki\", \"$ROOT/llm_wiki\"] cwd=None []",
-      "stderr": "cw export: 1 sources from 2 sessions, 1 of them topics merging several sessions (skipping 0 live, 0 under 3 turns, 0 tool-started, 0 with no text)\n",
+      "stderr": "cw export: 1 source from 2 sessions, 1 of them is a topic merging several sessions (skipping 0 live, 0 under 3 turns, 0 tool-started, 0 with no text)\n",
       "stdout": "topic    2 sessions  Inspect SPI clock drift  (claude 11111111, claude 22222222)\n"
     },
     {

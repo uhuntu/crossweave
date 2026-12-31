@@ -5,7 +5,7 @@ use std::io::Write;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::color::{ColorConfig, BOLD, DIM, YELLOW};
-use crate::common::{same_path, StorePaths};
+use crate::common::{plural_word, same_path, StorePaths};
 use crate::model::{LightRecord, ResolvedRow};
 use crate::stores::{link_groups, session_last_message, session_turns, without_inherited_mark};
 use crate::vault_index::{
@@ -333,9 +333,11 @@ pub fn render_rows<W: Write>(
                 .copied()
                 .unwrap_or(0);
             let line = format!(
-                "{topic_mark} {} sessions continue {} -- {turns} turns, newest row #{newest_pos}",
+                "{topic_mark} {} {} continue {} -- {turns} {}, newest row #{newest_pos}",
                 members.len(),
-                py_repr(name)
+                plural_word(members.len(), "session", "sessions"),
+                py_repr(name),
+                plural_word(turns, "turn", "turns")
             );
             writeln!(out, "{}", color.paint(&clip(&line, cols), &[DIM]))?;
         }
@@ -455,7 +457,11 @@ pub fn render_rows<W: Write>(
             } else {
                 String::new()
             };
-            let suffix = format!("{topic_mark} {} · {total} turns{span}", mems.len());
+            let suffix = format!(
+                "{topic_mark} {} · {total} {}{span}",
+                mems.len(),
+                plural_word(total, "turn", "turns")
+            );
             title.push(' ');
             title.push_str(&color.paint(&suffix, &[DIM]));
         } else if let Some(&tsize) = topic_size.get(&row.full_id) {

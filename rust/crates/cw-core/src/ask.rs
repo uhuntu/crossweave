@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::common::{
     confirm_prompt, format_local_ymd, format_local_ymd_hm, local_cal_from_epoch, local_cal_now,
-    write_atomic, StorePaths,
+    plural_word, write_atomic, StorePaths,
 };
 use crate::note::{
     append_log, py_json_str, py_json_str_list, rel_display, safe_name, sorted_md_files,
@@ -418,7 +418,11 @@ fn answer_with_graph(
 
     let prompt = with_schema(&answer_prompt(question, &blocks), Some(vault));
     let mut text = String::new();
-    let ans_label = format!("the answer ({} pages)", picked.len());
+    let ans_label = format!(
+        "the answer ({} {})",
+        picked.len(),
+        plural_word(picked.len(), "page", "pages")
+    );
     for _ in 0..2 {
         match call_judge_with_fallback(&prompt, &used, judge_explicit, &ans_label) {
             Ok((out, actual)) => {

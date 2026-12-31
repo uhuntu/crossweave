@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Counted messages now agree in number: a single item reads as "1 turn",
+  "1 session", "1 note", "1 page", "1 file" or "1 row" instead of "1 turns" and
+  friends, across `cw ui`, `cw sessions`, `cw search`, `cw note`,
+  `cw export`, `cw wiki`, `cw doctor` and the CLI error messages.
+- `cw export` now says "1 source from 2 sessions, 1 of them is a topic
+  merging several sessions" instead of "1 sources ... 1 of them topics".
+
 ## 0.7.1 — 2026-12-31
 
 ### Fixed

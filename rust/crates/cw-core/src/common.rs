@@ -652,6 +652,16 @@ pub fn block_text(block: &Value) -> &str {
     block.get("text").and_then(|v| v.as_str()).unwrap_or("")
 }
 
+/// Picks the noun that agrees with `n` in number: `plural_word(1, "turn", "turns")` is
+/// `"turn"`, any other count uses the plural form. Keeps "1 turn" from reading "1 turns".
+pub fn plural_word<'a>(n: usize, singular: &'a str, plural: &'a str) -> &'a str {
+    if n == 1 {
+        singular
+    } else {
+        plural
+    }
+}
+
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
 }

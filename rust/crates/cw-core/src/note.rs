@@ -13,7 +13,7 @@ use crate::cache::read_list_cache;
 use crate::common::{
     confirm_prompt, expand_user_path, format_local_space_hm, format_local_ymd, format_local_ymd_hm,
     indent_md_headings, lexically_normalized_eq, local_cal_from_epoch, local_cal_now,
-    now_epoch_secs, parse_since, same_path, write_atomic, LocalCal, StorePaths,
+    now_epoch_secs, parse_since, plural_word, same_path, write_atomic, LocalCal, StorePaths,
 };
 use crate::model::{LightRecord, ListCacheEntry};
 use crate::rename::{digest_for, is_live, resolve_cache_row, short_id};
@@ -609,12 +609,13 @@ fn topic_parts(paths: &StorePaths, records: &[LightRecord], vault: &Path) -> Vec
             Some(w) => format!("Session {n}: {} ", format_local_ymd(&w)),
             None => format!("Session {n}: "),
         };
-        let turns_str = turns
-            .map(|t| t.to_string())
-            .unwrap_or_else(|| "?".to_string());
+        let (turns_str, turns_word) = match turns {
+            Some(t) => (t.to_string(), plural_word(t, "turn", "turns")),
+            None => ("?".to_string(), "turns"),
+        };
         let title_quoted = crate::render::py_repr(&title);
         let head = format!(
-            "{date_prefix}{}, {turns_str} turns, titled {title_quoted}",
+            "{date_prefix}{}, {turns_str} {turns_word}, titled {title_quoted}",
             r.tool
         );
         let text = if let Some(got) = noted.get(&r.id) {
@@ -843,7 +844,11 @@ pub fn note_topic(
         vault,
         "topic",
         &proj,
-        &format!("{name} ({} sessions)", records.len()),
+        &format!(
+            "{name} ({} {})",
+            records.len(),
+            plural_word(records.len(), "session", "sessions")
+        ),
     );
     Some(path)
 }
@@ -928,14 +933,16 @@ fn resolve_target(
         }
         let n: usize = target.parse().map_err(|_| {
             format!(
-                "{target} is out of range (last listing had {} rows)",
-                cache.len()
+                "{target} is out of range (last listing had {} {})",
+                cache.len(),
+                plural_word(cache.len(), "row", "rows")
             )
         })?;
         if n < 1 || n > cache.len() {
             return Err(format!(
-                "{n} is out of range (last listing had {} rows)",
-                cache.len()
+                "{n} is out of range (last listing had {} {})",
+                cache.len(),
+                plural_word(cache.len(), "row", "rows")
             ));
         }
         let entry = &cache[n - 1];
@@ -960,8 +967,9 @@ fn resolve_target(
     }
     if hits.len() > 1 {
         return Err(format!(
-            "ambiguous id '{target}' -- {} sessions start with it; give more of it",
-            hits.len()
+            "ambiguous id '{target}' -- {} {} start with it; give more of it",
+            hits.len(),
+            plural_word(hits.len(), "session", "sessions")
         ));
     }
     find_record(paths, &hits[0].0, &hits[0].1)
@@ -1106,8 +1114,9 @@ fn note_all(
         _ => String::new(),
     };
     eprintln!(
-        "cw note: {} sessions{window} to note (skipping {} already noted, {} live, {} under {MIN_TURNS} turns)",
+        "cw note: {} {}{window} to note (skipping {} already noted, {} live, {} under {MIN_TURNS} turns)",
         picked.len(),
+        plural_word(picked.len(), "session", "sessions"),
         skipped.noted,
         skipped.live,
         skipped.short
@@ -1358,7 +1367,10 @@ pub fn render_index(
                 .and_then(|v| v.as_array())
                 .map(|a| a.len())
                 .unwrap_or(0);
-            out.push(format!("- [[{stem}]] -- {count} sessions, {when}"));
+            out.push(format!(
+                "- [[{stem}]] -- {count} {}, {when}",
+                plural_word(count, "session", "sessions")
+            ));
         }
         out.push(String::new());
     }
@@ -1534,7 +1546,8 @@ pub fn render_context(
                 .map(|a| a.len())
                 .unwrap_or(0);
             out.push(format!(
-                "## {title} (topic, {count} sessions, {when}{where_str})"
+                "## {title} (topic, {count} {}, {when}{where_str})",
+                plural_word(count, "session", "sessions")
             ));
         } else {
             let sid = meta.get("session").and_then(|v| v.as_str()).unwrap_or("");
@@ -2100,7 +2113,8 @@ pub fn cmd_note(paths: &StorePaths, args: &[String]) -> i32 {
                 note_topic(paths, &topic_recs, &vault, &resolved_judge, judge_explicit)
             {
                 println!(
-                    "noted topic ({count} sessions): {}",
+                    "noted topic ({count} {}): {}",
+                    plural_word(count, "session", "sessions"),
                     rel_display(&path, &vault)
                 );
                 written.push(path);

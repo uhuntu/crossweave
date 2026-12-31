@@ -14,7 +14,7 @@ use rayon::prelude::*;
 
 use crate::cache::write_list_cache;
 use crate::color::ColorConfig;
-use crate::common::{now_epoch_secs, spawnable, StorePaths, TOOLS};
+use crate::common::{now_epoch_secs, plural_word, spawnable, StorePaths, TOOLS};
 use crate::model::{list_cache_entry, LightRecord, ListCacheEntry, ResolvedRow};
 use crate::render::{py_repr, render_rows, RenderOptions};
 use crate::retrieval::{context_for, note_context};
@@ -697,7 +697,10 @@ pub fn run_judge_with_fallback(
     )?;
     let mut reasons = parse_numbered_reasons(&result.stdout, n);
     if n >= ALL_PICKED_MIN && reasons.len() == n {
-        eprintln!("  -> the judge picked all {n} sessions of {label}; asking again");
+        eprintln!(
+            "  -> the judge picked all {n} {} of {label}; asking again",
+            plural_word(n, "session", "sessions")
+        );
         let (retry_res, retry_used) = call_judge_with_fallback_config(
             prompt,
             &used,
@@ -810,17 +813,19 @@ pub fn find(
 
     if fresh_count > 0 {
         eprintln!(
-            "Using notes for {} of {} sessions ({} note batch{})",
+            "Using notes for {} of {} {} ({} note batch{})",
             fresh_count,
             candidates.len(),
+            plural_word(candidates.len(), "session", "sessions"),
             note_chunks,
             if note_chunks == 1 { "" } else { "es" }
         );
     }
 
     eprintln!(
-        "Scanning {} sessions for exact matches: {} ...",
+        "Scanning {} {} for exact matches: {} ...",
         candidates.len(),
+        plural_word(candidates.len(), "session", "sessions"),
         py_repr(topic)
     );
     let exact_records = literal_matches(paths, &candidates, topic);
@@ -850,13 +855,19 @@ pub fn find(
             .collect();
         let prompt = build_prompt(topic, &prompt_entries, chunk_idx < note_chunks);
         let label = if n_chunks == 1 {
-            format!("{} sessions against: {}", indices.len(), py_repr(topic))
+            format!(
+                "{} {} against: {}",
+                indices.len(),
+                plural_word(indices.len(), "session", "sessions"),
+                py_repr(topic)
+            )
         } else {
             format!(
-                "batch {}/{} ({} sessions) against: {}",
+                "batch {}/{} ({} {}) against: {}",
                 chunk_idx + 1,
                 n_chunks,
                 indices.len(),
+                plural_word(indices.len(), "session", "sessions"),
                 py_repr(topic)
             )
         };
@@ -979,8 +990,11 @@ pub fn find(
         } else if failures > 0 {
             let unsearched: usize = failed_chunks.iter().map(|&i| chunks[i].len()).sum();
             eprintln!(
-                "cw search: {}/{} batches failed ({} sessions unsearched); showing partial results",
-                failures, n_chunks, unsearched
+                "cw search: {}/{} batches failed ({} {} unsearched); showing partial results",
+                failures,
+                n_chunks,
+                unsearched,
+                plural_word(unsearched, "session", "sessions")
             );
         }
     }

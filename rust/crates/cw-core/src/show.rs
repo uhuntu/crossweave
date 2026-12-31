@@ -3,7 +3,7 @@ use std::io::{IsTerminal, Write};
 use std::process::{Command, Stdio};
 
 use crate::cache::{listing_age_warning, read_list_cache};
-use crate::common::{StorePaths, TOOLS};
+use crate::common::{plural_word, StorePaths, TOOLS};
 use crate::render::py_repr;
 use crate::stores::{resolve_tool, session_handoff_details};
 
@@ -33,8 +33,9 @@ pub fn cmd_show(paths: &StorePaths, args: &[String]) -> i32 {
             let hits = resolve_tool(paths, tool, prefix);
             if hits.len() != 1 {
                 eprintln!(
-                    "cw show: {} sessions match {}; use a unique session ID",
+                    "cw show: {} {} match {}; use a unique session ID",
                     hits.len(),
+                    plural_word(hits.len(), "session", "sessions"),
                     py_repr(prefix)
                 );
                 return 1;

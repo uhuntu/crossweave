@@ -3,6 +3,7 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process::Command;
 
+use crate::common::plural_word;
 use crate::common::spawnable;
 use crate::common::StorePaths;
 use crate::stores::{resolve_tool, session_handoff_details, zcode as store_zcode};
@@ -172,8 +173,9 @@ pub fn cmd_chat(paths: &StorePaths, args: &[String]) -> i32 {
     let hits = resolve_tool(paths, tool, &args[1]);
     if hits.len() != 1 {
         eprintln!(
-            "cw chat: {} sessions match; use a unique saved session ID",
-            hits.len()
+            "cw chat: {} {} match; use a unique saved session ID",
+            hits.len(),
+            plural_word(hits.len(), "session", "sessions")
         );
         return 1;
     }

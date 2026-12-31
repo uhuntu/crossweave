@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 use crate::cache::read_list_cache;
 use crate::common::{
     flatten_whitespace, is_image_only, is_injected_or_pasted, is_seed_restatement,
-    is_trivial_title, join_with_fair_budget, now_epoch_secs, read_json, read_jsonl, sample_stride,
-    title_says_nothing, unwrap_openclaw_ctx, StorePaths, TOOL_STARTED_TITLES,
+    is_trivial_title, join_with_fair_budget, now_epoch_secs, plural_word, read_json, read_jsonl,
+    sample_stride, title_says_nothing, unwrap_openclaw_ctx, StorePaths, TOOL_STARTED_TITLES,
 };
 use crate::model::{LightRecord, ListCacheEntry, ID_SHOW};
 use crate::search::{
@@ -757,8 +757,9 @@ pub fn resolve_cache_row(
 ) -> Result<LightRecord, String> {
     if n < 1 || n > cache.len() {
         return Err(format!(
-            "{n} is out of range (last listing had {} rows)",
-            cache.len()
+            "{n} is out of range (last listing had {} {})",
+            cache.len(),
+            plural_word(cache.len(), "row", "rows")
         ));
     }
     let entry = &cache[n - 1];

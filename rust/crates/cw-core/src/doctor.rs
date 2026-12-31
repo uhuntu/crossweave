@@ -6,7 +6,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 use crate::color::ColorConfig;
-use crate::common::{for_each_line_lossy, read_json, read_jsonl, StorePaths, TOOLS};
+use crate::common::{for_each_line_lossy, plural_word, read_json, read_jsonl, StorePaths, TOOLS};
 use crate::stores::{agy, claude, codex, kimi, kiro, opencode, step, zcode as zcode_store};
 use crate::zcode;
 
@@ -52,7 +52,10 @@ fn verdict(files: usize, records: usize) -> (Status, usize, Option<String>) {
     }
     if records > 0 {
         let note = if files > records {
-            Some(format!("{files} files on disk"))
+            Some(format!(
+                "{files} {} on disk",
+                plural_word(files, "file", "files")
+            ))
         } else {
             None
         };

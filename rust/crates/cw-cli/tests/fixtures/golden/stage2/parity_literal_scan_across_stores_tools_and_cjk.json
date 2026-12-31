@@ -103,7 +103,7 @@
     {
       "code": 0,
       "label": "[\"search\", \"aria2c\", \"--tool\", \"kimi\"] [(\"CW_MOCK_MODE\", \"none\")] step=true",
-      "stderr": "Scanning 1 sessions for exact matches: 'aria2c' ...\nAsking step to judge 1 sessions against: 'aria2c' ...\n",
+      "stderr": "Scanning 1 session for exact matches: 'aria2c' ...\nAsking step to judge 1 session against: 'aria2c' ...\n",
       "stdout": "exact matches for 'aria2c' (literal, case-insensitive):\n  #  TOOL  WHEN    ID         CWD                                       TITLE\n▸ 1  kimi  4h ago  kimi-0001  …th_a_name_long_enough_for_tails/workdir  Start background job\n"
     },
     {

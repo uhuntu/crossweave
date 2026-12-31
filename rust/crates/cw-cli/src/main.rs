@@ -13,7 +13,7 @@ use cw_core::cache::read_list_cache;
 #[cfg(feature = "web")]
 use cw_core::chat::cmd_chat;
 use cw_core::color::ColorConfig;
-use cw_core::common::{now_epoch_secs, same_path, StorePaths};
+use cw_core::common::{now_epoch_secs, plural_word, same_path, StorePaths};
 use cw_core::delete::cmd_delete;
 use cw_core::doctor::cmd_doctor;
 #[cfg(feature = "vault")]
@@ -265,8 +265,9 @@ fn main() -> ExitCode {
         }
         if hits.len() > 1 {
             eprintln!(
-                "cw: ambiguous id '{first}' -- {} sessions start with it:",
-                hits.len()
+                "cw: ambiguous id '{first}' -- {} {} start with it:",
+                hits.len(),
+                plural_word(hits.len(), "session", "sessions")
             );
             for (t, sid) in hits.iter().take(10) {
                 eprintln!("  {t} {sid}");
@@ -392,7 +393,8 @@ fn steer_hint(paths: &StorePaths, cw_context_env: Option<&str>) {
             String::new()
         };
         eprintln!(
-            "cw: {members_len} sessions here continue {}{when} -- continue: `cw resume {} {short}`{hint_tail}",
+            "cw: {members_len} {} here continue {}{when} -- continue: `cw resume {} {short}`{hint_tail}",
+            plural_word(members_len, "session", "sessions"),
             py_repr(name),
             entry.tool
         );
