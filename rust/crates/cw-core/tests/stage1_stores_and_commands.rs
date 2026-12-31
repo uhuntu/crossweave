@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cw_core::cache::{read_list_cache, write_list_cache};
 use cw_core::color::ColorConfig;
@@ -99,6 +99,15 @@ fn seed_all_nine_stores(home: &Path, workdir: &Path, extra_home: &Path) -> f64 {
             json!({"type": "custom-title", "customTitle": "SQLite Store Parity"}),
         ],
     );
+    // The folded listing and cache use the newest session, even on coarse clocks.
+    for (id, offset) in [(claude_parent, 60), (claude_child, 120)] {
+        fs::File::options()
+            .write(true)
+            .open(claude_proj.join(format!("{id}.jsonl")))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(base_ts as u64 + offset))
+            .unwrap();
+    }
     write_lines(
         &claude_proj.join(format!("{claude_empty}.jsonl")),
         &[json!({"type": "file-history-snapshot", "snapshot": {}})],
