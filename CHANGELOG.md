@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- MiniMax Code turn counts, `cw show` and handoff exports now include messages
+  from pre-compaction snapshots, counting overlapping message IDs only once.
+
 ## 0.7.2 — 2026-12-31
 
 ### Fixed

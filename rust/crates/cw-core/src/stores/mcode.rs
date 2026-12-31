@@ -33,7 +33,7 @@
 //! one row they are about, and leave a session the runtime is still using
 //! alone.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -736,25 +736,44 @@ pub fn session_cwd(paths: &StorePaths, sid: &str) -> Option<String> {
         .and_then(|r| r.cwd)
 }
 
-/// How many user messages the transcript holds, or None when it holds
-/// none -- an empty count and an uncountable file render the same way.
-///
-/// Counted with a byte marker over raw lines rather than json.loads per
-/// record, because this runs for every row printed; a message that merely
-/// quotes the marker is the price of not parsing, as it is for the other
-/// file-backed tools.
-pub fn turn_count(sdir: &Path) -> Option<usize> {
-    let path = messages_path(sdir);
-    let Ok(bytes) = fs::read(&path) else {
-        return None;
-    };
-    let marker = b"\"role\":\"user\"";
-    let mut turns = 0usize;
-    for line in bytes.split(|b| *b == b'\n') {
-        if line.windows(marker.len()).any(|w| w == marker) {
-            turns += 1;
-        }
+/// Visit snapshots oldest first, then the live transcript. Overlapping
+/// generations repeat message IDs. Keep ID-less messages even when their
+/// text matches, since the user may have sent the same prompt twice.
+fn visit_history(sdir: &Path, users_only: bool, mut visit: impl FnMut(&Value)) {
+    let mut seen = HashSet::new();
+    let mut files = snapshot_files(sdir);
+    files.push(messages_path(sdir));
+    for path in files {
+        crate::common::for_each_line_lossy(&path, |_, line| {
+            // Listing counts every session. Skip large tool results before parsing.
+            if users_only && !line.contains(r#""user""#) {
+                return true;
+            }
+            let Ok(entry) = serde_json::from_str::<Value>(line) else {
+                return true;
+            };
+            let Some(message) = entry.get("message") else {
+                return true;
+            };
+            match message.get("role").and_then(Value::as_str) {
+                Some("user") => {}
+                Some("assistant") if !users_only => {}
+                _ => return true,
+            }
+            if let Some(id) = entry.get("message_id").and_then(Value::as_str) {
+                if !id.is_empty() && !seen.insert(id.to_owned()) {
+                    return true;
+                }
+            }
+            visit(message);
+            true
+        });
     }
+}
+
+pub fn turn_count(sdir: &Path) -> Option<usize> {
+    let mut turns = 0;
+    visit_history(sdir, true, |_| turns += 1);
     (turns > 0).then_some(turns)
 }
 
@@ -766,16 +785,13 @@ pub fn turn_count(sdir: &Path) -> Option<usize> {
 /// line step's and claude's exporters hold.
 pub fn handoff_messages(sdir: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for message in messages(&messages_path(sdir)) {
-        let role = message.get("role").and_then(|v| v.as_str()).unwrap_or("");
-        if role != "user" && role != "assistant" {
-            continue;
-        }
-        let text = message_text(&message);
+    visit_history(sdir, false, |message| {
+        let text = message_text(message);
         if !text.trim().is_empty() {
-            out.push((role.to_string(), text));
+            let role = message["role"].as_str().unwrap();
+            out.push((role.to_owned(), text));
         }
-    }
+    });
     out
 }
 
@@ -958,6 +974,45 @@ mod tests {
             snapshot,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn history_merges_overlapping_compactions_in_generation_order() {
+        let dir = std::env::temp_dir().join(format!("cw_mcode_history_{}", std::process::id()));
+        let first = r#"{"message_id":"u1","message":{"role":"user","content":[{"type":"text","text":"Start"}]}}"#;
+        let reply = r#"{"message_id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"Ready"}]}}"#;
+        let next = r#"{"message_id":"u2","message":{"role":"user","content":[{"type":"text","text":"Go"}]}}"#;
+        compacted_session(&dir, &format!("{first}\n{reply}"));
+        fs::write(
+            dir.join("snapshots/g000000000001--ctx_next.jsonl"),
+            format!("{first}\n{reply}\nbroken\n{next}"),
+        )
+        .unwrap();
+        let live = fs::read_to_string(messages_path(&dir)).unwrap();
+        fs::write(messages_path(&dir), format!("{next}\n{live}")).unwrap();
+
+        assert_eq!(turn_count(&dir), Some(2));
+        assert_eq!(
+            handoff_messages(&dir),
+            vec![
+                ("user".into(), "Start".into()),
+                ("assistant".into(), "Ready".into()),
+                ("user".into(), "Go".into()),
+                ("assistant".into(), "Training started.".into()),
+            ]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn history_keeps_repeated_prompts_without_ids_or_snapshots() {
+        let dir = std::env::temp_dir().join(format!("cw_mcode_plain_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let prompt = r#"{"message":{"role": "user","content":[{"type":"text","text":"Retry"}]}}"#;
+        fs::write(messages_path(&dir), format!("{prompt}\n{prompt}")).unwrap();
+        assert_eq!(turn_count(&dir), Some(2));
+        assert_eq!(handoff_messages(&dir).len(), 2);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

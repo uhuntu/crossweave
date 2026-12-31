@@ -36,6 +36,13 @@ snapshot answers after compaction, and that a session with no seed anywhere
 stays unlinked. Snapshot names and record fields beyond those two shapes were
 not verified against other builds.
 
+For counts and text exports, the reader visits snapshots in generation order
+and then the live transcript. The first occurrence of each nonempty
+`message_id` wins. Records without IDs remain distinct. A local session
+contained 23 and 20 user records in two snapshots and one in the live file,
+with 44 distinct IDs in total. Synthetic tests also cover overlapping
+generations, malformed lines and repeated prompts without IDs.
+
 ## Additional version evidence
 
 These are synthetic cases based on selected fields. Public reports describe
