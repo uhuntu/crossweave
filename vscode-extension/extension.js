@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const { execFile } = require('child_process');
 const fs = require('fs');
+const path = require('path');
 
 const VIEW_ID = 'crossweave.sessions';
 const SHOW_SCHEME = 'crossweave-session';
@@ -164,14 +165,20 @@ function quoteArg(value, platform) {
   return "'" + s.replace(/'/g, "'\\''") + "'";
 }
 
-function resumeCommand(cwPath, session, platform) {
+function resumeCommand(cwPath, session, platform, forcedCwd) {
   const plat = platform || process.platform;
-  return [
+  const args = [
     quoteArg(cwPath || 'cw', plat),
     'resume',
     quoteArg(session.tool, plat),
     quoteArg(session.id, plat),
-  ].join(' ');
+  ];
+  if (forcedCwd) {
+    // Windows terminals may use PowerShell or cmd.exe. Quote even when there
+    // are no spaces (e.g. a directory containing '&').
+    args.push('--cwd', plat === 'win32' ? '"' + forcedCwd + '"' : quoteArg(forcedCwd, plat));
+  }
+  return args.join(' ');
 }
 
 function truncate(text, max) {
@@ -415,10 +422,41 @@ function activate(context) {
       return;
     }
     const cwPath = config().get('cwPath', 'cw') || 'cw';
-    const command = resumeCommand(cwPath, session, process.platform);
-    const cwd = existingDir(session.cwd) ? session.cwd : workspaceFolderPath();
-    const options = { name: `cw: ${truncate(session.title || session.id, 32)}` };
-    if (cwd) options.cwd = cwd;
+    let cwd = session.cwd;
+    let forcedCwd;
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !existingDir(cwd)) {
+      const choose = '选择目录…';
+      const action = await vscode.window.showWarningMessage(
+        `会话原始目录不可用：${cwd || '?'}`,
+        {
+          modal: true,
+          detail: '不会自动切换到当前工作区。选择其他目录将使用 --cwd，可能新建会话并带入原会话上下文，而不是原地恢复。',
+        },
+        choose
+      );
+      if (action !== choose) return;
+      const selected = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: '在此目录继续',
+      });
+      if (!selected || selected.length === 0) return;
+      cwd = selected[0].fsPath;
+      if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !existingDir(cwd)) {
+        vscode.window.showWarningMessage('所选目录不可用，未启动会话。');
+        return;
+      }
+      // Do not interpolate shell expansion characters in a Windows terminal.
+      // Its shell can be either PowerShell or cmd.exe.
+      if (process.platform === 'win32' && /[%$!`"\r\n]/.test(cwd)) {
+        vscode.window.showWarningMessage('所选目录包含终端无法安全传递的字符，未启动会话。');
+        return;
+      }
+      forcedCwd = cwd;
+    }
+    const command = resumeCommand(cwPath, session, process.platform, forcedCwd);
+    const options = { name: `cw: ${truncate(session.title || session.id, 32)}`, cwd };
     const terminal = vscode.window.createTerminal(options);
     terminal.show(true);
     runInTerminal(terminal, command);

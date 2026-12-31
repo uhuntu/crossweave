@@ -5,6 +5,18 @@ on:
   pull_request:
 
 jobs:
+  vscode-extension:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: node --check vscode-extension/extension.js
+      - run: node --test vscode-extension/test/extension.test.js
+
   windows-installer:
     runs-on: windows-latest
     permissions:
