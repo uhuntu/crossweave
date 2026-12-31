@@ -45,3 +45,8 @@ jobs:
           workspaces: rust
       - run: cargo test --manifest-path rust/Cargo.toml --locked
       - run: cargo check --manifest-path rust/Cargo.toml --locked --no-default-features
+      - name: Core-only binary smoke test
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --locked --no-default-features
+          bash ci/core-smoke.sh rust/target/debug/cw
