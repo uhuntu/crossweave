@@ -6,7 +6,40 @@
 
 mod desktop;
 mod server;
+#[cfg(feature = "vault")]
 mod wiki_api;
+#[cfg(not(feature = "vault"))]
+mod wiki_api {
+    use serde_json::{json, Value};
+
+    use crate::common::StorePaths;
+
+    const NO_VAULT: &str = "This build of cw does not include the vault feature.";
+
+    pub fn wiki_status(_paths: &StorePaths) -> Value {
+        json!({ "configured": false, "available": false, "error": NO_VAULT })
+    }
+
+    pub fn list_wiki_pages(_paths: &StorePaths) -> Vec<Value> {
+        Vec::new()
+    }
+
+    pub fn read_wiki_page(_paths: &StorePaths, _rel: &str) -> Result<Value, String> {
+        Err(NO_VAULT.to_string())
+    }
+
+    pub fn export_to_wiki(_paths: &StorePaths, _tool: &str, _sid: &str) -> Result<Value, String> {
+        Err(NO_VAULT.to_string())
+    }
+
+    pub fn rescan_wiki(_paths: &StorePaths) -> Result<Value, String> {
+        Err(NO_VAULT.to_string())
+    }
+
+    pub fn wiki_graph(_paths: &StorePaths) -> Value {
+        json!({ "nodes": [], "edges": [] })
+    }
+}
 
 pub use desktop::{
     available_tools, install_desktop, launch_agent_terminal, load_gui_env, open_app_window,
@@ -590,6 +623,7 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 
+    #[cfg(feature = "vault")]
     #[test]
     fn memory_graph_serves_only_active_generated_evidence() {
         let home = env::temp_dir().join(format!("cw_graph_web_{}", std::process::id()));

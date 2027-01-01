@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(feature = "vault")]
 use std::env;
 use std::io::{self, Read};
 use std::path::Path;
@@ -332,16 +333,32 @@ fn handle_get(req: Request, state: &Arc<WebState>, path: &str, query_str: &str) 
             }
         }
         "/api/memory/graph" => {
-            let vault = state.paths.vault_dir.clone().unwrap_or_else(|| {
-                match env::var("CW_VAULT") {
-                    Ok(dir) if !dir.trim().is_empty() =>
-                        crate::common::expand_user_path(dir.trim(), &state.paths.home),
-                    _ => state.paths.default_vault_path(),
+            #[cfg(feature = "vault")]
+            {
+                let vault = state.paths.vault_dir.clone().unwrap_or_else(|| {
+                    match env::var("CW_VAULT") {
+                        Ok(dir) if !dir.trim().is_empty() => {
+                            crate::common::expand_user_path(dir.trim(), &state.paths.home)
+                        }
+                        _ => state.paths.default_vault_path(),
+                    }
+                });
+                match crate::wiki::graph::web_snapshot(&vault) {
+                    Ok(data) => send_json(req, 200, &data),
+                    Err(_) => send_json(
+                        req,
+                        500,
+                        &json!({"error":"无法读取记忆图谱，请检查知识库后刷新。"}),
+                    ),
                 }
-            });
-            match crate::wiki::graph::web_snapshot(&vault) {
-                Ok(data) => send_json(req, 200, &data),
-                Err(_) => send_json(req, 500, &json!({"error":"无法读取记忆图谱，请检查知识库后刷新。"})),
+            }
+            #[cfg(not(feature = "vault"))]
+            {
+                send_json(
+                    req,
+                    501,
+                    &json!({"error":"This build of cw does not include the vault feature."}),
+                );
             }
         }
         "/api/wiki/graph" => {

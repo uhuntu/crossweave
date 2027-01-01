@@ -10,7 +10,7 @@ default = ["mail", "vault", "web", "machines"]
 # wrapper, sessions, search, resume and handoff.
 mail = ["dep:encoding_rs", "dep:htmlize", "dep:roxmltree", "dep:zip", "dep:sha2"]
 vault = ["dep:sha2"]
-web = ["vault", "mail", "dep:tiny_http", "dep:ksni"]
+web = ["dep:tiny_http", "dep:ksni"]
 machines = []
 
 [dependencies]

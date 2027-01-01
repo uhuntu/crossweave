@@ -883,6 +883,7 @@ fn build_tool_list(state: &McpState) -> Vec<Value> {
         }));
     }
 
+    #[cfg(feature = "mail")]
     if state.enable_mail {
         tools.extend(crate::mail_mcp::tools());
     }
@@ -1088,6 +1089,7 @@ fn call_tool(name: &str, args: &Value, state: &McpState) -> Result<String, Strin
             state.jobs.job_cancel(job_id)
         }
         "job_list" if state.allow_exec || state.allow_agent => state.jobs.job_list(),
+        #[cfg(feature = "mail")]
         _ if state.enable_mail && name.starts_with("mail_") => {
             crate::mail_mcp::call(name, args).unwrap_or_else(|| Err(format!("Unknown tool: {name}")))
         }
@@ -1153,6 +1155,7 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
     let mut bearer = env::var("CW_MCP_BEARER").unwrap_or_default();
     let mut no_auth = env_flag("CW_MCP_NO_AUTH");
     let mut no_sessions = env_flag("CW_MCP_NO_SESSIONS");
+    #[cfg_attr(not(feature = "mail"), allow(unused_mut))]
     let mut enable_mail = false;
     let mut allow_write = env_flag("CW_MCP_ALLOW_WRITE");
     let mut allow_exec = env_flag("CW_MCP_ALLOW_EXEC");
@@ -1174,7 +1177,17 @@ pub fn cmd_mcp(paths: &StorePaths, argv: &[String]) -> i32 {
             }
             "--no-auth" => no_auth = true,
             "--no-sessions" => no_sessions = true,
-            "--mail" => enable_mail = true,
+            "--mail" => {
+                #[cfg(feature = "mail")]
+                {
+                    enable_mail = true;
+                }
+                #[cfg(not(feature = "mail"))]
+                {
+                    eprintln!("cw mcp: --mail requires the mail feature");
+                    return 2;
+                }
+            }
             "--allow-write" => allow_write = true,
             "--allow-exec" => allow_exec = true,
             "--allow-agent" => allow_agent = true,
