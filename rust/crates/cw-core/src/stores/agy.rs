@@ -7,9 +7,9 @@ use rusqlite::{params, types::ValueRef, Connection, OpenFlags};
 use serde_json::Value;
 
 use crate::common::{
-    as_title_str, flatten_whitespace, is_image_only, is_injected_or_pasted, is_trivial_title,
-    join_with_fair_budget, list_field, parse_iso_ts, read_json, read_jsonl, sample_stride,
-    title_or_placeholder, truncate_chars, StorePaths, AGY_APPROVAL_SESSION_TITLE,
+    as_title_str, flatten_whitespace, is_image_only, is_injected_or_pasted, is_judge_cwd,
+    is_trivial_title, join_with_fair_budget, list_field, parse_iso_ts, read_json, read_jsonl,
+    sample_stride, title_or_placeholder, truncate_chars, StorePaths, AGY_APPROVAL_SESSION_TITLE,
     JUDGE_SESSION_TITLE,
 };
 use crate::model::LightRecord;
@@ -464,15 +464,6 @@ fn read_custom_titles(paths: &StorePaths) -> HashMap<String, String> {
 
 pub fn has_custom_title(paths: &StorePaths, sid: &str) -> bool {
     !sid.is_empty() && read_custom_titles(paths).contains_key(sid)
-}
-
-fn is_judge_cwd(cwd: Option<&str>) -> bool {
-    let Some(cwd) = cwd.filter(|s| !s.is_empty()) else {
-        return false;
-    };
-    let trimmed = cwd.trim_end_matches(['/', '\\']);
-    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
-    base.starts_with("cw-judge-")
 }
 
 fn row_title(

@@ -21,8 +21,8 @@ use serde_json::Value;
 
 use crate::common::{
     all_text_blocks, dict_field, extract_text_from_content, for_each_line_lossy, is_image_only,
-    is_injected_or_pasted, is_seed_restatement, is_trivial_title, list_field, now_epoch_secs,
-    relative_time, strip_leading_system_reminders, unwrap_user_query, StorePaths,
+    is_injected_or_pasted, is_judge_cwd, is_seed_restatement, is_trivial_title, list_field,
+    now_epoch_secs, relative_time, strip_leading_system_reminders, unwrap_user_query, StorePaths,
     HANDOFF_PROMPT_PREFIX, TOOLS, TOOL_STARTED_TITLES,
 };
 use crate::model::{LightRecord, ResolvedRow};
@@ -415,6 +415,9 @@ pub fn resolve_row_at(paths: &StorePaths, r: &LightRecord, now: f64) -> Resolved
 }
 
 pub fn is_tool_started(paths: &StorePaths, r: &LightRecord, title: &str) -> bool {
+    if is_judge_cwd(r.cwd.as_deref()) {
+        return true;
+    }
     if r.tool == "codex" {
         let is_sub = r
             .path
@@ -437,6 +440,11 @@ pub fn is_tool_started_row(
     row: &ResolvedRow,
     rec: Option<&LightRecord>,
 ) -> bool {
+    if is_judge_cwd(Some(row.cwd.as_str()))
+        || rec.is_some_and(|r| is_judge_cwd(r.cwd.as_deref()))
+    {
+        return true;
+    }
     if row.tool == "codex" {
         let is_sub = rec
             .and_then(|r| r.path.as_deref())

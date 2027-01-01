@@ -415,6 +415,19 @@ fn call_judge_with_timeout_in_dir(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    #[cfg(unix)]
+    cmd.env("PWD", &cwd.0);
+
+    match judge {
+        "step" => {
+            cmd.env("STEP_CODING_AGENT_SESSION_DIR", cwd.0.join("sessions"));
+        }
+        "pi" => {
+            cmd.env("PI_CODING_AGENT_SESSION_DIR", cwd.0.join("sessions"));
+        }
+        _ => {}
+    }
+
     #[cfg(target_os = "linux")]
     unsafe {
         use std::os::unix::process::CommandExt;
@@ -1326,5 +1339,38 @@ No matches (I checked all 7)
         assert_eq!(out.code, 0);
         assert!(out.stdout.contains("2: retry succeeded"));
         assert_eq!(fs::read_to_string(&state).unwrap(), "2");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn step_judge_isolates_session_dir_and_pwd() {
+        let dir = TempDirGuard::new("cw-test-isolate-").unwrap();
+        let script = "#!/bin/sh\ncat >/dev/null\nprintf 'SESS=%s\nPWD=%s\n' \"$STEP_CODING_AGENT_SESSION_DIR\" \"$PWD\"\n";
+        write_exec_script(&dir.0, "step", script);
+
+        let (out, used) = call_judge_with_fallback_config_in_dir(
+            "prompt",
+            "step",
+            true,
+            "test-isolate",
+            &[],
+            5,
+            Some(&dir.0),
+        )
+        .unwrap();
+        assert_eq!(used, "step");
+        let sess = out
+            .stdout
+            .lines()
+            .find_map(|l| l.strip_prefix("SESS="))
+            .unwrap();
+        let pwd = out
+            .stdout
+            .lines()
+            .find_map(|l| l.strip_prefix("PWD="))
+            .unwrap();
+        assert!(sess.contains("cw-judge-"), "unexpected session dir: {sess}");
+        assert!(pwd.contains("cw-judge-"), "unexpected PWD: {pwd}");
+        assert!(!Path::new(pwd).exists(), "temp judge dir should be cleaned up");
     }
 }

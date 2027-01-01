@@ -16,7 +16,36 @@ pub const TOOLS: &[&str] = &[
 pub const TITLE_SCAN_LINES: usize = 200;
 
 pub const JUDGE_PROMPT_PREFIX: &str = "You are filtering a list of past AI";
+pub const JUDGE_PROMPT_PREFIXES: &[&str] = &[
+    JUDGE_PROMPT_PREFIX,
+    "Below is a digest of one past AI coding-assistant session:",
+    "Below are digests of several past AI coding-assistant sessions",
+    "Below are notes from past AI coding-assistant sessions",
+    "Below are past AI coding-assistant sessions about one topic,",
+    "Below are notes distilled from past AI coding-assistant sessions,",
+    "Below are the notes from past AI coding-assistant sessions on one",
+    "Below is the current overview page of one project in the user's",
+    "Classify project facts for a durable knowledge index.",
+    "Below is one project's overview page from the user's",
+    "Below is the catalog of the user's knowledge base:",
+    "Below are pages from the user's knowledge base:",
+    "Each line below describes a past AI coding-assistant session:",
+];
 pub const JUDGE_SESSION_TITLE: &str = "cw search judge";
+
+pub fn is_judge_prompt(text: &str) -> bool {
+    let t = text.trim_start();
+    JUDGE_PROMPT_PREFIXES.iter().any(|p| t.starts_with(p))
+}
+
+pub fn is_judge_cwd(cwd: Option<&str>) -> bool {
+    let Some(cwd) = cwd.filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let trimmed = cwd.trim_end_matches(['/', '\\']);
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    base.starts_with("cw-judge-")
+}
 
 pub const HANDOFF_PROMPT_PREFIX: &str = "Continue the work from this ";
 pub const HANDOFF_SESSION_TITLE: &str = "cw handoff";
@@ -908,7 +937,7 @@ pub fn is_seed_restatement(title: &str) -> bool {
     }
     t.starts_with(RESUME_SEED_PREFIX)
         || t.starts_with(CONTINUATION_PROMPT_PREFIX)
-        || t.starts_with(JUDGE_PROMPT_PREFIX)
+        || is_judge_prompt(t)
 }
 
 pub fn is_image_only(text: &str) -> bool {
@@ -1030,7 +1059,7 @@ pub fn is_injected_or_pasted(text: &str) -> bool {
     if stripped.is_empty() {
         return true;
     }
-    if INJECTED_PREFIXES.iter().any(|p| stripped.starts_with(p)) {
+    if INJECTED_PREFIXES.iter().any(|p| stripped.starts_with(p)) || is_judge_prompt(stripped) {
         return true;
     }
     if matches_shell_prompt(&prompt_head(stripped)) || starts_with_bare_prompt(stripped) {
@@ -1118,7 +1147,7 @@ pub fn title_says_nothing(text: &str) -> bool {
 pub fn title_or_placeholder(title: Option<String>, fallback: Option<String>) -> String {
     let chosen = title.or(fallback);
     if let Some(ref text) = chosen {
-        if text.starts_with(JUDGE_PROMPT_PREFIX) {
+        if is_judge_prompt(text) {
             return JUDGE_SESSION_TITLE.to_string();
         }
         if let Some(after) = text.strip_prefix(HANDOFF_PROMPT_PREFIX) {
@@ -1875,5 +1904,28 @@ mod tests {
         assert!(title_says_nothing(
             "2026-02-06 17:36:29.646 4759-4759 D tag: hi"
         ));
+    }
+
+    #[test]
+    fn internal_judge_prompts_and_cwds_are_detected() {
+        for prefix in JUDGE_PROMPT_PREFIXES {
+            assert!(
+                prefix.chars().count() <= 70,
+                "prefix longer than 70-char title truncation: {prefix}"
+            );
+            let sample = format!("{prefix} extra trailing text that gets truncated past seventy characters");
+            assert!(is_judge_prompt(&sample));
+            assert!(is_injected_or_pasted(&sample));
+            let truncated = truncate_chars(&sample, 70);
+            assert_eq!(
+                title_or_placeholder(None, Some(truncated)),
+                JUDGE_SESSION_TITLE
+            );
+        }
+        assert!(!is_judge_prompt("Fix cw update OpenSSL EOF error"));
+        assert!(is_judge_cwd(Some("/tmp/cw-judge-123_0")));
+        assert!(is_judge_cwd(Some("C:\\Temp\\cw-judge-9_1\\")));
+        assert!(!is_judge_cwd(Some("/home/hunt/work/crossweave")));
+        assert!(!is_judge_cwd(None));
     }
 }

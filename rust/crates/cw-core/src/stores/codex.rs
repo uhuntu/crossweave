@@ -7,10 +7,10 @@ use serde_json::Value;
 
 use crate::common::{
     all_text_blocks, dict_field, extract_text_from_content, find_uuid, flatten_whitespace,
-    for_each_line_lossy, is_injected_or_pasted, is_trivial_title, join_with_fair_budget,
-    parse_iso_ts, read_jsonl, sample_stride, title_or_placeholder, truncate_chars,
-    unwrap_openclaw_ctx, StorePaths, CODEX_APPROVAL_PROMPT_PREFIX, CONTINUATION_PROMPT_PREFIX,
-    HANDOFF_PROMPT_PREFIX, JUDGE_PROMPT_PREFIX, SEED_PREFIXES,
+    for_each_line_lossy, is_injected_or_pasted, is_judge_prompt, is_trivial_title,
+    join_with_fair_budget, parse_iso_ts, read_jsonl, sample_stride, title_or_placeholder,
+    truncate_chars, unwrap_openclaw_ctx, StorePaths, CODEX_APPROVAL_PROMPT_PREFIX,
+    CONTINUATION_PROMPT_PREFIX, HANDOFF_PROMPT_PREFIX, JUDGE_PROMPT_PREFIX, SEED_PREFIXES,
 };
 use crate::model::LightRecord;
 
@@ -479,7 +479,7 @@ pub fn rollout_title(path: &Path) -> String {
         false,
         false,
     ) {
-        if SEED_PREFIXES.iter().any(|p| seed.starts_with(p)) {
+        if SEED_PREFIXES.iter().any(|p| seed.starts_with(p)) || is_judge_prompt(&seed) {
             return title_or_placeholder(None, Some(truncate_chars(&seed, 70)));
         }
     }
