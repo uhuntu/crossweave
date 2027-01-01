@@ -17,12 +17,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::common::StorePaths;
+use cw_core::common::StorePaths;
 use crate::web::{
     self, available_tools, load_gui_env, open_app_window, recent_directories, start_web_server,
     WebServerHandle, LAUNCH_TOOLS,
 };
-use crate::zcode::which_on_path;
+use cw_core::zcode::which_on_path;
 
 pub const UPDATE_INTERVAL_SECS: u64 = 86_400;
 pub const UPDATE_LOG_MAX_BYTES: u64 = 1_000_000;

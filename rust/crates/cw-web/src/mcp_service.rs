@@ -11,9 +11,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::common::StorePaths;
+use cw_core::common::StorePaths;
 use crate::mcp_auth::token_urlsafe;
-use crate::zcode::which_on_path;
+use cw_core::zcode::which_on_path;
 
 pub const SERVICE_NAME: &str = "crossweave-mcp.service";
 pub const LAUNCHD_LABEL: &str = "com.crossweave.mcp";

@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::cli;
-use crate::common::TOOLS;
+use cw_core::cli;
+use cw_core::common::TOOLS;
 use crate::mcp_auth::token_urlsafe;
 use crate::mcp_tools::{contains_git_component, resolve_safe_path};
-use crate::zcode;
+use cw_core::zcode;
 
 pub const DEFAULT_EXEC_ALLOW: &[&str] = &["cargo", "pytest", "ruff", "git", "uv", "npm"];
 pub const MAX_OUTPUT_BYTES: usize = 256 * 1024;

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::chat;
-use crate::common::StorePaths;
+use cw_core::common::StorePaths;
 use crate::mcp_auth::{constant_time_eq, html_escape, token_urlsafe};
 
 use super::{
@@ -338,12 +338,12 @@ fn handle_get(req: Request, state: &Arc<WebState>, path: &str, query_str: &str) 
                 let vault = state.paths.vault_dir.clone().unwrap_or_else(|| {
                     match env::var("CW_VAULT") {
                         Ok(dir) if !dir.trim().is_empty() => {
-                            crate::common::expand_user_path(dir.trim(), &state.paths.home)
+                            cw_core::common::expand_user_path(dir.trim(), &state.paths.home)
                         }
                         _ => state.paths.default_vault_path(),
                     }
                 });
-                match crate::wiki::graph::web_snapshot(&vault) {
+                match cw_core::wiki::graph::web_snapshot(&vault) {
                     Ok(data) => send_json(req, 200, &data),
                     Err(_) => send_json(
                         req,
@@ -541,7 +541,7 @@ fn handle_chat(mut req: Request, state: &Arc<WebState>) {
     };
 
     // On Windows an npm-installed CLI is a .cmd shim that Command cannot start by name.
-    let argv = crate::common::spawnable(&argv);
+    let argv = cw_core::common::spawnable(&argv);
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..])
         .current_dir(&cwd)

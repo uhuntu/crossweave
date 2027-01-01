@@ -3,11 +3,11 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process::Command;
 
-use crate::common::plural_word;
-use crate::common::spawnable;
-use crate::common::StorePaths;
-use crate::stores::{resolve_tool, session_handoff_details, zcode as store_zcode};
-use crate::zcode::{which_on_path, zcode_cli_on_path};
+use cw_core::common::plural_word;
+use cw_core::common::spawnable;
+use cw_core::common::StorePaths;
+use cw_core::stores::{resolve_tool, session_handoff_details, zcode as store_zcode};
+use cw_core::zcode::{which_on_path, zcode_cli_on_path};
 
 pub const CHAT_TOOLS: &[&str] = &[
     "claude", "codex", "kimi", "step", "pi", "zcode", "agy", "mcode",

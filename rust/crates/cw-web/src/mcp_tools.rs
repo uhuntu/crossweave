@@ -5,10 +5,10 @@ use std::process::{Command, Stdio};
 
 use regex::Regex;
 
-use crate::common::{plural_word, StorePaths, TOOLS};
+use cw_core::common::{plural_word, StorePaths, TOOLS};
 use crate::mcp_auth::token_urlsafe;
-use crate::search;
-use crate::stores;
+use cw_core::search;
+use cw_core::stores;
 
 pub const MAX_GIT_OUTPUT_BYTES: usize = 64 * 1024;
 

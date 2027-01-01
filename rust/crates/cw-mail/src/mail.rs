@@ -167,12 +167,29 @@ pub fn os_error(e: &io::Error, path: &Path) -> String {
     }
 }
 
+fn resolve_home_dir() -> PathBuf {
+    if let Some(h) = env::var_os("HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(h);
+    }
+    if let Some(h) = env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+        return PathBuf::from(h);
+    }
+    if let (Some(d), Some(p)) = (env::var_os("HOMEDRIVE"), env::var_os("HOMEPATH")) {
+        let mut s = d;
+        s.push(p);
+        if !s.is_empty() {
+            return PathBuf::from(s);
+        }
+    }
+    PathBuf::from(".")
+}
+
 /// The index folder, `$XDG_CACHE_HOME/crossweave/mail`.
 pub fn folder() -> PathBuf {
     env::var_os("XDG_CACHE_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| crate::common::resolve_home_dir().join(".cache"))
+        .unwrap_or_else(|| resolve_home_dir().join(".cache"))
         .join("crossweave")
         .join("mail")
 }
@@ -189,7 +206,42 @@ pub fn open_read() -> Result<Connection, String> {
     Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(sql_error)
 }
 
-pub use crate::common::{han, han_phrase, han_runs};
+pub fn han() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r"[\x{3400}-\x{9fff}\x{f900}-\x{faff}\x{20000}-\x{323af}]+").unwrap()
+    })
+}
+
+pub fn han_runs<'a>(fields: impl IntoIterator<Item = &'a str>) -> String {
+    let mut runs = Vec::new();
+    for field in fields {
+        for m in han().find_iter(field) {
+            runs.push(
+                m.as_str()
+                    .chars()
+                    .map(String::from)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+        }
+    }
+    runs.join(" ")
+}
+
+pub fn han_phrase(term: &str) -> Option<String> {
+    let mut best: Option<&str> = None;
+    for m in han().find_iter(term) {
+        if best.is_none_or(|b| m.as_str().chars().count() > b.chars().count()) {
+            best = Some(m.as_str());
+        }
+    }
+    let run = best?;
+    Some(format!(
+        "han : \"{}\"",
+        run.chars().map(String::from).collect::<Vec<_>>().join(" ")
+    ))
+}
 
 fn is_word(term: &str) -> bool {
     !term.is_empty() && term.bytes().all(|c| c.is_ascii_alphanumeric())

@@ -6,10 +6,10 @@ use std::path::Path;
 use std::process::Command;
 
 use cw_core::common::sha256_digest;
-use cw_core::mcp_auth::{base64url_nopad, url_encode_component, PasswordOAuthProvider};
-use cw_core::mcp_server::{build_allowed_hosts, spawn_server, McpConfig};
-use cw_core::mcp_tools;
 use cw_core::common::StorePaths;
+use cw_web::mcp_auth::{base64url_nopad, url_encode_component, PasswordOAuthProvider};
+use cw_web::mcp_server::{build_allowed_hosts, spawn_server, McpConfig};
+use cw_web::mcp_tools;
 use serde_json::{json, Value};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {

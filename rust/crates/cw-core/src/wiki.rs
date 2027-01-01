@@ -4,7 +4,7 @@ pub use links::crosslink;
 use links::{extract_bracket_citations, link_citations, related, replace_bracket_citations};
 pub use project::*;
 
-pub(crate) mod graph;
+pub mod graph;
 pub(crate) mod knowledge;
 mod history;
 mod project_merge;

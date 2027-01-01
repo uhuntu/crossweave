@@ -69,7 +69,7 @@ fn reads_shared_mail_index_without_python() {
 #[cfg(unix)]
 mod synthetic {
     use cw_core::common::StorePaths;
-    use cw_core::mcp_server::{spawn_server, McpConfig};
+    use cw_web::mcp_server::{spawn_server, McpConfig};
     use rusqlite::types::ValueRef;
     use rusqlite::Connection;
     use serde_json::{json, Map, Value};

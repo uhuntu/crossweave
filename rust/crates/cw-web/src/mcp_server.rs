@@ -14,8 +14,8 @@ use crate::mcp_auth::{
 };
 use crate::mcp_jobs::{self, JobManager, DEFAULT_TAIL_LINES, DEFAULT_WAIT_SECS};
 use crate::mcp_tools;
-use crate::common::{StorePaths, TOOLS};
-use crate::VERSION;
+use cw_core::common::{StorePaths, TOOLS};
+use cw_core::VERSION;
 
 #[derive(Debug, Clone)]
 pub struct McpConfig {
@@ -885,7 +885,7 @@ fn build_tool_list(state: &McpState) -> Vec<Value> {
 
     #[cfg(feature = "mail")]
     if state.enable_mail {
-        tools.extend(crate::mail_mcp::tools());
+        tools.extend(cw_mail::mail_mcp::tools());
     }
 
     tools
@@ -1091,7 +1091,7 @@ fn call_tool(name: &str, args: &Value, state: &McpState) -> Result<String, Strin
         "job_list" if state.allow_exec || state.allow_agent => state.jobs.job_list(),
         #[cfg(feature = "mail")]
         _ if state.enable_mail && name.starts_with("mail_") => {
-            crate::mail_mcp::call(name, args).unwrap_or_else(|| Err(format!("Unknown tool: {name}")))
+            cw_mail::mail_mcp::call(name, args).unwrap_or_else(|| Err(format!("Unknown tool: {name}")))
         }
         _ => Err(format!("Unknown tool: {name}")),
     }

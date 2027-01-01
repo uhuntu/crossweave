@@ -1,0 +1,18 @@
+[package]
+name = "cw-mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+encoding_rs = "0.8"
+htmlize = { version = "1.1", features = ["entities"] }
+regex = "1"
+roxmltree = "0.21"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1.0"
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

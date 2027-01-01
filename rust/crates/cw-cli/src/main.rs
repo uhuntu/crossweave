@@ -11,7 +11,7 @@ use cw_core::ask::cmd_ask;
 use cw_core::autoexport;
 use cw_core::cache::read_list_cache;
 #[cfg(feature = "web")]
-use cw_core::chat::cmd_chat;
+use cw_web::chat::cmd_chat;
 use cw_core::color::ColorConfig;
 use cw_core::common::{now_epoch_secs, plural_word, same_path, StorePaths};
 use cw_core::delete::cmd_delete;
@@ -25,7 +25,7 @@ use cw_core::llmwiki;
 #[cfg(feature = "machines")]
 use cw_core::machines::cmd_machines;
 #[cfg(feature = "web")]
-use cw_core::mcp_server::cmd_mcp;
+use cw_web::mcp_server::cmd_mcp;
 use cw_core::model::ResolvedRow;
 #[cfg(feature = "vault")]
 use cw_core::note::{self, cmd_context, cmd_note, CONTEXT_LIMIT};
@@ -37,11 +37,11 @@ use cw_core::show::cmd_show;
 use cw_core::stats::cmd_stats;
 use cw_core::stores::{resolve_any_id, without_inherited_mark};
 #[cfg(feature = "web")]
-use cw_core::tray::cmd_tray;
+use cw_web::tray::cmd_tray;
 use cw_core::ui::cmd_ui;
 use cw_core::update::cmd_update;
 #[cfg(feature = "web")]
-use cw_core::web::cmd_web;
+use cw_web::web::cmd_web;
 #[cfg(feature = "vault")]
 use cw_core::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
@@ -159,7 +159,7 @@ fn main() -> ExitCode {
         "stats" => return ExitCode::from(cmd_stats(&paths, rest) as u8),
         #[cfg(feature = "mail")]
         "doctor" if rest == ["--mail"] => {
-            return ExitCode::from(cw_core::mail_source::cmd_doctor_mail())
+            return ExitCode::from(cw_mail::mail_source::cmd_doctor_mail())
         }
         #[cfg(not(feature = "mail"))]
         "doctor" if rest == ["--mail"] => return missing_extension("doctor --mail", "mail"),
@@ -210,7 +210,7 @@ fn main() -> ExitCode {
         #[cfg(not(feature = "web"))]
         "tray" => return missing_extension("tray", "web"),
         #[cfg(feature = "mail")]
-        "mail" => return ExitCode::from(cw_core::mail::cmd(rest)),
+        "mail" => return ExitCode::from(cw_mail::mail::cmd(rest)),
         #[cfg(not(feature = "mail"))]
         "mail" => return missing_extension("mail", "mail"),
         #[cfg(feature = "web")]

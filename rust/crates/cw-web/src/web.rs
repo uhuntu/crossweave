@@ -12,7 +12,7 @@ mod wiki_api;
 mod wiki_api {
     use serde_json::{json, Value};
 
-    use crate::common::StorePaths;
+    use cw_core::common::StorePaths;
 
     const NO_VAULT: &str = "This build of cw does not include the vault feature.";
 
@@ -62,13 +62,13 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::chat;
-use crate::common::{StorePaths, INJECTED_PREFIXES, TOOLS};
-use crate::delete;
-use crate::model::LightRecord;
-use crate::rename;
-use crate::search::DEFAULT_JUDGE;
-use crate::stores;
-use crate::ui;
+use cw_core::common::{StorePaths, INJECTED_PREFIXES, TOOLS};
+use cw_core::delete;
+use cw_core::model::LightRecord;
+use cw_core::rename;
+use cw_core::search::DEFAULT_JUDGE;
+use cw_core::stores;
+use cw_core::ui;
 
 const INDEX_HTML: &str = include_str!("../web_assets/index.html");
 const APP_JS: &str = concat!(
@@ -646,7 +646,7 @@ mod tests {
             fs::create_dir_all(&folder).unwrap();
             let page = format!(
                 "---\nkind: cw-{kind}\nactive: {active}\ntitle: {title}\n---\n# {title}\n\n- **现状** · 读卡正常 [[board/test|test]]\n{}\n- **私有** · manual [[board/private|private]]",
-                crate::wiki::OWN_MARKER
+                cw_core::wiki::OWN_MARKER
             );
             fs::write(folder.join(format!("{title}.md")), page).unwrap();
         }

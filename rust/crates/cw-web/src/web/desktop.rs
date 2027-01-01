@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::common::StorePaths;
-use crate::zcode::{which_on_path, zcode_cli_on_path};
+use cw_core::common::StorePaths;
+use cw_core::zcode::{which_on_path, zcode_cli_on_path};
 
 use super::{list_sessions, ICON_SVG, LAUNCH_TOOLS};
 

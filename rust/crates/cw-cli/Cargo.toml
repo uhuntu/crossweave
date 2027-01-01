@@ -10,13 +10,15 @@ path = "src/main.rs"
 
 [features]
 default = ["mail", "vault", "web", "machines"]
-mail = ["cw-core/mail"]
-vault = ["cw-core/vault"]
-web = ["cw-core/web"]
+mail = ["cw-core/mail", "dep:cw-mail", "cw-web?/mail"]
+vault = ["cw-core/vault", "cw-web?/vault"]
+web = ["cw-core/web", "dep:cw-web"]
 machines = ["cw-core/machines"]
 
 [dependencies]
 cw-core = { path = "../cw-core", default-features = false }
+cw-mail = { path = "../cw-mail", optional = true }
+cw-web = { path = "../cw-web", optional = true }
 
 [dev-dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }

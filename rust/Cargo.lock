@@ -367,6 +367,8 @@ name = "cw-cli"
 version = "0.7.4"
 dependencies = [
  "cw-core",
+ "cw-mail",
+ "cw-web",
  "libc",
  "rusqlite",
  "serde_json",
@@ -378,21 +380,44 @@ name = "cw-core"
 version = "0.7.4"
 dependencies = [
  "crossterm",
- "encoding_rs",
- "htmlize",
- "ksni",
  "libc",
  "rayon",
  "regex",
- "roxmltree",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
- "tiny_http",
  "unicode-width",
- "zip",
  "zstd",
+]
+
+[[package]]
+name = "cw-mail"
+version = "0.7.4"
+dependencies = [
+ "encoding_rs",
+ "htmlize",
+ "libc",
+ "regex",
+ "roxmltree",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "zip",
+]
+
+[[package]]
+name = "cw-web"
+version = "0.7.4"
+dependencies = [
+ "cw-core",
+ "cw-mail",
+ "ksni",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "tiny_http",
 ]
 
 [[package]]

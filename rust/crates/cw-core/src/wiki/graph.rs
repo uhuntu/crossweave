@@ -347,8 +347,7 @@ pub(crate) fn related_excerpts(
 
 // Share fact IDs between nodes instead of serializing every pair of pages
 // connected to a popular source. No client-supplied path is opened.
-#[cfg_attr(not(feature = "web"), allow(dead_code))]
-pub(crate) fn web_snapshot(vault: &Path) -> std::io::Result<serde_json::Value> {
+pub fn web_snapshot(vault: &Path) -> std::io::Result<serde_json::Value> {
     use serde_json::json;
     let entries = knowledge::catalog(vault);
     let graph = Graph::load(&entries)?;

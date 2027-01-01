@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "crates/cw-core",
+    "crates/cw-mail",
+    "crates/cw-web",
     "crates/cw-cli",
 ]
 resolver = "2"

@@ -18,7 +18,7 @@
 ### 当前值得关注的改进点（v0.7.4 独立复核）
 
 1. **大文件热点已全面拆解**：已将 `common.rs`（→ `paths`/`time`/`titles`）、`note.rs`（→ `index`/`sort`/`mirror`）、`wiki.rs`（→ 新增 `links`/`project`）、`web.rs`（→ `desktop`/`server`/`wiki_api`）、`exporter.rs`（→ `client`/`cli`）、`mail_mime.rs`（→ `date`/`headers`）、`rename.rs`（→ `stores`）、`update.rs`（→ `self_update`/`tools`）与 `machines.rs`（→ `ssh`）全部按职责拆分为子模块；`cw-core/src` 中已无超过 1,500 行的单文件。
-2. **扩展 feature 已正交解耦，单一 crate 体量仍偏大**：`cw-core/Cargo.toml` 中的 `web` feature 已与 `vault`、`mail` 解耦（`web = ["dep:tiny_http", "dep:ksni"]`），可独立组合构建仅核心、仅 `web`、`web+vault`、`web+mail` 等配置。所有扩展目前仍在同一 `cw-core` crate 内，全量 release 构建耗时较长；后续如继续扩张，可按边界拆分为工作区子 crate（如 `cw-mail`、`cw-vault`、`cw-web`）。
+2. **工作区子 crate 与扩展 feature 均已解耦**：已将 `cw-mail`（零 `cw-core` 依赖，独立承载 `encoding_rs`、`htmlize`、`roxmltree`、`zip` 等邮件依赖）与 `cw-web`（独立承载 `tiny_http`、`ksni` 等 Web/托盘/MCP 依赖）拆出为独立工作区子 crate，`cw-cli` 通过 Cargo 弱特征转发正交组合 `mail` / `vault` / `web` / `machines`，`lint.yml` 也已守卫 `--no-default-features` 与 `--features web` 组合。
 3. **功能广度仍需克制**：`docs/vault-and-memory.md` 单独已达 44 KB，知识库、版本化记忆、图谱、Web/托盘、MCP 与邮件索引共同构成相当庞大的能力面。建议继续坚持「零配置按需启用、默认关闭、不拖慢 `cw` / `cw ui` 主路径、外部扩展（如 VS Code 插件）保持薄客户端」的原则。
 4. **上游存储格式与 CLI 行为漂移是长期风险**：10 个工具目前均有读取器样本（见 [fixtures/README.md](rust/crates/cw-core/tests/fixtures/README.md)）与 `cw doctor` 检查，但近期 `mcode` 压缩重写 transcript 与 `step` 内部 judge 落盘问题都说明上游行为会持续演化。继续保持「保留旧样本 + 新增脱敏回归用例 + 外部 CLI 调用做好环境隔离 + `cw doctor` 明确报错」的防线。
 
