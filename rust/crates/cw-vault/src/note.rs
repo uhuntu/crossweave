@@ -13,20 +13,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
 
-use crate::cache::read_list_cache;
-use crate::common::{
+use cw_core::cache::read_list_cache;
+use cw_core::common::{
     confirm_prompt, format_local_space_hm, format_local_ymd, format_local_ymd_hm,
     lexically_normalized_eq, local_cal_from_epoch, local_cal_now, now_epoch_secs, parse_since,
     plural_word, same_path, write_atomic, LocalCal, StorePaths,
 };
-use crate::model::{LightRecord, ListCacheEntry};
-use crate::rename::{digest_for, is_live, resolve_cache_row, short_id};
-use crate::search::{call_judge_with_fallback, gather_candidates, DEFAULT_JUDGE, JUDGES};
-use crate::stores::{
+use cw_core::model::{LightRecord, ListCacheEntry};
+use cw_core::rename::{digest_for, is_live, resolve_cache_row, short_id};
+use cw_core::search::{call_judge_with_fallback, gather_candidates, DEFAULT_JUDGE, JUDGES};
+use cw_core::stores::{
     claude, find_record, gather_light_records, link_groups, resolve_any_id, resolve_title_and_cwd,
     session_turns, without_inherited_mark,
 };
-use crate::vault_index::{
+use cw_core::vault_index::{
     file_mtime_secs, is_stale, parse_local_hm, read_note, search_digest, session_notes,
 };
 
@@ -605,7 +605,7 @@ fn topic_parts(paths: &StorePaths, records: &[LightRecord], vault: &Path) -> Vec
             Some(t) => (t.to_string(), plural_word(t, "turn", "turns")),
             None => ("?".to_string(), "turns"),
         };
-        let title_quoted = crate::render::py_repr(&title);
+        let title_quoted = cw_core::render::py_repr(&title);
         let head = format!(
             "{date_prefix}{}, {turns_str} {turns_word}, titled {title_quoted}",
             r.tool

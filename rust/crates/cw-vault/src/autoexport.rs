@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{json, Map, Value};
 
-use crate::common::{
+use cw_core::common::{
     format_local_space_hms, local_cal_now, now_epoch_secs, parse_since, write_atomic, StorePaths,
 };
 use crate::exporter::{
@@ -15,7 +15,7 @@ use crate::exporter::{
 };
 use crate::llmwiki::{wiki_dir, API_ENV};
 use crate::note;
-use crate::search::DEFAULT_JUDGE;
+use cw_core::search::DEFAULT_JUDGE;
 use crate::wiki;
 
 pub const ENV: &str = "CW_AUTO";

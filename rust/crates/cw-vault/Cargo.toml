@@ -1,0 +1,16 @@
+[package]
+name = "cw-vault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cw-core = { path = "../cw-core", default-features = false }
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

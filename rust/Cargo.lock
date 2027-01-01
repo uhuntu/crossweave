@@ -368,6 +368,7 @@ version = "0.7.4"
 dependencies = [
  "cw-core",
  "cw-mail",
+ "cw-vault",
  "cw-web",
  "libc",
  "rusqlite",
@@ -386,7 +387,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2",
  "unicode-width",
  "zstd",
 ]
@@ -407,11 +407,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "cw-vault"
+version = "0.7.4"
+dependencies = [
+ "cw-core",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "cw-web"
 version = "0.7.4"
 dependencies = [
  "cw-core",
  "cw-mail",
+ "cw-vault",
  "ksni",
  "libc",
  "regex",

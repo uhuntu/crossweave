@@ -9,9 +9,9 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use cw_core::common::{StorePaths, TOOLS};
-use cw_core::exporter::{self, ExportError, WikiClient};
-use cw_core::llmwiki;
 use cw_core::stores;
+use cw_vault::exporter::{self, ExportError, WikiClient};
+use cw_vault::llmwiki;
 
 fn wiki_client() -> Result<WikiClient, ExportError> {
     let api_url = env::var(llmwiki::API_ENV)

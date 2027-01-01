@@ -302,7 +302,7 @@ pub fn cmd_memory(paths: &StorePaths, args: &[String]) -> i32 {
                 let Some(seconds) = args
                     .next()
                     .filter(|s| s.is_ascii())
-                    .and_then(crate::common::parse_since)
+                    .and_then(cw_core::common::parse_since)
                     .filter(|n| *n > 0.0 && n.is_finite())
                 else {
                     eprintln!("{USAGE}");

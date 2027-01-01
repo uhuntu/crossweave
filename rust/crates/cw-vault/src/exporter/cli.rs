@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::common::{confirm_prompt, parse_since, plural_word, StorePaths};
+use cw_core::common::{confirm_prompt, parse_since, plural_word, StorePaths};
 use crate::note;
-use crate::search::DEFAULT_JUDGE;
-use crate::stores::find_record;
+use cw_core::search::DEFAULT_JUDGE;
+use cw_core::stores::find_record;
 
 use super::{
     export_unit, fresh_note, notes_state, pick_sessions, resolve_selection, resolved,

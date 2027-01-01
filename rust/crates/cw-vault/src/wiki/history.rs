@@ -142,7 +142,7 @@ pub(super) fn list(vault: &Path, project: &str, since: Option<f64>) -> Result<bo
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
         let date = super::local_cal_from_epoch(row.get(1)?)
-            .map(|cal| crate::common::format_local_space_hms(&cal))
+            .map(|cal| cw_core::common::format_local_space_hms(&cal))
             .unwrap_or_default();
         let body: String = row.get(2)?;
         let preview = body

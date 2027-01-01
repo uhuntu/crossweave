@@ -646,7 +646,7 @@ mod tests {
             fs::create_dir_all(&folder).unwrap();
             let page = format!(
                 "---\nkind: cw-{kind}\nactive: {active}\ntitle: {title}\n---\n# {title}\n\n- **现状** · 读卡正常 [[board/test|test]]\n{}\n- **私有** · manual [[board/private|private]]",
-                cw_core::wiki::OWN_MARKER
+                cw_vault::wiki::OWN_MARKER
             );
             fs::write(folder.join(format!("{title}.md")), page).unwrap();
         }

@@ -6,9 +6,9 @@ use std::process::{Command, ExitCode};
 
 use cw_core::alias::cmd_alias;
 #[cfg(feature = "vault")]
-use cw_core::ask::cmd_ask;
+use cw_vault::ask::cmd_ask;
 #[cfg(feature = "vault")]
-use cw_core::autoexport;
+use cw_vault::autoexport;
 use cw_core::cache::read_list_cache;
 #[cfg(feature = "web")]
 use cw_web::chat::cmd_chat;
@@ -17,18 +17,18 @@ use cw_core::common::{now_epoch_secs, plural_word, same_path, StorePaths};
 use cw_core::delete::cmd_delete;
 use cw_core::doctor::cmd_doctor;
 #[cfg(feature = "vault")]
-use cw_core::exporter::cmd_export;
+use cw_vault::exporter::cmd_export;
 use cw_core::herdr::cmd_herdr;
 use cw_core::list::{default_list_limit, parse_list_args, run_list};
 #[cfg(feature = "vault")]
-use cw_core::llmwiki;
+use cw_vault::llmwiki;
 #[cfg(feature = "machines")]
 use cw_core::machines::cmd_machines;
 #[cfg(feature = "web")]
 use cw_web::mcp_server::cmd_mcp;
 use cw_core::model::ResolvedRow;
 #[cfg(feature = "vault")]
-use cw_core::note::{self, cmd_context, cmd_note, CONTEXT_LIMIT};
+use cw_vault::note::{self, cmd_context, cmd_note, CONTEXT_LIMIT};
 use cw_core::rename::cmd_rename;
 use cw_core::render::py_repr;
 use cw_core::resume::{cmd_resume, ResumeAction};
@@ -43,7 +43,7 @@ use cw_core::update::cmd_update;
 #[cfg(feature = "web")]
 use cw_web::web::cmd_web;
 #[cfg(feature = "vault")]
-use cw_core::wiki::cmd_wiki;
+use cw_vault::wiki::cmd_wiki;
 use cw_core::{cli, VERSION};
 
 const TOPIC_HINT_MIN: usize = 3;
@@ -94,6 +94,8 @@ fn missing_extension(cmd: &str, feature: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     exit_quietly_on_closed_stdout();
+    #[cfg(feature = "vault")]
+    cw_vault::register_hooks();
     let args: Vec<String> = env::args().collect();
     // Launcher scripts (Windows .cmd, a bash launcher where symlinks are unavailable) name
     // the command in CW_PROG. Drop it so the tools cw starts do not inherit it.
@@ -180,7 +182,7 @@ fn main() -> ExitCode {
         #[cfg(not(feature = "vault"))]
         "context" => return missing_extension("context", "vault"),
         #[cfg(feature = "vault")]
-        "memory" => return ExitCode::from(cw_core::wiki::cmd_memory(&paths, rest) as u8),
+        "memory" => return ExitCode::from(cw_vault::wiki::cmd_memory(&paths, rest) as u8),
         #[cfg(not(feature = "vault"))]
         "memory" => return missing_extension("memory", "vault"),
         #[cfg(feature = "vault")]
@@ -339,7 +341,7 @@ fn attach_context(paths: &StorePaths, tool: &str, cmd: Vec<String>) -> Vec<Strin
             "-c".to_string(),
             format!(
                 "developer_instructions={}",
-                cw_core::note::py_json_str(&joined)
+                cw_vault::note::py_json_str(&joined)
             ),
         ],
         _ => Vec::new(),

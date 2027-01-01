@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::common::{confirm_prompt, write_atomic};
-use crate::search::call_judge_with_fallback;
-use crate::vault_index::{read_note, search_digest};
+use cw_core::common::{confirm_prompt, write_atomic};
+use cw_core::search::call_judge_with_fallback;
+use cw_core::vault_index::{read_note, search_digest};
 use crate::wiki;
 
 use super::{

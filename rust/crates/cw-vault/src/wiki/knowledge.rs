@@ -404,7 +404,7 @@ pub(crate) fn catalog(vault: &Path) -> Vec<crate::ask::CatalogEntry> {
                     .and_then(|d| local_cal_from_epoch(d.as_secs_f64()))
                     .map(|cal| format_local_ymd(&cal))
                     .unwrap_or_default(),
-                gist: crate::vault_index::search_digest(&body, 200),
+                gist: cw_core::vault_index::search_digest(&body, 200),
             });
         }
     }

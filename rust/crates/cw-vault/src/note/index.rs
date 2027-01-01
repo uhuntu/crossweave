@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::common::{
+use cw_core::common::{
     expand_user_path, format_local_ymd_hm, indent_md_headings, local_cal_now, plural_word,
     write_atomic, LocalCal, StorePaths,
 };
-use crate::vault_index::{file_mtime_secs, read_note};
+use cw_core::vault_index::{file_mtime_secs, read_note};
 use crate::{llmwiki, wiki};
 
 use super::{

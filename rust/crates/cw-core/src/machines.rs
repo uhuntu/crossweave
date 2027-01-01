@@ -20,8 +20,6 @@ use crate::common::{
     TOOLS, TOOL_STARTED_TITLES,
 };
 use crate::model::LightRecord;
-#[cfg(feature = "vault")]
-use crate::note;
 use crate::render::py_repr;
 use crate::stores::{
     claude, codex, gather_light_records, kimi, opencode, resolve_title_and_cwd, step, zcode,
@@ -735,14 +733,10 @@ pub fn cmd_machines(paths: &StorePaths, args: &[String]) -> i32 {
         return if missing.is_empty() { 0 } else { 1 };
     }
     if args.len() == 1 && args[0] == "--notes" {
-        #[cfg(feature = "vault")]
-        let notes = paths
-            .vault_dir
-            .as_deref()
-            .map(note::export_notes)
-            .unwrap_or_default();
-        #[cfg(not(feature = "vault"))]
-        let notes: Vec<Value> = Vec::new();
+        let notes = match (paths.vault_dir.as_deref(), crate::vault_hooks::get()) {
+            (Some(vault), Some(hooks)) => (hooks.export_notes)(vault),
+            _ => Vec::new(),
+        };
         let payload = json!({
             "schema": SCHEMA,
             "machine": machine_name(),

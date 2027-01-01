@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::common::{
+use cw_core::common::{
     format_local_ymd, format_local_ymd_hm, local_cal_from_epoch, local_cal_now, plural_word,
     write_atomic,
 };
@@ -14,9 +14,9 @@ use crate::note::{
     append_log, clean_judge_body, project_notes, project_topic_notes, py_json_str,
     py_json_str_list, with_schema, write_index as write_note_index, ParsedNote,
 };
-use crate::render::py_repr;
-use crate::search::call_judge_with_fallback;
-use crate::vault_index::parse_local_hm;
+use cw_core::render::py_repr;
+use cw_core::search::call_judge_with_fallback;
+use cw_core::vault_index::parse_local_hm;
 
 use super::{
     extract_bracket_citations, history, project_merge, read_prefix, replace_bracket_citations,

@@ -1,6 +1,6 @@
 //! Opt-in OpenAI-compatible embeddings. Only the explicit indexing command sends pages.
 use super::{Document, Result};
-use crate::common::plural_word;
+use cw_core::common::plural_word;
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use std::env;

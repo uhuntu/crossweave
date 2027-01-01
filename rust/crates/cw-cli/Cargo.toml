@@ -11,13 +11,14 @@ path = "src/main.rs"
 [features]
 default = ["mail", "vault", "web", "machines"]
 mail = ["cw-core/mail", "dep:cw-mail", "cw-web?/mail"]
-vault = ["cw-core/vault", "cw-web?/vault"]
+vault = ["cw-core/vault", "dep:cw-vault", "cw-web?/vault"]
 web = ["cw-core/web", "dep:cw-web"]
 machines = ["cw-core/machines"]
 
 [dependencies]
 cw-core = { path = "../cw-core", default-features = false }
 cw-mail = { path = "../cw-mail", optional = true }
+cw-vault = { path = "../cw-vault", optional = true }
 cw-web = { path = "../cw-web", optional = true }
 
 [dev-dependencies]

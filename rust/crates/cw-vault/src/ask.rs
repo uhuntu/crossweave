@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::common::{
+use cw_core::common::{
     confirm_prompt, format_local_ymd, format_local_ymd_hm, local_cal_from_epoch, local_cal_now,
     plural_word, write_atomic, StorePaths,
 };
@@ -13,9 +13,9 @@ use crate::note::{
     append_log, py_json_str, py_json_str_list, rel_display, safe_name, sorted_md_files,
     sorted_subdirs, with_schema, INDEX_NAME,
 };
-use crate::render::py_repr;
-use crate::search::{call_judge_with_fallback, DEFAULT_JUDGE, JUDGES};
-use crate::vault_index::{read_note, search_digest};
+use cw_core::render::py_repr;
+use cw_core::search::{call_judge_with_fallback, DEFAULT_JUDGE, JUDGES};
+use cw_core::vault_index::{read_note, search_digest};
 use crate::wiki;
 
 pub const ANSWERS_DIR: &str = "answers";

@@ -1,8 +1,4 @@
 pub mod alias;
-#[cfg(feature = "vault")]
-pub mod ask;
-#[cfg(feature = "vault")]
-pub mod autoexport;
 pub mod cache;
 pub mod cli;
 pub mod codexpkg;
@@ -10,19 +6,11 @@ pub mod color;
 pub mod common;
 pub mod delete;
 pub mod doctor;
-#[cfg(feature = "vault")]
-pub mod exporter;
 pub mod herdr;
-#[cfg(feature = "vault")]
-pub mod lint;
 pub mod list;
-#[cfg(feature = "vault")]
-pub mod llmwiki;
 #[cfg(feature = "machines")]
 pub mod machines;
 pub mod model;
-#[cfg(feature = "vault")]
-pub mod note;
 pub mod rename;
 pub mod render;
 pub mod resume;
@@ -34,9 +22,8 @@ pub mod stats;
 pub mod stores;
 pub mod ui;
 pub mod update;
+pub mod vault_hooks;
 pub mod vault_index;
-#[cfg(feature = "vault")]
-pub mod wiki;
 pub mod zcode;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

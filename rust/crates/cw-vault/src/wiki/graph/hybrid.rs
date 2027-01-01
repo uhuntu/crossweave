@@ -1,7 +1,7 @@
 //! Local FTS5, optional cosine similarity and reciprocal rank fusion.
 mod embedding;
 use super::{CatalogEntry, Graph};
-use crate::common::{han_phrase, han_runs};
+use cw_core::common::{han_phrase, han_runs};
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};

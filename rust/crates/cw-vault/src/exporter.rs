@@ -12,20 +12,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::cache::read_list_cache;
-use crate::common::{
+use cw_core::cache::read_list_cache;
+use cw_core::common::{
     epoch_to_utc_cal, expand_user_path, now_epoch_secs, plural_word, sha256_hex, StorePaths,
     HANDOFF_PROMPT_PREFIX, TOOLS, TOOL_STARTED_TITLES,
 };
-use crate::model::LightRecord;
+use cw_core::model::LightRecord;
 use crate::note::{self, py_json_str, py_json_str_list};
-use crate::rename;
-use crate::search;
-use crate::stores::{
+use cw_core::rename;
+use cw_core::search;
+use cw_core::stores::{
     find_record, link_groups, resolve_title_and_cwd, resolve_tool, session_handoff_details,
     session_turns, without_inherited_mark,
 };
-use crate::vault_index::{
+use cw_core::vault_index::{
     file_mtime_secs, is_stale, read_note, session_notes, topic_note_is_stale,
 };
 
@@ -779,7 +779,7 @@ fn build_unit(paths: &StorePaths, group: Vec<LightRecord>) -> (Option<ExportUnit
 
     for r in sorted {
         let (title, cwd) = resolved(paths, &r);
-        let is_tool = crate::stores::is_tool_started(paths, &r, &title)
+        let is_tool = cw_core::stores::is_tool_started(paths, &r, &title)
             || TOOL_STARTED_TITLES.contains(&title.as_str());
         if is_tool {
             tool_skipped += 1;
@@ -992,7 +992,7 @@ pub fn export_unit(
 }
 
 pub type NotesState = (
-    HashMap<String, crate::vault_index::SessionNote>,
+    HashMap<String, cw_core::vault_index::SessionNote>,
     Vec<(f64, HashSet<String>, HashMap<String, Value>, String)>,
 );
 
@@ -1011,7 +1011,7 @@ pub fn notes_state(vault: &Path) -> NotesState {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim();
-            let noted = crate::vault_index::parse_local_hm(noted_raw)
+            let noted = cw_core::vault_index::parse_local_hm(noted_raw)
                 .unwrap_or_else(|| file_mtime_secs(&path));
             let sids: HashSet<String> = meta
                 .get("sessions")
@@ -1049,7 +1049,7 @@ pub fn fresh_note(
         return None;
     }
     let member_refs: Vec<&LightRecord> = unit.members.iter().collect();
-    let entry = crate::vault_index::TopicNoteEntry {
+    let entry = cw_core::vault_index::TopicNoteEntry {
         noted: best.0,
         sessions: best.1.clone(),
     };

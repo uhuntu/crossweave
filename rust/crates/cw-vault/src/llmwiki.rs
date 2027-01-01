@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::common::{expand_user_path, indent_md_headings, StorePaths};
+use cw_core::common::{expand_user_path, indent_md_headings, StorePaths};
 use crate::exporter::{ExportError, WikiClient, API_URL, TOKEN_ENV};
 use crate::note;
 

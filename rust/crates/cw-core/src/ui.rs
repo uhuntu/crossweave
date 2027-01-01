@@ -20,8 +20,6 @@ use crate::cache::write_list_cache;
 use crate::common::{plural_word, same_path, StorePaths, TOOLS};
 use crate::delete::cmd_delete;
 use crate::model::{list_cache_entry, LightRecord, ResolvedRow};
-#[cfg(feature = "vault")]
-use crate::note::cmd_note;
 use crate::rename::cmd_rename;
 use crate::render::{char_width, clip, clip_tail, display_width, pad, TURNS_WIDTH};
 use crate::show::cmd_show;
@@ -1025,10 +1023,9 @@ fn run_action(paths: &StorePaths, action: &PickerAction, row: &str, tool: &str, 
     println!("\n[{tool}] {sid}");
     match action {
         PickerAction::Note => {
-            #[cfg(feature = "vault")]
-            cmd_note(paths, &[row.to_string()]);
-            #[cfg(not(feature = "vault"))]
-            {
+            if let Some(hooks) = crate::vault_hooks::get() {
+                (hooks.cmd_note)(paths, &[row.to_string()]);
+            } else {
                 let _ = (paths, row);
                 eprintln!("cw ui: built without the vault extension");
             }

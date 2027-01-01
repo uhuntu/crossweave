@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use crate::common::lexically_normalized_eq;
+use cw_core::common::lexically_normalized_eq;
 
 use super::all_pages;
 

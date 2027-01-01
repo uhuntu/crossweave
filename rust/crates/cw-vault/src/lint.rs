@@ -7,20 +7,20 @@ use std::thread;
 
 use serde_json::Value;
 
-use crate::common::{
+use cw_core::common::{
     confirm_prompt, format_local_ymd_hm, local_cal_now, plural_word, write_atomic, StorePaths,
 };
 use crate::exporter::{note_text, resolved, url_quote, WikiClient, API_URL, TOKEN_ENV};
 use crate::llmwiki;
-use crate::model::LightRecord;
+use cw_core::model::LightRecord;
 use crate::note::{
     append_log, clean_judge_body, noted_index, pick_all, sorted_md_files,
     sorted_subdirs, topic_noted_index, with_schema, INDEX_NAME, WORKERS,
 };
-use crate::render::py_repr;
-use crate::search::{call_judge_with_fallback, gather_candidates};
-use crate::stores::is_tool_started;
-use crate::vault_index::{session_notes, topic_note_is_stale, TopicNoteEntry};
+use cw_core::render::py_repr;
+use cw_core::search::{call_judge_with_fallback, gather_candidates};
+use cw_core::stores::is_tool_started;
+use cw_core::vault_index::{session_notes, topic_note_is_stale, TopicNoteEntry};
 use crate::wiki;
 
 pub const LINT_NAME: &str = "_lint.md";
@@ -83,8 +83,8 @@ pub fn mechanical(paths: &StorePaths, vault: &Path) -> MechanicalFindings {
     for (sid, sn) in session_notes(Some(vault)) {
         if let Some(r) = records.get(&sid) {
             if !covered.contains(&sid)
-                && crate::vault_index::is_stale(Some(r), sn.noted)
-                && !crate::rename::is_live(paths, r)
+                && cw_core::vault_index::is_stale(Some(r), sn.noted)
+                && !cw_core::rename::is_live(paths, r)
             {
                 let rel = sn
                     .path

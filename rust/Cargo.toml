@@ -2,6 +2,7 @@
 members = [
     "crates/cw-core",
     "crates/cw-mail",
+    "crates/cw-vault",
     "crates/cw-web",
     "crates/cw-cli",
 ]

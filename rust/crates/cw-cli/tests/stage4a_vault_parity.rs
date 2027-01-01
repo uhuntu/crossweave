@@ -1094,7 +1094,7 @@ fn knowledge_ingest_merges_projects_and_keeps_evidence() {
         fs::write(folder.join("source.md"), "original").unwrap();
         fs::write(folder.join("_project.md"), format!(
             "---\nkind: cw-project\nbuilt: 2026-01-01T12:00\n---\n# {project}\n\n## 现状\n- {fact} [[source|N{n}]]\n\n## 来源 / Notes\n\n{}\nprivate remark\n",
-            cw_core::wiki::OWN_MARKER
+            cw_vault::wiki::OWN_MARKER
         )).unwrap();
     };
     seed("board", "PN7220 已支持 NFC", 1);
@@ -1120,7 +1120,7 @@ echo '[{"id":1,"entities":["PN7220","PN7220"],"concepts":["NFC"]},{"id":2,"entit
     assert!(result.contains("[[board/source|source]]"));
     assert!(result.contains("[[reader/source|source]]"));
     assert!(!result.contains("private remark"));
-    let entries = cw_core::ask::catalog(&env.vault);
+    let entries = cw_vault::ask::catalog(&env.vault);
     let path = &entries.iter().find(|e| e.kind == "entity").unwrap().path;
     assert!(entries.iter().any(|e| e.kind == "concept"));
     let original = fs::read_to_string(path).unwrap() + "manual annotation\n";
@@ -1168,7 +1168,7 @@ fn graph_expands_shared_evidence_and_bounds_ask() {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(format!("{name}.md")), format!(
             "---\nkind: cw-entity\ntitle: {name}\nactive: {active}\n---\n# {name}\n{body}\n{}\n- **Manual** · private-{name} [[other/a|a]]\n",
-            cw_core::wiki::OWN_MARKER
+            cw_vault::wiki::OWN_MARKER
         )).unwrap();
     };
     let shared = "- **State** · chip ready [[board/a|a]]";
@@ -1214,7 +1214,7 @@ fn graph_expands_shared_evidence_and_bounds_ask() {
     );
     assert_eq!(bad.status.code(), Some(2));
 
-    let entries = cw_core::ask::catalog(&env.vault);
+    let entries = cw_vault::ask::catalog(&env.vault);
     let id = |name: &str| entries.iter().position(|e| e.title == name).unwrap() + 1;
     install_mock_judge(
         &env.mock_bin,
@@ -1262,7 +1262,7 @@ fn memory_queue_checkpoints_batches_and_recovers_abandoned_jobs() {
         folder.join("_project.md"),
         format!(
             "---\nkind: cw-project\n---\n# board\n## State\n{bullets}\n{}",
-            cw_core::wiki::OWN_MARKER
+            cw_vault::wiki::OWN_MARKER
         ),
     )
     .unwrap();
@@ -1358,7 +1358,7 @@ fn memory_queue_skips_obsolete_inputs_and_retries_transient_failures() {
             folder.join("_project.md"),
             format!(
                 "---\nkind: cw-project\n---\n# board\n## State\n- {text} [[source|N1]]\n{}",
-                cw_core::wiki::OWN_MARKER
+                cw_vault::wiki::OWN_MARKER
             ),
         )
         .unwrap()
@@ -1405,7 +1405,7 @@ fn hybrid_search_caches_vectors_and_falls_back_to_fts() {
     fs::create_dir_all(&dir).unwrap();
     let page = |name: &str, text: &str| {
         fs::write(dir.join(format!("{name}.md")),format!(
-            "---\nkind: cw-entity\ntitle: {name}\nactive: true\n---\n# {name}\n- **State** · {text} [[project/{name}|{name}]]\n{}\n- private text\n",cw_core::wiki::OWN_MARKER)).unwrap();
+            "---\nkind: cw-entity\ntitle: {name}\nactive: true\n---\n# {name}\n- **State** · {text} [[project/{name}|{name}]]\n{}\n- private text\n",cw_vault::wiki::OWN_MARKER)).unwrap();
     };
     page("Board", "无线设备支持刷卡");
     page("Other", "磁盘容量增加");

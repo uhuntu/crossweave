@@ -10,8 +10,6 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::common::{now_epoch_secs, read_json, write_atomic, StorePaths};
-#[cfg(feature = "vault")]
-use crate::note;
 
 use super::{
     coerce_index, known_targets_file, machine_id, machine_name, read_remote_indexes, NO_TTY_NOISE,
@@ -181,12 +179,15 @@ fn pull_one(
 }
 
 pub fn mirror_notes(paths: &StorePaths, indexes: &[RemoteIndex], prog: &str) {
-    #[cfg(feature = "vault")]
+    let Some(hooks) = crate::vault_hooks::get() else {
+        let _ = (paths, indexes, prog);
+        return;
+    };
     for index in indexes {
         let Some(ref notes) = index.notes else {
             continue;
         };
-        if note::mirror_remote_notes(paths, &index.machine, notes).is_none() {
+        if (hooks.mirror_remote_notes)(paths, &index.machine, notes).is_none() {
             // Note: mirror_remote_notes handles vault resolution gracefully;
             // only warn when write actually fails if vault exists.
             if paths.vault_dir.is_some() {
@@ -194,8 +195,6 @@ pub fn mirror_notes(paths: &StorePaths, indexes: &[RemoteIndex], prog: &str) {
             }
         }
     }
-    #[cfg(not(feature = "vault"))]
-    let _ = (paths, indexes, prog);
 }
 
 pub fn pull_remote_indexes(

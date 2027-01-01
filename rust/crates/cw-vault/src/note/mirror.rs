@@ -4,8 +4,8 @@ use std::time::UNIX_EPOCH;
 
 use serde_json::Value;
 
-use crate::common::StorePaths;
-use crate::vault_index::{file_mtime_secs, read_note};
+use cw_core::common::StorePaths;
+use cw_core::vault_index::{file_mtime_secs, read_note};
 
 use super::{
     safe_name, sorted_md_files, sorted_subdirs, EXPORT_MAX_BYTES, INDEX_NAME, MACHINES_FOLDER,

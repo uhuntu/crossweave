@@ -343,7 +343,7 @@ fn handle_get(req: Request, state: &Arc<WebState>, path: &str, query_str: &str) 
                         _ => state.paths.default_vault_path(),
                     }
                 });
-                match cw_core::wiki::graph::web_snapshot(&vault) {
+                match cw_vault::wiki::graph::web_snapshot(&vault) {
                     Ok(data) => send_json(req, 200, &data),
                     Err(_) => send_json(
                         req,

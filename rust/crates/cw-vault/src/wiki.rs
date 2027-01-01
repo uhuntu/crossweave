@@ -22,24 +22,24 @@ use std::thread;
 
 use serde_json::Value;
 
-use crate::common::{
+use cw_core::common::{
     confirm_prompt, format_local_space_hm, format_local_ymd, format_local_ymd_hm,
     lexically_normalized_eq, local_cal_from_epoch, local_cal_now, now_epoch_secs, plural_word,
     write_atomic, StorePaths, TOOLS,
 };
 use crate::lint;
-use crate::model::{LightRecord, ResolvedRow};
+use cw_core::model::{LightRecord, ResolvedRow};
 use crate::note::{
     append_log, clean_judge_body, project_name, project_notes, project_topic_notes, py_json_str,
     py_json_str_list, rel_display, safe_name, sorted_md_files, with_schema,
     write_index as write_note_index, WORKERS,
 };
-use crate::rename::digest_for;
-use crate::render::py_repr;
-use crate::search::{
+use cw_core::rename::digest_for;
+use cw_core::render::py_repr;
+use cw_core::search::{
     call_judge_with_fallback, find, gather_candidates, Found, DEFAULT_JUDGE, JUDGES,
 };
-use crate::vault_index::{is_stale, parse_local_hm, search_digest, session_notes, SessionNote};
+use cw_core::vault_index::{is_stale, parse_local_hm, search_digest, session_notes, SessionNote};
 
 pub const WIKI_DIR: &str = "_wiki";
 pub const INDEX_NAME: &str = "_index.md";
