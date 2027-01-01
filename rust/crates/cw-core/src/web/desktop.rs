@@ -361,6 +361,7 @@ pub fn open_app_window(home: &Path, url: &str) -> Option<Child> {
     None
 }
 
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 pub(super) fn desktop_quote(arg: &str) -> String {
     if arg.is_empty()
         || arg

@@ -166,6 +166,8 @@ pub fn write_private_file(path: &Path, content: &[u8], mode: u32) -> std::io::Re
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(mode);
         }
+        #[cfg(not(unix))]
+        let _ = mode;
         let mut fh = opts.open(&tmp)?;
         fh.write_all(content)?;
         fh.sync_all()?;
@@ -284,6 +286,7 @@ pub fn render_launchd_plist(
     out
 }
 
+#[cfg(unix)]
 fn run_cmd(cmd: &[String]) -> i32 {
     if cmd.is_empty() {
         return 1;
@@ -297,6 +300,7 @@ fn run_cmd(cmd: &[String]) -> i32 {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn check_linux_linger() -> Option<bool> {
     which_on_path("loginctl")?;
     let user = env::var("USER").ok()?;

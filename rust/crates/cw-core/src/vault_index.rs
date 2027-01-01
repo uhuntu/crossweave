@@ -45,6 +45,7 @@ pub fn parse_local_hm(raw: &str) -> Option<f64> {
     if b.len() != 16 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' {
         return None;
     }
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let year: i32 = trimmed[0..4].parse().ok()?;
     let month: i32 = trimmed[5..7].parse().ok()?;
     let day: i32 = trimmed[8..10].parse().ok()?;

@@ -377,6 +377,7 @@ pub fn safe_extract(archive: &Path, dest: &Path) -> Result<(), String> {
         }
 
         let size = parse_octal(&header[124..136]);
+        #[cfg_attr(not(unix), allow(unused_variables))]
         let mode = parse_octal(&header[100..108]);
         let typeflag = header[156];
         let mut raw_name = cstr_field(&header[0..100]);
@@ -487,6 +488,7 @@ fn create_dir_symlink(link: &Path, target: &Path) -> Result<(), String> {
     }
     #[cfg(not(unix))]
     {
+        let _ = target;
         Err(format!(
             "unsupported platform for symlink {}",
             link.display()

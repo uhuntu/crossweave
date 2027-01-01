@@ -534,20 +534,22 @@ impl JobManager {
             let _ = stderr_thread.join();
 
             {
+                let mut store = store_ref.lock().unwrap_or_else(|e| e.into_inner());
+                store.completed.push_back(watched_id);
+                while store.completed.len() > max_completed {
+                    if let Some(evict_id) = store.completed.pop_front() {
+                        store.jobs.remove(&evict_id);
+                        store.order.retain(|id| id != &evict_id);
+                    }
+                }
+            }
+
+            {
                 let mut guard = watch_handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.status = final_status;
                 guard.exit_code = exit_code;
                 guard.elapsed_secs = Some(watch_handle.started_at.elapsed().as_secs_f64());
                 watch_handle.done_cv.notify_all();
-            }
-
-            let mut store = store_ref.lock().unwrap_or_else(|e| e.into_inner());
-            store.completed.push_back(watched_id);
-            while store.completed.len() > max_completed {
-                if let Some(evict_id) = store.completed.pop_front() {
-                    store.jobs.remove(&evict_id);
-                    store.order.retain(|id| id != &evict_id);
-                }
             }
         });
 

@@ -19,7 +19,9 @@ machines = ["cw-core/machines"]
 cw-core = { path = "../cw-core", default-features = false }
 
 [dev-dependencies]
-libc = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = "1.0"
 zstd = "0.13"
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
