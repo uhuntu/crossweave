@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.4 — 2027-01-01
+
+### Fixed
+
+- Internal judge calls for `step` and `pi` now isolate `STEP_CODING_AGENT_SESSION_DIR`,
+  `PI_CODING_AGENT_SESSION_DIR`, and `PWD` inside the ephemeral `cw-judge-*`
+  working directory so they never leave session files behind in the user's store.
+- All internal CrossWeave judge prompts (search, note, topic, sort, wiki,
+  discover, project, knowledge classification, lint review, ask, rename) and
+  `cw-judge-*` working directories are now recognized as tool-started sessions
+  and hidden from `cw ui`, `cw sessions`, and `cw search` unless `--all` is
+  passed.
+
 ## 0.7.3 — 2026-12-31
 
 ### Fixed
