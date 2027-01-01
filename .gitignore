@@ -9,6 +9,7 @@ __pycache__/
 # file it generates (which mirrors this very .gitignore), not project source.
 .zcode/
 .zcodeignore
+.agents/
 
 # Rust build artifacts
 rust/target/
