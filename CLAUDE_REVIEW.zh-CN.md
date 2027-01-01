@@ -17,7 +17,7 @@
 
 ### 当前值得关注的改进点（v0.7.4 独立复核）
 
-1. **大文件集中度持续改善**：已将 `common.rs`（→ `paths`/`time`/`titles`）、`note.rs`（→ `index`/`sort`/`mirror`）、`wiki.rs`（→ 新增 `links`/`project`）与 `web.rs`（→ `desktop`/`server`/`wiki_api`）按职责拆分为子模块；目前 `cw-core/src` 中超过 2,000 行的单文件仅剩 `exporter.rs`（2,350）与 `mail_mime.rs`（2,047），后续可按需继续拆分。
+1. **大文件热点已拆解**：已将 `common.rs`（→ `paths`/`time`/`titles`）、`note.rs`（→ `index`/`sort`/`mirror`）、`wiki.rs`（→ 新增 `links`/`project`）、`web.rs`（→ `desktop`/`server`/`wiki_api`）、`exporter.rs`（→ `client`/`cli`）与 `mail_mime.rs`（→ `date`/`headers`）全部按职责拆分为子模块；`cw-core/src` 中已无超过 2,000 行的单文件。
 2. **扩展 feature 仍在单一 crate 内且存在耦合**：`cw-core/Cargo.toml` 中 `web` feature 同时强依赖 `vault` 与 `mail`（`web = ["vault", "mail", ...]`），无法单独开启 Web/MCP 而不编译邮件与知识库模块；同时所有扩展同处 `cw-core`，全量 release 构建耗时长。后续如继续扩展，可考虑将 `web` 与 `mail` 解耦，或按边界拆分为工作区子 crate（如 `cw-mail`、`cw-vault`、`cw-web`）。
 3. **功能广度仍需克制**：`docs/vault-and-memory.md` 单独已达 44 KB，知识库、版本化记忆、图谱、Web/托盘、MCP 与邮件索引共同构成相当庞大的能力面。建议继续坚持「零配置按需启用、默认关闭、不拖慢 `cw` / `cw ui` 主路径、外部扩展（如 VS Code 插件）保持薄客户端」的原则。
 4. **上游存储格式与 CLI 行为漂移是长期风险**：10 个工具目前均有读取器样本（见 [fixtures/README.md](rust/crates/cw-core/tests/fixtures/README.md)）与 `cw doctor` 检查，但近期 `mcode` 压缩重写 transcript 与 `step` 内部 judge 落盘问题都说明上游行为会持续演化。继续保持「保留旧样本 + 新增脱敏回归用例 + 外部 CLI 调用做好环境隔离 + `cw doctor` 明确报错」的防线。
