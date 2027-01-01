@@ -16,3 +16,5 @@ jobs:
         with:
           workspaces: rust
       - run: cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
+      - run: cargo clippy --manifest-path rust/Cargo.toml -p cw-cli --no-default-features --locked -- -D warnings
+      - run: cargo clippy --manifest-path rust/Cargo.toml -p cw-cli --no-default-features --features web --locked -- -D warnings

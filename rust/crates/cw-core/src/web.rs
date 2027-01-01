@@ -557,7 +557,7 @@ mod tests {
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(&home).unwrap();
         assert!(install_desktop(&home, None).is_err());
-        assert!(!desktop_file(&home).exists());
+        assert!(!desktop::desktop_file(&home).exists());
         assert!(uninstall_desktop(&home).is_empty());
         let _ = fs::remove_dir_all(&home);
     }
