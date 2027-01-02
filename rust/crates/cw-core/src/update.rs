@@ -13,7 +13,7 @@ pub use tools::{
     unwrap_path_dispatcher, update_tools,
 };
 #[cfg(test)]
-use tools::run_with_timeout;
+use tools::{launcher_exec_targets, run_with_timeout};
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -734,6 +734,33 @@ pub fn cmd_update(argv: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn launcher_exec_targets_reads_a_small_shell_launcher() {
+        let dir = std::env::temp_dir().join(format!("cw_launcher_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (real, alt) = (dir.join("real-codex"), dir.join("alt-codex"));
+        fs::write(&real, "").unwrap();
+        fs::write(&alt, "").unwrap();
+        let launcher = dir.join("codex");
+        fs::write(
+            &launcher,
+            format!(
+                "#!/bin/sh\n# comment\nif [ -x {alt} ]; then\n    exec {alt} \"$@\"\nfi\n\
+                 exec \"{real}\" \"$@\"\nexec relative/codex\nexec /missing/codex\n",
+                alt = alt.display(),
+                real = real.display()
+            ),
+        )
+        .unwrap();
+        assert_eq!(launcher_exec_targets(&launcher), vec![alt.clone(), real.clone()]);
+        // A binary, or a script without a shebang, is not a launcher.
+        fs::write(&launcher, format!("exec {}\n", real.display())).unwrap();
+        assert!(launcher_exec_targets(&launcher).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[cfg(unix)]
     #[test]

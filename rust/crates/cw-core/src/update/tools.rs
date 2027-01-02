@@ -221,6 +221,41 @@ pub fn system_package_manager(executable: &Path) -> Option<(&'static str, String
     None
 }
 
+/// The package that owns `executable`, or the package behind it when it is a small launcher
+/// script outside any package (e.g. a `~/.local/bin/codex` that `exec`s `/usr/bin/codex`).
+/// Without this, a pacman-installed tool behind such a launcher went to the tool's own
+/// updater, which refuses package-manager installs.
+fn package_owner(executable: &Path) -> Option<(&'static str, String)> {
+    system_package_manager(executable).or_else(|| {
+        launcher_exec_targets(executable)
+            .iter()
+            .find_map(|target| system_package_manager(target))
+    })
+}
+
+/// Absolute paths a small shell launcher `exec`s, in the order they appear. Empty for
+/// anything that isn't a short `#!` script.
+pub(crate) fn launcher_exec_targets(path: &Path) -> Vec<PathBuf> {
+    let Ok(meta) = fs::metadata(path) else {
+        return Vec::new();
+    };
+    if !meta.is_file() || meta.len() > 4096 {
+        return Vec::new();
+    }
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    if !text.starts_with("#!") {
+        return Vec::new();
+    }
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("exec "))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .map(|target| PathBuf::from(target.trim_matches(['"', '\''])))
+        .filter(|target| target.is_absolute() && target != path && target.is_file())
+        .collect()
+}
+
 pub fn unwrap_path_dispatcher(tool: &str, executable: PathBuf) -> PathBuf {
     let Ok(meta) = fs::metadata(&executable) else {
         return executable;
@@ -432,7 +467,7 @@ pub fn update_tools() -> i32 {
             continue;
         }
 
-        if let Some((manager, package)) = system_package_manager(&executable) {
+        if let Some((manager, package)) = package_owner(&executable) {
             println!("{tool}: managed by {manager} ({package}), skipping");
             system_managed.push((tool.to_string(), manager.to_string(), package));
             continue;
