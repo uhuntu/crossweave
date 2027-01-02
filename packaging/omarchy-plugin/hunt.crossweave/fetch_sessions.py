@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Fetch recent Crossweave sessions as bounded, validated JSON.
 
-Runs the `cw` binary to list every session (`cw full`, output discarded), reads
-the list cache it writes, ~/.cache/crossweave/last_list.json, and restores the
-cache the user had.
+Runs `cw sessions --json --limit all`, which prints the machine-readable
+listing and leaves ~/.cache/crossweave/last_list.json untouched.
 """
 
 import json
@@ -38,43 +37,18 @@ def _cw_binary():
     raise RuntimeError("cw not found on PATH or in ~/.local/bin")
 
 
-def _read_bytes(path):
-    try:
-        with open(path, "rb") as fh:
-            return fh.read()
-    except OSError:
-        return None
-
-
 def _list_sessions():
-    cache = os.path.join(os.path.expanduser("~"), ".cache", "crossweave", "last_list.json")
-    # `cw full` rewrites the list cache that `cw <N>` resolves row numbers against.
-    # Put the user's own listing back afterwards, so the widget never changes what
-    # `cw 3` means in their terminal.
-    before = _read_bytes(cache)
     env = dict(os.environ, CW_AUTO="off", NO_COLOR="1")
-    try:
-        subprocess.run(
-            [_cw_binary(), "full"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            timeout=60,
-            check=True,
-        )
-        rows = json.loads(_read_bytes(cache) or b"[]")
-    finally:
-        if before is None:
-            try:
-                os.remove(cache)
-            except OSError:
-                pass
-        elif _read_bytes(cache) != before:
-            tmp = cache + ".widget"
-            with open(tmp, "wb") as fh:
-                fh.write(before)
-            os.replace(tmp, cache)
+    proc = subprocess.run(
+        [_cw_binary(), "sessions", "--json", "--limit", "all"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        timeout=60,
+        check=True,
+    )
+    rows = json.loads(proc.stdout.decode("utf-8") or "[]")
     return rows if isinstance(rows, list) else []
 
 
