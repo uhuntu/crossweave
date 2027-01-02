@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.5 — 2027-01-02
+
+### Fixed
+
+- `cw update tools` now recognizes a tool installed by the system package
+  manager when it is reached through a small launcher script outside any
+  package, such as Omarchy's `~/.local/bin/codex` that execs the pacman
+  `/usr/bin/codex`. Before, it ran codex's own updater, which cannot update a
+  pacman install, and `cw update all` exited with an error.
+- The Omarchy bar widget lists sessions with `cw sessions --json` and no longer
+  rewrites the last listing, so row numbers in the terminal stay stable.
+- Completed MCP jobs are evicted before their waiters are notified.
+
+### Changed
+
+- The mail, web and vault code moved into their own workspace crates
+  (`cw-mail`, `cw-web`, `cw-vault`), and the web feature no longer depends on
+  mail or vault. Large core modules were split into submodules. No
+  user-visible behaviour changes.
+
 ## 0.7.4 — 2027-01-01
 
 ### Fixed
